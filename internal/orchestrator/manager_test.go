@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/s1n7ax/remote-agent/internal/agent"
+	"github.com/s1n7ax/remote-agent/internal/agent/claude"
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/store"
 )
@@ -170,9 +172,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
-	if r.Spec.Env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] != "1" {
-		t.Fatal("the Manager's commands may see its Claude token")
-	}
+	wantManagerTools(t, r.Spec)
 	r.Sess.Emit(agent.Event{SessionID: "sess-m1"})
 	r.Sess.Finish(agent.Event{Summary: "hi"})
 	h.waitInactive(first.ID)
@@ -199,6 +199,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 	if r3.Spec.Resume != "sess-m1" || r3.Spec.Prompt != "go on" {
 		t.Fatalf("resume = %q, prompt = %q; want the first conversation's session", r3.Spec.Resume, r3.Spec.Prompt)
 	}
+	wantManagerTools(t, r3.Spec) // a follow-up too
 	work := r3.Spec.Workdir
 	// Deleting stops the reply and removes the conversation and its clone.
 	if err := h.o.DeleteConversation(h.ctx, first.ID); err != nil {
@@ -447,4 +448,52 @@ func TestStartConversationWhileDraining(t *testing.T) {
 		t.Fatalf("conversations = %+v", cs)
 	}
 	h.noRun(100 * time.Millisecond)
+}
+
+// wantManagerTools fails unless spec is a Claude Manager run that keeps its
+// Claude token from its commands and declares its read tools instead of
+// skipping permission checks, which the CLI refuses with the scrub set.
+func wantManagerTools(t *testing.T, spec agent.Spec) {
+	t.Helper()
+	if spec.Env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] != "1" {
+		t.Fatal("the Manager's commands may see its Claude token")
+	}
+	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__remote-agent"}
+	if !slices.Equal(spec.AllowedTools, want) {
+		t.Fatalf("allowed tools = %q, want %q", spec.AllowedTools, want)
+	}
+	args := claude.Args(spec)
+	if slices.Contains(args, "--dangerously-skip-permissions") {
+		t.Fatalf("args = %q: the CLI forces the default mode with the scrub set", args)
+	}
+}
+
+// A Claude board check declares the Manager's tools, notify's MCP server
+// among them.
+func TestBoardCheckDeclaresItsTools(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "a"}, "token-a"); err != nil {
+		t.Fatal(err)
+	}
+	p := h.project
+	p.Agent = domain.AgentClaude
+	if err := h.st.UpdateProject(h.ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	h.newTicket(domain.Ticket{Title: "Dark mode", Status: domain.StatusFailed})
+	h.o.saveCheckState(h.ctx, h.project.ID, checkState{Last: h.clock.Now().Add(-25 * time.Hour)})
+	r := h.nextRun()
+	if r.Info.Stage != domain.StageCheck {
+		t.Fatalf("run = %+v, want a board check", r.Info)
+	}
+	wantManagerTools(t, r.Spec)
+}
+
+// MCP servers become tool prefixes the way Claude names them.
+func TestManagerToolsNameMCPServers(t *testing.T) {
+	got := managerTools(map[string]any{"remote-agent": nil, "my.docs server": nil})
+	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__my_docs_server", "mcp__remote-agent"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("tools = %q, want %q", got, want)
+	}
 }

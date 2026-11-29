@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -451,6 +453,11 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		Workdir: ar.workdir, Home: home, ConfigDir: cfgDir, MCPConfig: mcpPath, Env: env,
 	}
 	spec.Resume = resume
+	if isConversation(ar.ticket) && kind == domain.AgentClaude {
+		// The scrub makes the CLI refuse to skip permissions, so the
+		// Manager's tools are declared instead.
+		spec.AllowedTools = managerTools(servers)
+	}
 	if o.sandbox != nil {
 		ro := []string{}
 		if skillsDir != "" {
@@ -462,6 +469,23 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 	}
 	return spec, nil
 }
+
+// managerTools are the Claude tools a Manager run uses without asking: its
+// commands and file reads in its own sandboxed clone, the web, and every MCP
+// server it was given. No tool that edits files is among them.
+func managerTools(servers map[string]any) []string {
+	tools := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
+	names := make([]string, 0, len(servers))
+	for name := range servers {
+		names = append(names, "mcp__"+mcpToolName.ReplaceAllString(name, "_"))
+	}
+	slices.Sort(names)
+	return append(tools, names...)
+}
+
+// mcpToolName matches what Claude replaces in an MCP server's name to form
+// its tools' names.
+var mcpToolName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
 func contains(xs []string, x string) bool {
 	for _, v := range xs {
