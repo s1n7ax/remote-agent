@@ -180,8 +180,17 @@
   .pickers summary {
     cursor: pointer;
   }
+  @media (max-width: 899.98px) {
+    .chat {
+      /* phones: fill the screen so the message box sits right above the navigation bar */
+      min-height: calc(100dvh - var(--topbar-h));
+      grid-template-rows: auto auto 1fr auto;
+      padding-bottom: calc(var(--nav-h) + var(--safe-b));
+    }
+  }
   .msgs {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     align-content: start;
     padding: 4px 0 8px;

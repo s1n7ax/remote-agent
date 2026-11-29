@@ -26,11 +26,12 @@
     merge: 'M7 4v16M7 8a5 5 0 0 0 5 5h5M17 13a2 2 0 1 0 0 .1',
     pr: 'M7 4v16M17 20V9a3 3 0 0 0-3-3h-4M12 3l-2 3 2 3',
     chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
+    more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
     bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   } as const;
 
   let { name, size = 20 }: { name: keyof typeof paths; size?: number } = $props();
-  const filled = $derived(name === 'play' || name === 'dot' || name === 'github');
+  const filled = $derived(name === 'play' || name === 'dot' || name === 'github' || name === 'more');
 </script>
 
 <svg

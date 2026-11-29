@@ -333,7 +333,8 @@ test('selected text is read aloud with Alt+O or the tap control', async ({ page,
   await expect(stopBtn).toBeVisible();
   const cancels = (await speech()).cancels;
   await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Log/ }).click();
-  await page.getByRole('navigation', { name: 'Main' }).last().getByRole('link', { name: 'Skills' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).last().getByRole('button', { name: 'More' }).click();
+  await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Skills' }).click();
   await expect(page).toHaveURL(/#\/skills/);
   await expect(stopBtn).toBeVisible();
   expect((await speech()).cancels).toBe(cancels);
@@ -370,4 +371,77 @@ test('a browser without speech says it cannot read aloud', async ({ page }) => {
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
   await page.getByRole('button', { name: /^Read aloud/ }).tap();
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
+});
+
+// Runs after the tests above, which add the e2e/demo project and its tickets.
+test('on a phone every screen fits the width, and the pill reaches every tab', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  const created = await (
+    await request.post(`/api/projects/${project.id}/tickets`, {
+      headers,
+      data: { idea: 'A_very_long_unbreakable_ticket_title_that_would_push_the_page_wider_than_any_phone_screen_ever_is', agent: 'fake' },
+    })
+  ).json();
+  await page.goto(`/#/login?token=${token}`);
+
+  const screens = [
+    `/#/p/${project.id}/board`,
+    `/#/p/${project.id}/t/${created.id}/requirement`,
+    `/#/p/${project.id}/manager`,
+    `/#/p/${project.id}/github`,
+    `/#/p/${project.id}/schedules`,
+    '/#/skills',
+    '/#/settings',
+  ];
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const screen of screens) {
+      await page.goto(screen);
+      await expect(page.locator('main')).not.toBeEmpty();
+      await expect(page.getByText('Loading…')).toHaveCount(0);
+      const m = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        header: document.querySelector('.topbar')!.getBoundingClientRect().width,
+        inner: window.innerWidth,
+      }));
+      expect(m, `${screen} at ${width}px`).toEqual({ scroll: width, header: width, inner: width });
+    }
+  }
+
+  // Bigger text, and a pill of at most three items with big labels.
+  await page.goto(`/#/p/${project.id}/board`);
+  const px = (sel: string) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await px('body')).toBeGreaterThanOrEqual(16);
+  const pill = page.getByRole('navigation', { name: 'Main' }).last();
+  await expect(pill.locator(':scope > *')).toHaveCount(3);
+  expect(await px('.bottomnav a')).toBeGreaterThanOrEqual(13);
+
+  // Board and Manager: one tap, the active one marked.
+  await expect(pill.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
+  await pill.getByRole('link', { name: 'Manager' }).click();
+  await expect(page).toHaveURL(/\/manager/);
+  await expect(pill.getByRole('link', { name: 'Manager' })).toHaveAttribute('aria-current', 'page');
+  await pill.getByRole('link', { name: 'Board' }).click();
+  await expect(page).toHaveURL(/\/board/);
+
+  // The other tabs: two taps, through More, which then shows where you are.
+  for (const [label, url] of [
+    ['GitHub', /\/github/],
+    ['Jobs', /\/schedules/],
+    ['Skills', /#\/skills/],
+    ['Settings', /#\/settings/],
+  ] as const) {
+    await pill.getByRole('button', { name: /^More/ }).click();
+    await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: label }).click();
+    await expect(page).toHaveURL(url);
+    await expect(page.getByRole('dialog', { name: 'More' })).toBeHidden();
+    await expect(pill.getByRole('button', { name: `More (${label})` })).toBeVisible();
+  }
+
+  // Desktop is unchanged: tabs in the top bar, no bottom bar, 15px text.
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(page.locator('nav.bottomnav')).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(6);
+  expect(await px('body')).toBe(15);
 });
