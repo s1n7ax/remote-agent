@@ -33,13 +33,48 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
   expect(page.url()).not.toContain(token); // the pairing token leaves the address bar
 
-  // Add a project through the UI, then the demo project (fake agent) via the API.
-  // With no projects the Projects sheet opens on its own.
+  // GitHub tokens: the githubTokenFile token (owner e2e) was imported on
+  // start; a token GitHub rejects is refused; an organization's token is
+  // added from Settings and shows its owner, repositories and expiry.
+  // With no projects the Projects sheet opens on its own; close it first.
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Close' }).click();
+  await page.goto('/#/settings');
+  const tokens = page.locator('section').filter({ has: page.getByRole('heading', { name: 'GitHub tokens' }) });
+  await expect(tokens.getByText('githubTokenFile')).toBeVisible();
+  await tokens.getByPlaceholder('github_pat_…').fill('revoked-token');
+  await tokens.getByRole('button', { name: 'Add GitHub token' }).click();
+  await expect(page.getByText(/GitHub rejected the token/)).toBeVisible();
+  await tokens.getByPlaceholder('github_pat_…').fill('org-token');
+  await tokens.getByRole('button', { name: 'Add GitHub token' }).click();
+  await expect(tokens.getByText('e2eorg', { exact: true })).toBeVisible();
+  await expect(tokens.getByText('1 repository')).toBeVisible();
+  await expect(tokens.getByText('Never expires')).toHaveCount(2);
+  const listed = await (await request.get('/api/github/tokens', { headers })).json();
+  expect(listed).toHaveLength(2);
+  expect(JSON.stringify(listed)).not.toContain('org-token'); // the secret never comes back
+
+  // Add projects from the list of every token's repositories, grouped by
+  // owner; each uses its own owner's token.
+  await page.goto('/');
   const sheet = page.getByRole('dialog', { name: 'Projects' });
   await sheet.getByRole('button', { name: 'Add project' }).click();
-  await sheet.getByPlaceholder('owner/name').fill('e2e/other');
+  await expect(sheet.getByText('e2eorg', { exact: true })).toBeVisible();
+  await expect(sheet.getByRole('radio', { name: 'other' })).toBeVisible();
+  await sheet.getByPlaceholder('Filter repositories').fill('ap');
+  await expect(sheet.getByRole('radio', { name: 'other' })).toHaveCount(0);
+  await sheet.getByRole('radio', { name: 'app' }).check();
+  await sheet.getByRole('button', { name: 'Add project' }).click();
+  await expect(page.getByRole('banner').getByRole('button', { name: /app/ })).toBeVisible();
+  await page.getByRole('banner').getByRole('button', { name: /app/ }).click();
+  await sheet.getByRole('button', { name: 'Add project' }).click();
+  await sheet.getByRole('radio', { name: 'other' }).check();
   await sheet.getByRole('button', { name: 'Add project' }).click();
   await expect(page.getByRole('banner').getByRole('button', { name: /other/ })).toBeVisible();
+  const state = (await (await request.get(`${GH}/_control/state`)).json()) as Record<string, { tokens: Record<string, number> }>;
+  expect(Object.keys(state['e2eorg/app'].tokens)).toEqual(['org-token']);
+  expect(Object.keys(state['e2e/other'].tokens)).toEqual(['fake-token']);
+
+  // The demo project (fake agent) via the API.
 
   const res = await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } });
   expect(res.ok()).toBeTruthy();
