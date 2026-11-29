@@ -34,9 +34,16 @@
     }
   }
 
+  // Reload whenever the list is shown: on a project switch, and on coming
+  // back from a conversation (it may have finished answering or been deleted).
+  let loadedFor = 0;
   $effect(() => {
-    void project.id;
-    view = null;
+    const pid = project.id;
+    if (conversationId) return;
+    if (pid !== loadedFor) {
+      view = null;
+      loadedFor = pid;
+    }
     load();
   });
 
