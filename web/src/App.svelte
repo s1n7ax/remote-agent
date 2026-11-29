@@ -136,16 +136,16 @@
   {/if}
 </main>
 
-<nav class="bottomnav" aria-label="Main">
-  {#each primary as n (n.name)}
-    <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>
-  {/each}
-  {#if secondary.length}
-    {@const cur = secondary.find((n) => n.on)}
+{#if nav.length}
+  {@const cur = secondary.find((n) => n.on)}
+  <nav class="bottomnav" aria-label="Main">
+    {#each primary as n (n.name)}
+      <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>
+    {/each}
     <button class={['dots', { on: !!cur }]} type="button" onclick={() => (more = true)} aria-haspopup="dialog" aria-label={cur ? `More (${cur.label})` : 'More'}
       ><Icon name={cur?.icon ?? 'more'} size={22} /></button>
-  {/if}
-</nav>
+  </nav>
+{/if}
 <MoreSheet bind:open={more} items={secondary} />
 
 {#if app.state}<ProjectSwitcher bind:open={switching} current={fallback} />{/if}
@@ -228,7 +228,7 @@
   }
   .bottomnav {
     position: fixed;
-    /* centred without a transform, so its box never reaches past the screen's edge */
+    /* centred, and never wider than the screen */
     left: 0;
     right: 0;
     bottom: calc(10px + var(--safe-b));
