@@ -252,14 +252,19 @@ func (t *Tokens) refresh(ctx context.Context, tok domain.GitHubToken) error {
 	if err != nil {
 		return err
 	}
+	t.record(&tok, info)
+	t.warnExpiry(ctx, &tok)
+	return t.St.UpdateGitHubToken(ctx, tok)
+}
+
+// record copies what GitHub said into tok, marking it working.
+func (t *Tokens) record(tok *domain.GitHubToken, info github.TokenInfo) {
 	now := t.now()
 	tok.Repos, tok.Owner, tok.ExpiresAt = info.Repos, mainOwner(info.Repos), info.ExpiresAt
 	tok.Broken, tok.Error, tok.CheckedAt = false, "", &now
 	if tok.Repos == nil {
 		tok.Repos = []string{}
 	}
-	t.warnExpiry(ctx, &tok)
-	return t.St.UpdateGitHubToken(ctx, tok)
 }
 
 // warnExpiry sends one notification per expiry date once a token expires
@@ -360,8 +365,8 @@ func (t *Tokens) Add(ctx context.Context, label, secret string) (domain.GitHubTo
 	if len(info.Repos) == 0 {
 		return domain.GitHubToken{}, fmt.Errorf("%w: the token reaches no repositories; give it access to them on GitHub", orchestrator.ErrInvalid)
 	}
-	now := t.now()
-	tok := domain.GitHubToken{Label: label, Owner: mainOwner(info.Repos), Repos: info.Repos, ExpiresAt: info.ExpiresAt, CheckedAt: &now}
+	tok := domain.GitHubToken{Label: label}
+	t.record(&tok, info)
 	if tok.Label == "" {
 		tok.Label = tok.Owner
 	}
