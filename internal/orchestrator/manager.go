@@ -643,10 +643,11 @@ func (o *Orchestrator) ToolNotify(ctx context.Context, runID int64, title, body,
 	if err != nil {
 		return "", err
 	}
-	o.event(ctx, ar, domain.EventSystem, "notice "+n.Key+": "+map[bool]string{true: "sent", false: "unchanged, not sent again"}[sent])
 	if !sent {
+		o.event(ctx, ar, domain.EventSystem, "notice "+n.Key+": unchanged, not sent again")
 		return "already notified, unchanged: nothing sent", nil
 	}
+	o.event(ctx, ar, domain.EventSystem, "notice "+n.Key+": sent")
 	return "notified", nil
 }
 

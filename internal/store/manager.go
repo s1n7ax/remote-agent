@@ -11,54 +11,48 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
+const noticeCols = `project_id, key, title, body, tickets, conversation_id, check_run_id, created_at`
+
+func scanNotice(r interface{ Scan(...any) error }) (domain.Notice, error) {
+	var n domain.Notice
+	var tickets string
+	if err := r.Scan(&n.ProjectID, &n.Key, &n.Title, &n.Body, &tickets, &n.ConversationID, &n.CheckRunID, &n.CreatedAt); err != nil {
+		return n, err
+	}
+	if err := json.Unmarshal([]byte(tickets), &n.Tickets); err != nil {
+		return n, fmt.Errorf("decode notice tickets: %w", err)
+	}
+	return n, nil
+}
+
 // Notice returns the notice of a project with key; ok is false when none.
 func (s *Store) Notice(ctx context.Context, projectID int64, key string) (n domain.Notice, ok bool, err error) {
-	var tickets string
-	err = s.db.QueryRowContext(ctx, `SELECT project_id, key, title, body, tickets, conversation_id, check_run_id, created_at
-		FROM manager_notices WHERE project_id = ? AND key = ?`, projectID, key).
-		Scan(&n.ProjectID, &n.Key, &n.Title, &n.Body, &tickets, &n.ConversationID, &n.CheckRunID, &n.CreatedAt)
+	n, err = scanNotice(s.db.QueryRowContext(ctx, `SELECT `+noticeCols+` FROM manager_notices WHERE project_id = ? AND key = ?`, projectID, key))
 	if errors.Is(err, sql.ErrNoRows) {
 		return n, false, nil
 	}
 	if err != nil {
 		return n, false, fmt.Errorf("read notice: %w", err)
 	}
-	if err := json.Unmarshal([]byte(tickets), &n.Tickets); err != nil {
-		return n, false, fmt.Errorf("decode notice tickets: %w", err)
-	}
 	return n, true, nil
 }
 
 // Notices lists a project's current notices, oldest first.
 func (s *Store) Notices(ctx context.Context, projectID int64) ([]domain.Notice, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key FROM manager_notices WHERE project_id = ? ORDER BY created_at, key`, projectID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+noticeCols+` FROM manager_notices WHERE project_id = ? ORDER BY created_at, key`, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list notices: %w", err)
 	}
-	var keys []string
+	defer rows.Close()
+	out := []domain.Notice{}
 	for rows.Next() {
-		var k string
-		if err := rows.Scan(&k); err != nil {
-			rows.Close()
+		n, err := scanNotice(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan notice: %w", err)
 		}
-		keys = append(keys, k)
+		out = append(out, n)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	out := []domain.Notice{}
-	for _, k := range keys {
-		n, ok, err := s.Notice(ctx, projectID, k)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			out = append(out, n)
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // PutNotice inserts or replaces a notice.
