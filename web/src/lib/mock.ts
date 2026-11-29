@@ -1068,6 +1068,11 @@ const conversations: Conversation[] = [
     ...ticket({ id: 503, title: 'Make a ticket to fix the flaky e2e test', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(12) }),
     answering: false,
   },
+  {
+    // Long title, long tool calls and a code block: must still fit a phone's width.
+    ...ticket({ id: 504, title: 'On this project we have a daily security check. When is it configured?', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(600) }),
+    answering: false,
+  },
 ];
 const drafts: TicketDraft[] = [
   {
@@ -1119,6 +1124,19 @@ const convEvents: Record<number, RunEvent[]> = {
       kind: 'text',
       text: '**#104 failed more than a day ago**\n\n#104 failed 26 hours ago: the build run ended without opening a pull request. Retry it from the ticket, or ask me why it stopped.',
       createdAt: ago(300),
+    },
+  ],
+  504: [
+    { id: 9301, runId: 955, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(601) },
+    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(601) },
+    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(601) },
+    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(601) },
+    {
+      id: 9305,
+      runId: 955,
+      kind: 'text',
+      text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/remote-agent/projects/2/work/19\n  workflow_dispatch:\n```',
+      createdAt: ago(600),
     },
   ],
 };
