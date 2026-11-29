@@ -183,6 +183,9 @@
         <p class="note">Closed as won't do {relative(t.wontDoAt)}{t.wontDoReason ? ':' : '.'}</p>
         {#if t.wontDoReason}<p class="reason">{t.wontDoReason}</p>{/if}
       {/if}
+      {#if detail.fromConversation}
+        <p class="note"><a href={href({ name: 'manager', projectId: project.id, conversationId: detail.fromConversation })}>From a Manager conversation</a></p>
+      {/if}
       {#if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
     </header>
 

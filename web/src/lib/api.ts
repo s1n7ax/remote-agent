@@ -26,6 +26,7 @@ import type {
   SettingsPatch,
   SkillSummary,
   Ticket,
+  TicketDraft,
   TicketDetail,
   TicketImage,
   TicketInput,
@@ -167,6 +168,8 @@ export const api = {
   deleteConversation: (id: number) => call<Done<'deleted'>>('DELETE', `/api/manager/${id}`),
   askManager: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text }),
   stopManager: (id: number) => call<Done<'stopped'>>('POST', `/api/manager/${id}/stop`),
+  /** Creates the draft's ticket; again returns the same ticket. */
+  createFromDraft: (id: number, draftId: number) => call<TicketDraft>('POST', `/api/manager/${id}/drafts/${draftId}/create`),
 
   // github
   github: (projectId: number) => call<GitHubView>('GET', `/api/projects/${projectId}/github`),
@@ -232,7 +235,7 @@ export type EventSourceFactory = (onEvent: (ev: ServerEvent) => void) => () => v
 
 /** Subscribes to /api/events; returns an unsubscribe function. EventSource reconnects by itself. */
 export const sseEvents: EventSourceFactory = (onEvent) => {
-  const kinds = ['ticket', 'run_event', 'board', 'conversation'] as const;
+  const kinds = ['ticket', 'run_event', 'board', 'conversation', 'draft'] as const;
   let es: EventSource;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;

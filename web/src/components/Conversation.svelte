@@ -3,10 +3,12 @@
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { clock, errorText } from '../lib/format';
+  import { chatItems, type ChatItem } from '../lib/manager';
   import { linkTickets } from '../lib/markdown';
   import { href, router } from '../lib/router.svelte';
-  import type { Conversation, Project, RunEvent } from '../lib/types';
+  import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
   import AgentPickers from './AgentPickers.svelte';
+  import DraftCard from './DraftCard.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
 
@@ -14,6 +16,7 @@
 
   let conv = $state<Conversation | null>(null);
   let events = $state<RunEvent[]>([]);
+  let drafts = $state<TicketDraft[]>([]);
   let error = $state<string | null>(null);
   let message = $state('');
   let sending = $state(false);
@@ -21,24 +24,30 @@
 
   const answering = $derived(conv?.status === 'working');
 
-  /** A tool call with the results that followed it. */
-  type Item = { kind: 'tool'; call: RunEvent; results: RunEvent[] } | { kind: 'line'; ev: RunEvent };
-  const items = $derived.by(() => {
-    const out: Item[] = [];
-    for (const ev of events) {
-      if (ev.kind === 'thinking') continue;
-      const last = out.at(-1);
-      if (ev.kind === 'tool_result' && last?.kind === 'tool') last.results.push(ev);
-      else if (ev.kind === 'tool_call') out.push({ kind: 'tool', call: ev, results: [] });
-      else out.push({ kind: 'line', ev });
-    }
-    return out;
-  });
+  const items = $derived(chatItems(events, drafts));
+
+  function itemKey(it: ChatItem): string {
+    if (it.kind === 'draft') return `d${it.draft.id}`;
+    return `e${it.kind === 'tool' ? it.call.id : it.ev.id}`;
+  }
+
+  function putDraft(d: TicketDraft) {
+    const i = drafts.findIndex((x) => x.id === d.id);
+    if (i < 0) drafts.push(d);
+    else drafts[i] = d;
+  }
+
+  async function createDraft(d: TicketDraft) {
+    const res = await app.attempt(() => api.createFromDraft(id, d.id), 'Ticket created');
+    if (res) putDraft(res);
+    else await load();
+  }
 
   async function load() {
     try {
       const d = await api.conversation(id);
       conv = d.conversation;
+      drafts = d.drafts ?? [];
       const last = d.events.at(-1)?.id ?? 0;
       events = d.events.concat(events.filter((x) => x.id > last));
       error = null;
@@ -53,6 +62,12 @@
     load();
     return subscribe(async (ev) => {
       if (ev.ticketId !== id) return;
+      if (ev.type === 'draft') {
+        putDraft(ev.data);
+        await tick();
+        scrollEnd();
+        return;
+      }
       if (ev.type === 'conversation') {
         if (!ev.data) {
           router.go({ name: 'manager', projectId: project.id }, true);
@@ -133,8 +148,10 @@
     <p class="muted">Loading…</p>
   {:else}
     <div class="msgs" aria-live="polite">
-      {#each items as it (it.kind === 'tool' ? it.call.id : it.ev.id)}
-        {#if it.kind === 'tool'}
+      {#each items as it (itemKey(it))}
+        {#if it.kind === 'draft'}
+          <DraftCard {project} draft={it.draft} oncreate={() => createDraft(it.draft)} />
+        {:else if it.kind === 'tool'}
           <details class="tool">
             <summary><span class="arrow" aria-hidden="true">▸</span><span class="mono">{firstLine(it.call.text)}</span></summary>
             <pre>{it.call.text}</pre>

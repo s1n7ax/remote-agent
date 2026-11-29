@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { chatItems } from './manager';
 import { linkTickets } from './markdown';
+import type { RunEvent, TicketDraft } from './types';
 
 describe('linkTickets', () => {
   it('links bare ticket mentions to the ticket in the app', () => {
@@ -8,5 +10,24 @@ describe('linkTickets', () => {
   it('leaves links, URLs, headings and code alone', () => {
     const md = '[#12](http://x/#/p/1/t/12) http://x/#/p/1 `#7` ```\n#8\n``` ## 9 a#5';
     expect(linkTickets(md, 1)).toBe(md);
+  });
+});
+
+describe('chatItems', () => {
+  const ev = (id: number, kind: RunEvent['kind'], at: number): RunEvent => ({ id, runId: 1, kind, text: `${kind} ${id}`, createdAt: new Date(at * 1000).toISOString() });
+  const draft = (id: number, at: number): TicketDraft => ({ id, conversationId: 9, title: `d${id}`, idea: 'i', start: false, prototypes: false, createdAt: new Date(at * 1000).toISOString() });
+
+  it('puts each draft after the tool call that made it, before the reply', () => {
+    const items = chatItems([ev(1, 'user', 1), ev(2, 'tool_call', 2), ev(3, 'tool_result', 4), ev(4, 'text', 5)], [draft(7, 3)]);
+    expect(items.map((it) => (it.kind === 'draft' ? `draft ${it.draft.id}` : it.kind === 'tool' ? `tool ${it.call.id}+${it.results.length}` : `line ${it.ev.id}`))).toEqual([
+      'line 1',
+      'tool 2+1',
+      'draft 7',
+      'line 4',
+    ]);
+  });
+  it('keeps drafts newer than the log at the end, in order', () => {
+    const items = chatItems([ev(1, 'user', 1)], [draft(8, 6), draft(7, 5)]);
+    expect(items.map((it) => (it.kind === 'draft' ? it.draft.id : 0))).toEqual([0, 7, 8]);
   });
 });
