@@ -1,6 +1,7 @@
 <script lang="ts">
   import { artifactUrl } from '../lib/api';
   import ImageZoom from './ImageZoom.svelte';
+  import Icon from './Icon.svelte';
 
   let {
     ids,
