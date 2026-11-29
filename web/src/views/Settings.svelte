@@ -28,6 +28,9 @@
   let timeouts = $derived(Object.fromEntries(s.projects.map((p) => [p.id, p.runTimeoutMinutes])) as Record<number, number>);
 
   onMount(() => {
+    // Token status (not working, owner, repositories) changes on the server
+    // between visits; show what it is now, not what it was at page load.
+    app.load();
     api
       .notifications()
       .then((p) => (prefs = p))
@@ -197,7 +200,7 @@
             {#if t.owner && t.owner !== t.label}<span class="muted small">{t.owner}</span>{/if}
             {#if t.broken}<span class="badge bad">Not working</span>{/if}
             <p class={['small', { bad: t.broken, warn: !t.broken && expiresSoon(t) }]}>
-              {#if t.broken}{t.error || 'GitHub rejects this token.'} {/if}{expiry(t)}
+              {#if t.broken}{t.error || 'GitHub rejects this token.'}{' · '}{/if}{expiry(t)}
             </p>
             <details>
               <summary class="small">{t.repos.length} {t.repos.length === 1 ? 'repository' : 'repositories'}</summary>
