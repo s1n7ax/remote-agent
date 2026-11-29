@@ -62,6 +62,18 @@ _Avoid_: rate limit (for the subscription quota), throttle
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
 
+**Manager**:
+A project's own agent that the user chats with about that project's board, tickets and environment; it looks and answers, and never changes anything.
+_Avoid_: assistant, chatbot, supervisor
+
+**Conversation**:
+One kept thread of messages between the user and a project's Manager, which the user can reopen and continue.
+_Avoid_: chat, thread, session
+
+**Notice**:
+A problem on the board the Manager found on its own and sent to the user as a push notification, opening in a conversation.
+_Avoid_: alert, warning
+
 **Sandbox**:
 The bubblewrap jail one run executes in, seeing only its project directory.
 _Avoid_: container, VM
