@@ -85,22 +85,54 @@ close port 22 on the public interface.
 
 ## 6. Secrets
 
-Secrets are files outside the Nix store, read by systemd as credentials
-(`LoadCredential`), so they stay root-only:
+The OpenRouter key is a file outside the Nix store, read by systemd as a
+credential (`LoadCredential`), so it stays root-only:
 
 ```sh
 install -d -m 0700 /var/lib/secrets/remote-agent
-install -m 0400 /dev/stdin /var/lib/secrets/remote-agent/github-token   # paste the fine-grained PAT, then Ctrl-D
-install -m 0400 /dev/stdin /var/lib/secrets/remote-agent/openrouter-key # OpenRouter key (Pi runs)
+install -m 0400 /dev/stdin /var/lib/secrets/remote-agent/openrouter-key # OpenRouter key (Pi runs), then Ctrl-D
 systemctl restart remote-agent
 systemctl status remote-agent
 ```
 
-### GitHub token and repository settings
+Set `openrouterKeyFile = null` if you do not use Pi. Claude accounts and
+GitHub tokens are added in the app (Settings), not here.
 
-Agents never get the token. But CI on GitHub runs whatever code they push, so set up each repository so that CI cannot do what the app forbids, such as merging or pushing to the default branch.
+### GitHub tokens
 
-The fine-grained PAT, limited to the repositories you add as projects, needs these repository permissions:
+GitHub tokens live in the app ([ADR 0009](adr/0009-github-tokens-live-in-the-app.md)).
+Add one fine-grained token per owner — one for your own repositories, one per
+organization — in **Settings → GitHub tokens**: paste it, and it works at once,
+from the phone, with no redeploy and no SSH. The app reads the token's owner,
+repositories and expiry date from GitHub and refuses a token GitHub rejects.
+Each project then uses the token that reaches its repository, chosen by the
+repository's owner; **Add project** lists every repository of every token.
+
+- **Expiry.** About a week before a token expires, and again when GitHub
+  starts rejecting one (revoked or expired), the app sends a push
+  notification ("GitHub token problems" in Settings → Notifications) and
+  marks the token "not working". Create a new token, add it, and remove the
+  old one.
+- **Repositories granted later** are picked up when **Add project** opens and
+  by the daily check.
+- **No token for an owner.** Its projects stay on the board; their runs and
+  GitHub actions fail with "no GitHub token reaches <owner> — add one in
+  Settings".
+- **Redeploys.** Tokens are stored in the app's database under
+  `/var/lib/remote-agent`, which auto-deploy and `nixos-rebuild` keep. A
+  droplet rebuilt from a fresh image starts with an empty database: paste the
+  tokens again.
+- **The old `githubTokenFile`.** A deployment that still sets
+  `services.remote-agent.githubTokenFile` keeps working: on start, the app
+  imports that file's token into Settings (once). Once it shows up there, set
+  the option to `null` (or remove it) and deploy, then delete the file. While
+  the option is set, the service does not start without the file.
+
+### Token permissions and repository settings
+
+Agents never get a token. But CI on GitHub runs whatever code they push, so set up each repository so that CI cannot do what the app forbids, such as merging or pushing to the default branch.
+
+Each fine-grained token has one resource owner (you or an organization) and should be limited to the repositories you add as projects. It needs these repository permissions:
 
 - **Contents:** read and write (push ticket branches).
 - **Pull requests:** read and write.
@@ -116,10 +148,6 @@ In each repository:
 
 - **Settings → Actions → General → Workflow permissions:** choose **Read repository contents** (a read-only `GITHUB_TOKEN`), and leave "Allow GitHub Actions to create and approve pull requests" off.
 - **Settings → Branches:** protect the default branch. Require a pull request, and do not let the Actions bot bypass the rule.
-
-The service does not start until `githubTokenFile` exists. Set
-`openrouterKeyFile = null` if you do not use Pi. Claude accounts are added in
-the app (Accounts), not here.
 
 ## 7. Sign in
 

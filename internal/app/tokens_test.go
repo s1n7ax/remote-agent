@@ -415,7 +415,6 @@ func TestTokensReposGrouped(t *testing.T) {
 
 func jsonInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
 
-
 // git's view of a rejected token counts too: the token is marked.
 func TestTokensGitRejectionMarksToken(t *testing.T) {
 	f := newFakeGH(t)

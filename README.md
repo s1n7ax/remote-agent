@@ -32,7 +32,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Run with/without benchmarks via `claude plugin eval`.
 - **MCP servers:**
   - Configured in the NixOS module, including Playwright.
-  - The app's own MCP server holds the GitHub token, so agents never do ([ADR 0002](docs/adr/0002-agents-hold-no-github-credential.md)).
+  - The app's own MCP server holds the GitHub tokens, so agents never do ([ADR 0002](docs/adr/0002-agents-hold-no-github-credential.md)).
 - **Isolation:** one bubblewrap sandbox per run ([ADR 0003](docs/adr/0003-bubblewrap-per-run.md)).
 - **Push notifications:** choose which events notify you.
 - **Tailscale only:** never exposed publicly ([ADR 0006](docs/adr/0006-tailscale-only.md)).

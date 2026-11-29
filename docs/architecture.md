@@ -119,7 +119,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 
 ## Workspaces and the sandbox boundary
 
-The app runs as the same uid as the agents, outside their sandboxes, and holds the GitHub token and the database. It must stay safe when an agent is fully malicious inside its sandbox, so everything a sandbox can write is treated as hostile.
+The app runs as the same uid as the agents, outside their sandboxes, and holds the GitHub tokens and the database. It must stay safe when an agent is fully malicious inside its sandbox, so everything a sandbox can write is treated as hostile.
 
 ```
 <dataDir>/projects/<id>/
@@ -155,7 +155,7 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
   "mcpListen": "127.0.0.1:7701",
   "dataDir": "/var/lib/remote-agent",
   "maxParallelRuns": 2,
-  "githubTokenFile": "/run/secrets/github-token",
+  "githubTokenFile": "/run/secrets/github-token", // optional: imported once; tokens live in the app
   "openrouterKeyFile": "/run/secrets/openrouter",
   "claudeBin": "/nix/store/…/bin/claude",
   "piBin": "/nix/store/…/bin/pi",
