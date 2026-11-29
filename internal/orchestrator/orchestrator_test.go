@@ -587,10 +587,18 @@ func TestOnlyUserMerges(t *testing.T) {
 		"ToolStartPreview":   func() error { _, err := h.o.ToolStartPreview(ctx, id, "", "true", 65000); return err },
 		"ToolRepo":           func() error { _, err := h.o.ToolRepo(id); return err },
 		"ToolStageDone":      func() error { return h.o.ToolStageDone(ctx, id, "built") },
+		"ToolWriteRepo":      func() error { _, err := h.o.ToolWriteRepo(id); return err },
+		// The Manager's tools refuse a stage run.
+		"ToolBoard":      func() error { _, err := h.o.ToolBoard(ctx, id); return err },
+		"ToolTicketInfo": func() error { _, err := h.o.ToolTicketInfo(ctx, id, tk.ID); return err },
+		"ToolRunLog":     func() error { _, err := h.o.ToolRunLog(ctx, id, id, 0, 10, ""); return err },
+		"ToolSearch":     func() error { _, err := h.o.ToolSearch(ctx, id, "dark"); return err },
+		"ToolNotify":     func() error { _, err := h.o.ToolNotify(ctx, id, "t", "b", "k", nil); return err },
 	}
 	order := []string{"ToolTicket", "ToolSubmitQuestions", "ToolSubmitRequirement", "ToolSubmitDecisions", "ToolSubmitPrototypes",
 		"ToolUploadArtifact", "ToolOpenPR", "ToolPushBranch", "ToolUpdatePR", "ToolCIStatus", "ToolCILogs", "ToolListPulls",
-		"ToolComment", "ToolSubmitProof", "ToolStartPreview", "ToolRepo", "ToolStageDone"}
+		"ToolComment", "ToolSubmitProof", "ToolStartPreview", "ToolRepo", "ToolWriteRepo", "ToolBoard", "ToolTicketInfo",
+		"ToolRunLog", "ToolSearch", "ToolNotify", "ToolStageDone"}
 	typ := reflect.TypeOf(h.o)
 	for i := 0; i < typ.NumMethod(); i++ {
 		name := typ.Method(i).Name

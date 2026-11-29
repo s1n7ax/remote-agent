@@ -1,0 +1,7 @@
+[
+  {"mcp": {"tool": "board", "args": {}}},
+  {"mcp": {"tool": "search", "args": {"query": "dark mode"}}},
+  {"exec": "command -v go git > /dev/null && git rev-parse --abbrev-ref HEAD"},
+  {"log": "The board has the tickets listed above; go and git are on PATH."},
+  {"done": "answered"}
+]

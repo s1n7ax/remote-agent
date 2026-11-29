@@ -186,7 +186,7 @@ func TestWontDoWhileRunStarts(t *testing.T) {
 	if _, err := h.o.WontDo(h.ctx, tk.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	started, err := h.o.startRun(h.ctx, stale)
+	started, err := h.o.startRun(h.ctx, stale, "")
 	if err != nil || !started {
 		t.Fatalf("startRun = %v, %v", started, err)
 	}

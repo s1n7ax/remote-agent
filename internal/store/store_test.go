@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,6 +137,45 @@ func TestOpenAddsNewColumns(t *testing.T) {
 	got, err := s.Project(ctx, p.ID)
 	if err != nil || got.RunTimeoutMinutes != 300 {
 		t.Fatalf("project = %+v, %v", got, err)
+	}
+}
+
+func TestLatestTicketEvents(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "p", Repo: "o/p"})
+	tk, _ := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindManager, Title: "c", Status: domain.StatusDone, Stage: domain.StageManager, Agent: domain.AgentFake})
+	if p.ManagerCheckHours != domain.DefaultManagerCheckHours || !p.ManagerChecks {
+		t.Fatalf("new project checks = %v every %d h", p.ManagerChecks, p.ManagerCheckHours)
+	}
+	for i := 0; i < 2; i++ {
+		r, _ := s.CreateRun(ctx, domain.Run{TicketID: tk.ID, Stage: domain.StageManager, Agent: domain.AgentFake, Status: domain.RunSucceeded})
+		for j := 0; j < 3; j++ {
+			if _, err := s.AddEvent(ctx, domain.RunEvent{RunID: r.ID, Kind: domain.EventText, Text: fmt.Sprint(i, j)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	evs, err := s.LatestTicketEvents(ctx, tk.ID, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range evs {
+		got = append(got, e.Text)
+	}
+	if strings.Join(got, ",") != "0 2,1 0,1 1,1 2" {
+		t.Fatalf("latest events = %v", got)
+	}
+	if ts, _ := s.ProjectTickets(ctx, p.ID); len(ts) != 0 {
+		t.Fatalf("a conversation is among the project's tickets: %+v", ts)
+	}
+	if cs, _ := s.Conversations(ctx, p.ID, domain.StageManager); len(cs) != 1 {
+		t.Fatalf("conversations = %+v", cs)
 	}
 }
 

@@ -33,15 +33,36 @@ const (
 	ToolStageDone         = "stage_done"
 	ToolGetTicket         = "get_ticket"
 	ToolCreateIssue       = "create_issue"
+
+	// The Manager's tools.
+	ToolBoard  = "board"
+	ToolTicket = "ticket"
+	ToolRunLog = "run_log"
+	ToolSearch = "search"
+	ToolNotify = "notify"
 )
 
-// ToolNames lists every tool. There is no merge tool.
+// ToolNames lists every tool a stage or job run gets. There is no merge
+// tool.
 var ToolNames = []string{
 	ToolSubmitQuestions, ToolSubmitRequirement, ToolSubmitDecisions, ToolSubmitPrototypes,
 	ToolStartPreview, ToolSubmitProof, ToolUploadArtifact, ToolPushBranch, ToolOpenPR,
 	ToolUpdatePR, ToolCIStatus, ToolCILogs, ToolGetIssue, ToolComment, ToolListPulls,
 	ToolGetTicket, ToolCreateIssue, ToolStageDone,
 }
+
+// ManagerTools are the tools of a Manager conversation's run: they read the
+// project's board and GitHub and change nothing (ADR 0009).
+var ManagerTools = []string{
+	ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolCIStatus, ToolCILogs, ToolListPulls, ToolGetIssue,
+}
+
+// CheckTools are the tools of a board check's run: the Manager's, plus
+// notify, which tells the user about a problem and changes nothing else.
+var CheckTools = append(append([]string{}, ManagerTools...), ToolNotify)
+
+// knownTools is every tool a run may be registered with.
+var knownTools = append(append([]string{}, ToolNames...), ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolNotify)
 
 // tools binds the tool handlers to one run.
 type tools struct {
@@ -129,6 +150,24 @@ type (
 	}
 	summaryIn struct {
 		Summary string `json:"summary"`
+	}
+	ticketIn struct {
+		ID int64 `json:"id"`
+	}
+	runLogIn struct {
+		RunID  int64  `json:"run_id"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
+		Grep   string `json:"grep"`
+	}
+	searchIn struct {
+		Query string `json:"query"`
+	}
+	notifyIn struct {
+		Title   string  `json:"title"`
+		Body    string  `json:"body"`
+		Tickets []int64 `json:"tickets"`
+		Key     string  `json:"key"`
 	}
 	noIn struct{}
 )
@@ -238,6 +277,39 @@ func (t *tools) defs() []toolDef {
 				return nil, err
 			}
 			return "stage done; end your turn now", t.host.StageDone(ctx, t.run, in.Summary)
+		}),
+		define(ToolBoard, descBoard, schemaNone, true, func(ctx context.Context, _ noIn) (any, error) {
+			return t.host.Board(ctx, t.run)
+		}),
+		define(ToolTicket, descTicket, schemaTicket, true, func(ctx context.Context, in ticketIn) (any, error) {
+			if in.ID <= 0 {
+				return nil, errors.New("id (the ticket number) is required")
+			}
+			return t.host.TicketInfo(ctx, t.run, in.ID)
+		}),
+		define(ToolRunLog, descRunLog, schemaRunLog, true, func(ctx context.Context, in runLogIn) (any, error) {
+			if in.RunID <= 0 {
+				return nil, errors.New("run_id is required; ticket lists each run's id")
+			}
+			if in.Offset < 0 {
+				in.Offset = 0
+			}
+			if in.Limit <= 0 || in.Limit > 500 {
+				in.Limit = 200
+			}
+			return t.host.RunLog(ctx, t.run, in.RunID, in.Offset, in.Limit, in.Grep)
+		}),
+		define(ToolSearch, descSearch, schemaSearch, true, func(ctx context.Context, in searchIn) (any, error) {
+			if err := required("query", in.Query); err != nil {
+				return nil, err
+			}
+			return t.host.Search(ctx, t.run, in.Query)
+		}),
+		define(ToolNotify, descNotify, schemaNotify, false, func(ctx context.Context, in notifyIn) (any, error) {
+			if err := errors.Join(required("title", in.Title), required("body", in.Body), required("key", in.Key)); err != nil {
+				return nil, err
+			}
+			return t.host.Notify(ctx, t.run, Notice{Title: in.Title, Body: in.Body, Tickets: in.Tickets, Key: in.Key})
 		}),
 	}
 }

@@ -18,6 +18,10 @@ type notifyFunc func(ev domain.NotifyEvent, t domain.Ticket, body string)
 
 // settle records how a run ended and moves its ticket to the next state.
 func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Event) {
+	if isConversation(ar.ticket) {
+		o.settleManager(ctx, ar, final)
+		return
+	}
 	ar.mu.Lock()
 	stop, shutdown, capped, limit, timedOut := ar.stopRequested, ar.shutdown, ar.capped, ar.limit, ar.timedOut
 	questions, prOpened, proof, summary := ar.questions, ar.prOpened, ar.proof, ar.summary

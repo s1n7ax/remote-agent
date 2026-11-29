@@ -25,6 +25,7 @@
     trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
     merge: 'M7 4v16M7 8a5 5 0 0 0 5 5h5M17 13a2 2 0 1 0 0 .1',
     pr: 'M7 4v16M17 20V9a3 3 0 0 0-3-3h-4M12 3l-2 3 2 3',
+    chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
     bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   } as const;
 

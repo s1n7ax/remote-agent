@@ -64,6 +64,15 @@ Starting: `backlog` → `ready(explore)` by the Start button or a ticket schedul
 
 Jobs (scheduled per project, cron) create a ticket of `kind: job` that goes straight to `ready(job)`, runs its prompt once, and ends `done`.
 
+## The Manager
+
+Each project's Manager is an agent the user chats with on the Manager screen. A conversation is a ticket of `kind: manager`, stage `manager`, that no board, scheduler, CI or GitHub query sees: it has no issue, no branch and no /ship stages. It is `done` while idle and `working` while a reply runs.
+
+- Each message starts one run (outside `maxParallelRuns`; a ticket never waits for it), in the conversation's own clone `work/<conversation>/` of the default branch, refreshed from `repo/` at each message, with the ticket runs' sandbox, PATH and time limit and no browser MCP servers. A message sent while a reply runs goes into it. Draining refuses new replies.
+- Claude replies resume the previous reply's session (copying the transcript across accounts as limited runs do); Pi replies, and any reply without a session to resume, get the conversation so far in the prompt. A reply cut off by a usage limit continues on another account; with none left, the conversation says when the next resets. Pi spend counts against the daily cap, and a capped Pi reply says so instead of asking a spend-cap round.
+- The Manager's MCP token offers only `board`, `ticket(id)`, `run_log(run_id, offset, limit, grep)`, `search(query)`, `ci_status(number)`, `ci_logs(check, number)`, `list_pulls()` and `get_issue(number)`; registering a Manager run with any other tool fails (ADR 0009), and the orchestrator refuses its runs on every tool that changes something. Claude replies run with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`.
+- Board checks: every `managerCheckHours` hours (default 24) per project, when `managerChecks` is on, the project's hidden check conversation (stage `check`) runs once a slot is free. A check is skipped without a run when the board's fingerprint (every ticket's state and whole days unchanged, and which Claude accounts are limited) is the one the last check saw. The check reports each problem with `notify(title, body, tickets, key)`; the app keeps one row per key in `manager_notices` and, only for a new key or a changed body, opens a conversation holding the notice (its `noticeKey` set) and sends a `manager_notice` push that opens it. Keys a successful check does not report again are forgotten, so a problem that comes back notifies again.
+
 ## Question tree
 
 ```jsonc
@@ -107,6 +116,9 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | `POST /api/tickets/{id}/message`               | send a message to the active run                      |
 | `POST /api/tickets/{id}/pause` / `resume` / `stop` / `retry` | run control                     |
 | `GET /api/tickets/{id}/runs/{runId}/events`    | run log (paged)                                       |
+| `GET/POST /api/projects/{id}/manager`          | the Manager's conversations and board check settings; start a conversation from `{ text, agent, model, effort }` |
+| `GET/PATCH/DELETE /api/manager/{cid}`          | one conversation with its log; change its agent; delete it |
+| `POST /api/manager/{cid}/messages` / `stop`    | ask (a new reply, or into the running one); stop the reply |
 | `GET /api/projects/{id}/github`                | issues, PRs, CI status                                |
 | `POST /api/projects/{id}/pulls/{n}/merge`      | merge (user only; method from repo settings)          |
 | `GET/POST/PATCH/DELETE /api/projects/{id}/schedules` | cron jobs                                       |
@@ -114,7 +126,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | `GET/PUT /api/skills/...`, `POST /api/skills/benchmark`, `DELETE /api/skills/{name}` | skills editor + benchmarks |
 | `GET/PUT /api/notifications`, `POST /api/push/subscribe` | push prefs + subscription                   |
 | `GET /api/artifacts/{id}`                      | screenshots / reports                                 |
-| `GET /api/events` (SSE)                        | live updates: `ticket`, `run_event`, `board`          |
+| `GET /api/events` (SSE)                        | live updates: `ticket`, `run_event`, `board`, `conversation` |
 | `GET /healthz`                                 | health check (DB reachable, orchestrator alive)       |
 | `GET /api/idle`, `POST /api/drain`             | used by the auto-deploy timer                          |
 
@@ -144,7 +156,7 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
 
 ## App MCP tools (per run)
 
-`submit_questions(tree)`, `submit_requirement(markdown)`, `submit_decisions(markdown)`, `submit_prototypes(list)`, `start_preview(command, port)`, `submit_proof(verdict, report_markdown, files)`, `upload_artifact(path)`, `push_branch()`, `open_pr(title, body, draft)`, `update_pr(body)`, `ci_status()`, `ci_logs(check)`, `get_issue()`, `comment(body)`, `list_pulls()`, `request_wait_ci()`, `stage_done(summary)`. There is deliberately no merge tool.
+`submit_questions(tree)`, `submit_requirement(markdown)`, `submit_decisions(markdown)`, `submit_prototypes(list)`, `start_preview(command, port)`, `submit_proof(verdict, report_markdown, files)`, `upload_artifact(path)`, `push_branch()`, `open_pr(title, body, draft)`, `update_pr(body)`, `ci_status()`, `ci_logs(check)`, `get_issue()`, `comment(body)`, `list_pulls()`, `request_wait_ci()`, `stage_done(summary)`. There is deliberately no merge tool. Manager runs get only the read tools listed under [The Manager](#the-manager).
 
 ## Config
 

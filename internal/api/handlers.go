@@ -181,6 +181,9 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) error {
 	return created(w, p)
 }
 
+// maxCheckHours caps the board check interval at a month.
+const maxCheckHours = 31 * 24
+
 // maxRunTimeoutMinutes caps a project's run time limit at a week.
 const maxRunTimeoutMinutes = 7 * 24 * 60
 
@@ -200,6 +203,8 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 		Model         *string           `json:"model"`
 		Effort        *string           `json:"effort"`
 		RunTimeout    *int              `json:"runTimeoutMinutes"`
+		ManagerChecks *bool             `json:"managerChecks"`
+		CheckHours    *int              `json:"managerCheckHours"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -207,6 +212,11 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 	if in.RunTimeout != nil && (*in.RunTimeout < 0 || *in.RunTimeout > maxRunTimeoutMinutes) {
 		return badRequest(fmt.Sprintf("runTimeoutMinutes must be 0 (the default) to %d", maxRunTimeoutMinutes))
 	}
+	if in.CheckHours != nil && (*in.CheckHours < 1 || *in.CheckHours > maxCheckHours) {
+		return badRequest(fmt.Sprintf("managerCheckHours must be 1 to %d", maxCheckHours))
+	}
+	setIf(&p.ManagerChecks, in.ManagerChecks)
+	setIf(&p.ManagerCheckHours, in.CheckHours)
 	setIf(&p.RunTimeoutMinutes, in.RunTimeout)
 	setIf(&p.Name, in.Name)
 	setIf(&p.DefaultBranch, in.DefaultBranch)

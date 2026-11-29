@@ -19,9 +19,12 @@ type Run struct {
 	// Root is the directory those files must resolve (after symlinks)
 	// inside; Workdir when empty.
 	Root string
-	// Tools limits the tools the run sees; empty means every tool. Names are
-	// the Tool* constants.
+	// Tools limits the tools the run sees; empty means every tool of
+	// ToolNames. Names are the Tool* constants.
 	Tools []string
+	// Manager marks a Manager run: it must list its tools, and only
+	// CheckTools may be among them (ADR 0009).
+	Manager bool
 	// Expires, when set, makes the token invalid afterwards.
 	Expires time.Time
 }
@@ -51,6 +54,15 @@ type NewPR struct {
 type Pushed struct {
 	Branch string `json:"branch"`
 	SHA    string `json:"sha"`
+}
+
+// Notice is a problem a board check reports to the user.
+type Notice struct {
+	Title   string
+	Body    string
+	Tickets []int64
+	// Key names the problem; the same problem keeps the same key.
+	Key string
 }
 
 // Host carries out tool calls; the orchestrator implements it. Inputs are
@@ -97,4 +109,15 @@ type Host interface {
 	CreateIssue(ctx context.Context, run Run, title, body string) (github.Issue, error)
 	// StageDone ends the run's stage with a summary.
 	StageDone(ctx context.Context, run Run, summary string) error
+
+	// Board lists every ticket and job of the run's project.
+	Board(ctx context.Context, run Run) (any, error)
+	// TicketInfo returns everything on one ticket of the run's project.
+	TicketInfo(ctx context.Context, run Run, id int64) (any, error)
+	// RunLog returns log lines of one run of the project.
+	RunLog(ctx context.Context, run Run, runID int64, offset, limit int, grep string) (any, error)
+	// Search finds the project's tickets matching every word of query.
+	Search(ctx context.Context, run Run, query string) (any, error)
+	// Notify reports a problem the board check found.
+	Notify(ctx context.Context, run Run, n Notice) (string, error)
 }

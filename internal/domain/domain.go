@@ -41,6 +41,10 @@ const (
 	StageVerify  Stage = "verify"
 	StageMerged  Stage = "merged"
 	StageJob     Stage = "job"
+	// StageManager is a Manager conversation; StageCheck the hidden
+	// conversation a project's proactive board checks run in.
+	StageManager Stage = "manager"
+	StageCheck   Stage = "check"
 )
 
 // Kind tells a ticket from a scheduled job's run.
@@ -49,6 +53,10 @@ type Kind string
 const (
 	KindTicket Kind = "ticket"
 	KindJob    Kind = "job"
+	// KindManager is a Manager conversation (or a project's board-check
+	// conversation): hidden from the board, with no issue, branch or /ship
+	// stages.
+	KindManager Kind = "manager"
 )
 
 // AgentKind names the harness that runs a ticket.
@@ -71,9 +79,17 @@ type Project struct {
 	Effort        string    `json:"effort"`
 	// RunTimeoutMinutes stops a run that takes longer; 0 uses the server's
 	// default.
-	RunTimeoutMinutes int       `json:"runTimeoutMinutes"`
+	RunTimeoutMinutes int `json:"runTimeoutMinutes"`
+	// ManagerChecks turns the Manager's proactive board checks on, every
+	// ManagerCheckHours hours.
+	ManagerChecks     bool      `json:"managerChecks"`
+	ManagerCheckHours int       `json:"managerCheckHours"`
 	CreatedAt         time.Time `json:"createdAt"`
 }
+
+// DefaultManagerCheckHours is how often a project's board is checked unless
+// it sets its own interval.
+const DefaultManagerCheckHours = 24
 
 // Ticket is one card on a project's board.
 type Ticket struct {
@@ -110,10 +126,13 @@ type Ticket struct {
 	WontDoReason string     `json:"wontDoReason,omitempty"`
 	// WontDoClosedIssue and WontDoClosedPR record what won't do closed on
 	// GitHub, so Reopen reopens exactly that.
-	WontDoClosedIssue bool      `json:"wontDoClosedIssue,omitempty"`
-	WontDoClosedPR    bool      `json:"wontDoClosedPr,omitempty"`
-	CreatedAt         time.Time `json:"createdAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
+	WontDoClosedIssue bool `json:"wontDoClosedIssue,omitempty"`
+	WontDoClosedPR    bool `json:"wontDoClosedPr,omitempty"`
+	// NoticeKey is set on a Manager conversation opened by a notice: the
+	// notice's key.
+	NoticeKey string    `json:"noticeKey,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // WontDo reports whether the ticket is closed as won't do.
@@ -397,6 +416,7 @@ const (
 	NotifyLimited   NotifyEvent = "usage_limited"
 	NotifyJobDone   NotifyEvent = "job_done"
 	NotifyMerged    NotifyEvent = "merged"
+	NotifyNotice    NotifyEvent = "manager_notice"
 	NotifyToken     NotifyEvent = "github_token"
 )
 
@@ -409,5 +429,19 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyLimited:   false,
 	NotifyJobDone:   false,
 	NotifyMerged:    false,
+	NotifyNotice:    true,
 	NotifyToken:     true,
+}
+
+// Notice is a problem a board check reported. Key identifies the problem
+// (the same problem keeps its key); Body is what the user was told.
+type Notice struct {
+	ProjectID      int64     `json:"projectId"`
+	Key            string    `json:"key"`
+	Title          string    `json:"title"`
+	Body           string    `json:"body"`
+	Tickets        []int64   `json:"tickets"`
+	ConversationID int64     `json:"conversationId"`
+	CheckRunID     int64     `json:"checkRunId"` // the last check that reported it
+	CreatedAt      time.Time `json:"createdAt"`
 }

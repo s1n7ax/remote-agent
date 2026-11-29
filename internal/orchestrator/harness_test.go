@@ -436,6 +436,7 @@ type testRun struct {
 	Info RunInfo
 	Spec agent.Spec
 	Sess *testSession
+	Ctx  context.Context // what the run was started with
 }
 
 func (r *testRun) ID() int64 { return r.Info.RunID }
@@ -447,7 +448,7 @@ type testRunner struct {
 	starts      chan *testRun
 }
 
-func (r *testRunner) Start(_ context.Context, spec agent.Spec) (agent.Session, error) {
+func (r *testRunner) Start(ctx context.Context, spec agent.Spec) (agent.Session, error) {
 	r.mu.Lock()
 	info, withProcess := r.pending, r.withProcess
 	r.mu.Unlock()
@@ -461,7 +462,7 @@ func (r *testRunner) Start(_ context.Context, spec agent.Spec) (agent.Session, e
 		go func() { _ = cmd.Wait() }()
 		s.cmd = cmd
 	}
-	r.starts <- &testRun{Info: info, Spec: spec, Sess: s}
+	r.starts <- &testRun{Info: info, Spec: spec, Sess: s, Ctx: ctx}
 	return s, nil
 }
 

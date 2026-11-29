@@ -94,6 +94,14 @@ func (s *Server) Handler() http.Handler {
 	h("PATCH /api/schedules/{sid}", s.patchSchedule)
 	h("DELETE /api/schedules/{sid}", s.deleteSchedule)
 
+	h("GET /api/projects/{id}/manager", s.manager)
+	h("POST /api/projects/{id}/manager", s.startConversation)
+	h("GET /api/manager/{cid}", s.conversation)
+	h("PATCH /api/manager/{cid}", s.patchConversation)
+	h("DELETE /api/manager/{cid}", s.deleteConversation)
+	h("POST /api/manager/{cid}/messages", s.askManager)
+	h("POST /api/manager/{cid}/stop", s.stopManager)
+
 	h("GET /api/tickets/{id}", s.ticket)
 	h("PATCH /api/tickets/{id}", s.patchTicket)
 	h("DELETE /api/tickets/{id}", s.deleteTicket)
@@ -203,6 +211,8 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusBadRequest
 	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy):
 		code = http.StatusConflict
+	case errors.Is(err, orchestrator.ErrDraining):
+		code = http.StatusServiceUnavailable
 	}
 	if code == http.StatusInternalServerError {
 		s.Log.Error("api error", "method", r.Method, "path", r.URL.Path, "err", err)

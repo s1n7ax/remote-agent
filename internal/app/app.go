@@ -77,7 +77,15 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 		Register: func(ri orchestrator.RunInfo) (string, error) {
 			// The agent may hand over any file in its project directory
 			// (screenshots can land outside the ticket checkout).
-			return mcp.Register(mcpserver.Run{ID: ri.RunID, TicketID: ri.TicketID, Stage: ri.Stage, Workdir: ri.Workdir, Root: ri.ProjectDir})
+			run := mcpserver.Run{ID: ri.RunID, TicketID: ri.TicketID, Stage: ri.Stage, Workdir: ri.Workdir, Root: ri.ProjectDir}
+			if ri.Manager {
+				// Read tools only (ADR 0009); notify for a board check.
+				run.Manager, run.Tools = true, mcpserver.ManagerTools
+				if ri.Stage == domain.StageCheck {
+					run.Tools = mcpserver.CheckTools
+				}
+			}
+			return mcp.Register(run)
 		},
 		Revoke: mcp.Revoke,
 		CIPoll: time.Duration(cfg.CIPollSeconds) * time.Second,
