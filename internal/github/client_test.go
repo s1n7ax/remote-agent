@@ -464,3 +464,50 @@ func TestTailBuffer(t *testing.T) {
 		t.Errorf("tail = %q", got)
 	}
 }
+
+func TestTokenInfo(t *testing.T) {
+	f, c := newFake(t)
+	f.on("GET /user/repos", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(expiryHeader, "2026-12-31 08:15:23 UTC")
+		if r.URL.Query().Get("page") == "" {
+			w.Header().Set("Link", fmt.Sprintf(`<%s/user/repos?per_page=100&page=2>; rel="next"`, f.srv.URL))
+			writeJSON(w, []Repo{{FullName: "Syntxio/a"}})
+			return
+		}
+		writeJSON(w, []Repo{{FullName: "Syntxio/b"}})
+	})
+	info, err := c.TokenInfo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(info.Repos, []string{"Syntxio/a", "Syntxio/b"}) {
+		t.Errorf("repos = %v", info.Repos)
+	}
+	want := time.Date(2026, 12, 31, 8, 15, 23, 0, time.UTC)
+	if info.ExpiresAt == nil || !info.ExpiresAt.Equal(want) {
+		t.Errorf("expires = %v, want %v", info.ExpiresAt, want)
+	}
+}
+
+func TestTokenInfoNoExpiryAndUnauthorized(t *testing.T) {
+	f, c := newFake(t)
+	f.json("GET /user/repos", []Repo{{FullName: "me/x"}})
+	info, err := c.TokenInfo(context.Background())
+	if err != nil || info.ExpiresAt != nil {
+		t.Fatalf("info = %+v, err = %v; want no expiry", info, err)
+	}
+	f.on("GET /user/repos", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"message":"Bad credentials"}`)
+	})
+	_, err = c.TokenInfo(context.Background())
+	if !IsUnauthorized(err) {
+		t.Errorf("err = %v; want unauthorized", err)
+	}
+	if IsUnauthorized(&APIError{StatusCode: 404}) || IsUnauthorized(nil) {
+		t.Error("a 404 or nil counts as unauthorized")
+	}
+	if !IsUnauthorized(errors.New("git fetch: exit status 128: fatal: Authentication failed for 'x'")) {
+		t.Error("git's authentication failure does not count as unauthorized")
+	}
+}

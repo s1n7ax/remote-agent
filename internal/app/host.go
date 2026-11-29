@@ -14,7 +14,7 @@ import (
 type Host struct {
 	O  *orchestrator.Orchestrator
 	St *store.Store
-	C  *github.Client
+	GH *Tokens
 }
 
 var _ mcpserver.Host = (*Host)(nil)
@@ -121,7 +121,9 @@ func (h *Host) GetIssue(ctx context.Context, run mcpserver.Run, number int) (git
 		}
 		number = t.Issue
 	}
-	return h.C.GetIssue(ctx, repo, number)
+	var is github.Issue
+	err = h.GH.Do(ctx, repo, func(g *GitHub) (err error) { is, err = g.C.GetIssue(ctx, repo, number); return })
+	return is, err
 }
 
 // Comment implements mcpserver.Host.
@@ -150,7 +152,9 @@ func (h *Host) CreateIssue(ctx context.Context, run mcpserver.Run, title, body s
 	if err != nil {
 		return github.Issue{}, err
 	}
-	return h.C.CreateIssue(ctx, repo, title, body)
+	var is github.Issue
+	err = h.GH.Do(ctx, repo, func(g *GitHub) (err error) { is, err = g.C.CreateIssue(ctx, repo, title, body); return })
+	return is, err
 }
 
 // StageDone implements mcpserver.Host.

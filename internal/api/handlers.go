@@ -70,6 +70,12 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	tokens := []domain.GitHubToken{}
+	if s.Tokens != nil {
+		if tokens, err = s.Tokens.List(ctx); err != nil {
+			return err
+		}
+	}
 	m := map[domain.AgentKind][]string{domain.AgentClaude: models[domain.AgentClaude], domain.AgentPi: models[domain.AgentPi]}
 	if v, found, _ := s.Store.Setting(ctx, SettingPiModels); found && strings.TrimSpace(v) != "" {
 		m[domain.AgentPi] = splitList(v)
@@ -79,7 +85,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 		vapid = s.Push.PublicKey()
 	}
 	return ok(w, map[string]any{
-		"version": s.Version, "projects": projects, "accounts": accounts, "settings": settings,
+		"version": s.Version, "projects": projects, "accounts": accounts, "githubTokens": tokens, "settings": settings,
 		"models": m, "efforts": efforts, "vapidPublicKey": vapid, "preview": s.Orch.Preview(),
 		// Agents listed here see images only with the listed models; every
 		// model of an agent not listed sees them.
@@ -728,6 +734,51 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, map[string]bool{"deleted": true})
+}
+
+// --- GitHub tokens ---
+
+func (s *Server) listGitHubTokens(w http.ResponseWriter, r *http.Request) error {
+	ts, err := s.Tokens.List(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, ts)
+}
+
+func (s *Server) addGitHubToken(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Label string `json:"label"`
+		Token string `json:"token"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	t, err := s.Tokens.Add(r.Context(), in.Label, in.Token)
+	if err != nil {
+		return err
+	}
+	s.Orch.Kick()
+	return created(w, t)
+}
+
+func (s *Server) deleteGitHubToken(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "tid")
+	if err != nil {
+		return err
+	}
+	if err := s.Tokens.Remove(r.Context(), id); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"deleted": true})
+}
+
+func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) error {
+	gs, err := s.Tokens.Repos(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, gs)
 }
 
 // Settings is the user-editable settings document.
