@@ -21,34 +21,35 @@ export function clean(text: string): string {
  * that is longer than `max` on its own.
  */
 export function chunks(text: string, max = MAX_CHUNK): string[] {
-  const sentences = clean(text).split(/(?<=[.!?;:] )/);
   const out: string[] = [];
   let cur = '';
-  const push = () => {
-    if (cur.trim()) out.push(cur.trim());
+  /** Appends `piece` to the current chunk when it still fits. */
+  const add = (piece: string): boolean => {
+    const next = cur ? `${cur} ${piece}` : piece;
+    if (next.length > max) return false;
+    cur = next;
+    return true;
+  };
+  const flush = () => {
+    if (cur) out.push(cur);
     cur = '';
   };
-  for (const s of sentences) {
-    if ((cur + s).trim().length <= max) {
-      cur += s;
-      continue;
-    }
-    push();
-    for (const w of s.split(/(?<=\s)/)) {
-      if ((cur + w).trim().length <= max) {
-        cur += w;
-        continue;
-      }
-      push();
-      let word = w;
-      while (word.trim().length > max) {
+  // clean() leaves no newlines, so "\n" safely marks the sentence ends.
+  for (const sentence of clean(text).replace(/([.!?;:]) /g, '$1\n').split('\n')) {
+    if (add(sentence)) continue;
+    flush();
+    if (add(sentence)) continue;
+    for (let word of sentence.split(' ')) {
+      if (add(word)) continue;
+      flush();
+      while (word.length > max) {
         out.push(word.slice(0, max));
         word = word.slice(max);
       }
       cur = word;
     }
   }
-  push();
+  flush();
   return out;
 }
 
@@ -68,10 +69,6 @@ export class Reader {
     private readonly onChange: (speaking: boolean) => void,
   ) {}
 
-  get supported(): boolean {
-    return !!this.synth && !!this.utter;
-  }
-
   get speaking(): boolean {
     return this.#current !== null;
   }
@@ -80,18 +77,19 @@ export class Reader {
   read(text: string): Outcome {
     const pieces = chunks(text);
     if (!pieces.length) return 'nothing';
-    if (!this.synth || !this.utter) return 'unsupported';
-    this.synth.cancel();
+    const { synth, utter } = this;
+    if (!synth || !utter) return 'unsupported';
+    synth.cancel();
     const gen = ++this.#gen;
     this.#set(clean(text));
     const done = () => {
       if (gen === this.#gen) this.#set(null);
     };
     pieces.forEach((p, i) => {
-      const u = this.utter!(p);
+      const u = utter(p);
       u.onerror = done;
       if (i === pieces.length - 1) u.onend = done;
-      this.synth!.speak(u);
+      synth.speak(u);
     });
     return 'read';
   }

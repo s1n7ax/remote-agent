@@ -109,7 +109,6 @@ describe('Reader', () => {
 
   it('reports a browser without speech', () => {
     const { reader } = setup(false);
-    expect(reader.supported).toBe(false);
     expect(reader.toggle('Hello')).toBe('unsupported');
     expect(reader.read('Hello')).toBe('unsupported');
     expect(reader.toggle('')).toBe('nothing');
