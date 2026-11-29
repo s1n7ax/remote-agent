@@ -93,6 +93,8 @@ func newFakeGH(t *testing.T) *fakeGH {
 			_, _ = io.WriteString(w, `{"number": 7}`)
 		case parts[2] == "issues":
 			_, _ = io.WriteString(w, `[]`)
+		case r.Method == http.MethodPatch && (strings.HasPrefix(parts[2], "issues/") || strings.HasPrefix(parts[2], "pulls/")):
+			_, _ = io.WriteString(w, `{"number": 7, "state": "closed"}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
@@ -216,6 +218,12 @@ func TestTokensRouteByOwner(t *testing.T) {
 		if _, err := tk.ListIssues(ctx, repo); err != nil {
 			t.Fatalf("%s: list issues: %v", repo, err)
 		}
+		if err := tk.SetIssueState(ctx, repo, 7, "closed", "not_planned"); err != nil {
+			t.Fatalf("%s: close issue: %v", repo, err)
+		}
+		if err := tk.SetPullState(ctx, repo, 7, "closed"); err != nil {
+			t.Fatalf("%s: close pull: %v", repo, err)
+		}
 		dir := filepath.Join(t.TempDir(), "clone")
 		if err := tk.Clone(ctx, repo, dir); err != nil {
 			t.Fatalf("%s: clone: %v", repo, err)
@@ -236,7 +244,7 @@ func TestTokensRouteByOwner(t *testing.T) {
 			t.Errorf("%s: the %s token was used: %v", repo, other, f.usedBy(other)[before:])
 		}
 		got := strings.Join(f.usedBy(want), "\n")
-		for _, call := range []string{"GET /repos/" + repo, "POST /repos/" + repo + "/issues", "git"} {
+		for _, call := range []string{"GET /repos/" + repo, "POST /repos/" + repo + "/issues", "PATCH /repos/" + repo + "/issues/7", "PATCH /repos/" + repo + "/pulls/7", "git"} {
 			if !strings.Contains(got, call) {
 				t.Errorf("%s: %q was not made with %s; calls: %s", repo, call, want, got)
 			}

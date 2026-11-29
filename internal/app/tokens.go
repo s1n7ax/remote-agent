@@ -464,6 +464,11 @@ func (t *Tokens) UpdateIssueBody(ctx context.Context, repo string, number int, b
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.UpdateIssueBody(ctx, repo, number, body) })
 }
 
+// SetIssueState implements orchestrator.GitHub.
+func (t *Tokens) SetIssueState(ctx context.Context, repo string, number int, state, reason string) error {
+	return t.Do(ctx, repo, func(g *GitHub) error { return g.SetIssueState(ctx, repo, number, state, reason) })
+}
+
 // UpsertComment implements orchestrator.GitHub.
 func (t *Tokens) UpsertComment(ctx context.Context, repo string, number int, marker, body string) error {
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.UpsertComment(ctx, repo, number, marker, body) })
@@ -486,6 +491,11 @@ func (t *Tokens) UpdatePullBody(ctx context.Context, repo string, number int, bo
 // MarkReady implements orchestrator.GitHub.
 func (t *Tokens) MarkReady(ctx context.Context, repo string, number int) error {
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.MarkReady(ctx, repo, number) })
+}
+
+// SetPullState implements orchestrator.GitHub.
+func (t *Tokens) SetPullState(ctx context.Context, repo string, number int, state string) error {
+	return t.Do(ctx, repo, func(g *GitHub) error { return g.SetPullState(ctx, repo, number, state) })
 }
 
 // MergePull implements orchestrator.GitHub.
