@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -26,11 +27,17 @@ func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 	}
 	queued := h.newTicket(domain.Ticket{Title: "Waits for a slot"})
 
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "what's on the board?"})
+	// Asked from an API request, whose context ends when it returns.
+	reqCtx, cancel := context.WithCancel(h.ctx)
+	c, err := h.o.StartConversation(reqCtx, h.project.ID, NewConversation{Text: "what's on the board?"})
+	cancel()
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
+	if r.Ctx.Err() != nil {
+		t.Fatal("the reply runs on the request's context and dies with it")
+	}
 	if r.Info.TicketID != c.ID || !r.Info.Manager || r.Info.Stage != domain.StageManager {
 		t.Fatalf("run = %+v, want the conversation's Manager run", r.Info)
 	}

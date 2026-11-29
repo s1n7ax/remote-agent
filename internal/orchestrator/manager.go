@@ -122,7 +122,12 @@ func (o *Orchestrator) Ask(ctx context.Context, id int64, text string) error {
 		return fmt.Errorf("%w: the Manager is starting its reply; send this once it is answering", ErrBusy)
 	}
 	o.starting[id] = true
+	// The reply outlives the request that asked for it.
+	runCtx := o.runCtx
 	o.mu.Unlock()
+	if runCtx == nil {
+		runCtx = context.WithoutCancel(ctx)
+	}
 	defer func() {
 		o.mu.Lock()
 		delete(o.starting, id)
@@ -131,7 +136,7 @@ func (o *Orchestrator) Ask(ctx context.Context, id int64, text string) error {
 	if blocked := o.managerBlocked(ctx, t); blocked != "" {
 		return o.reportBlocked(ctx, t, text, blocked)
 	}
-	_, err = o.startRun(ctx, t, text)
+	_, err = o.startRun(runCtx, t, text)
 	return err
 }
 

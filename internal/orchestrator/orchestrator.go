@@ -102,7 +102,10 @@ type Orchestrator struct {
 	byRun    map[int64]*activeRun
 	starting map[int64]bool // conversations whose reply is starting
 	draining bool
-	lastCI   map[int64]time.Time
+	// runCtx is Run's context: runs the API starts (Manager replies) live
+	// on it, not on the request that asked.
+	runCtx context.Context
+	lastCI map[int64]time.Time
 	// piImages holds the pi models that can look at images.
 	piImages        map[string]bool
 	lastUploadSweep time.Time
@@ -168,6 +171,9 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 			return err
 		}
 	}
+	o.mu.Lock()
+	o.runCtx = ctx
+	o.mu.Unlock()
 	t := time.NewTicker(o.tick)
 	defer t.Stop()
 	for {
