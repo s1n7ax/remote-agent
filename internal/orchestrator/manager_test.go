@@ -1,0 +1,420 @@
+package orchestrator
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/s1n7ax/remote-agent/internal/agent"
+	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/remote-agent/internal/store"
+)
+
+// A Manager reply starts at once with every run slot busy, works in its own
+// clone of the default branch with read tools only, and leaves the board
+// and the ticket runs alone.
+func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
+	h := newHarness(t)
+	a := h.newTicket(domain.Ticket{Title: "Dark mode"})
+	b := h.newTicket(domain.Ticket{Title: "Export CSV"})
+	ra, rb := h.nextRun(), h.nextRun()
+	if h.o.ActiveRuns() != h.cfg.MaxParallelRuns {
+		t.Fatalf("active runs = %d, want every slot busy", h.o.ActiveRuns())
+	}
+	queued := h.newTicket(domain.Ticket{Title: "Waits for a slot"})
+
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "what's on the board?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.nextRun()
+	if r.Info.TicketID != c.ID || !r.Info.Manager || r.Info.Stage != domain.StageManager {
+		t.Fatalf("run = %+v, want the conversation's Manager run", r.Info)
+	}
+	if c.Kind != domain.KindManager || c.Title != "what's on the board?" || c.Issue != 0 {
+		t.Fatalf("conversation = %+v", c)
+	}
+	if len(h.gh.issues) != 0 {
+		t.Fatalf("issues = %d; a conversation must not open one", len(h.gh.issues))
+	}
+	if r.Spec.Prompt != "what's on the board?" || !strings.Contains(r.Spec.SystemPrompt, "acme/demo") ||
+		!strings.Contains(r.Spec.SystemPrompt, "never change anything") {
+		t.Fatalf("prompt = %q\nsystem = %q", r.Spec.Prompt, r.Spec.SystemPrompt)
+	}
+	if want := h.o.workDir(c); r.Spec.Workdir != want {
+		t.Fatalf("workdir = %s, want the conversation's own clone %s", r.Spec.Workdir, want)
+	}
+	if br := mustGit(t, r.Spec.Workdir, "rev-parse", "--abbrev-ref", "HEAD"); br != "main" {
+		t.Fatalf("the Manager's clone is on %q, want main", br)
+	}
+	if r.Spec.Env["PATH"] != h.cfg.SandboxPATH {
+		t.Fatalf("PATH = %q, want the ticket runs' %q", r.Spec.Env["PATH"], h.cfg.SandboxPATH)
+	}
+	h.noRun(100 * time.Millisecond) // the queued ticket still waits for a slot
+	if got := h.ticket(queued.ID).Status; got != domain.StatusReady {
+		t.Fatalf("queued ticket = %s", got)
+	}
+
+	board, err := h.o.ToolBoard(h.ctx, r.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := board.(map[string]any)["tickets"].([]BoardItem)
+	if len(items) != 3 {
+		t.Fatalf("board = %+v, want the 3 tickets and no conversation", items)
+	}
+	for _, it := range items {
+		if it.Link != h.o.ticketLink(h.ticket(it.ID)) || !strings.HasPrefix(it.Link, "http://test/#/p/") {
+			t.Fatalf("board item link = %q", it.Link)
+		}
+	}
+	if _, err := h.o.ToolTicketInfo(h.ctx, r.ID(), c.ID); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("ticket on a conversation: err = %v", err)
+	}
+	info, err := h.o.ToolTicketInfo(h.ctx, r.ID(), a.ID)
+	if err != nil || info.(TicketInfo).Ticket.Title != "Dark mode" || len(info.(TicketInfo).Runs) != 1 {
+		t.Fatalf("ticket = %+v, %v", info, err)
+	}
+	// Every tool that changes something refuses a Manager run.
+	refused := map[string]error{}
+	_, refused["submit_questions"] = h.o.ToolSubmitQuestions(h.ctx, r.ID(), requirementTree(), domain.PurposeFollowUp)
+	refused["comment"] = h.o.ToolComment(h.ctx, r.ID(), "hi", 1)
+	_, refused["push_branch"] = h.o.ToolPushBranch(h.ctx, r.ID())
+	_, refused["open_pr"] = h.o.ToolOpenPR(h.ctx, r.ID(), "t", "b", true)
+	refused["stage_done"] = h.o.ToolStageDone(h.ctx, r.ID(), "x")
+	_, refused["create_issue"] = h.o.ToolWriteRepo(r.ID())
+	_, refused["notify"] = h.o.ToolNotify(h.ctx, r.ID(), "t", "b", "k", nil)
+	for tool, err := range refused {
+		if !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s on a Manager run: err = %v, want a refusal", tool, err)
+		}
+	}
+
+	r.Sess.Emit(agent.Event{Log: &domain.RunEvent{Kind: domain.EventText, Text: "Two tickets are working: #1 and #2."}})
+	r.Sess.Finish(agent.Event{Summary: "listed"})
+	h.waitState(c.ID, domain.StatusDone, domain.StageManager)
+	h.waitInactive(c.ID)
+	if ra.Sess.isEnded() || rb.Sess.isEnded() {
+		t.Fatal("a ticket run was stopped by the Manager")
+	}
+	for _, tk := range []domain.Ticket{a, b} {
+		if got := h.ticket(tk.ID).Status; got != domain.StatusWorking {
+			t.Fatalf("ticket %d = %s", tk.ID, got)
+		}
+	}
+
+	// The next message continues the conversation with what was said.
+	if err := h.o.Ask(h.ctx, c.ID, "and which one is oldest?"); err != nil {
+		t.Fatal(err)
+	}
+	r2 := h.nextRun()
+	for _, want := range []string{"## Our conversation so far", "what's on the board?", "Two tickets are working", "and which one is oldest?"} {
+		if !strings.Contains(r2.Spec.Prompt, want) {
+			t.Fatalf("second prompt lacks %q:\n%s", want, r2.Spec.Prompt)
+		}
+	}
+	// A message during the reply goes into it.
+	if err := h.o.Ask(h.ctx, c.ID, "also the newest"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r2.Sess.sent; len(got) != 1 || got[0] != "also the newest" {
+		t.Fatalf("sent = %v", got)
+	}
+	if err := h.o.Stop(h.ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.waitInactive(c.ID)
+	if got := h.run(r2.ID()).Status; got != domain.RunStopped {
+		t.Fatalf("stopped reply = %s", got)
+	}
+	evs, err := h.st.TicketEvents(h.ctx, c.ID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var users []string
+	for _, ev := range evs {
+		if ev.Kind == domain.EventUser {
+			users = append(users, ev.Text)
+		}
+	}
+	if len(users) != 2 || users[0] != "what's on the board?" || users[1] != "and which one is oldest?" {
+		t.Fatalf("user messages in the conversation = %v", users)
+	}
+	ts, _ := h.st.ProjectTickets(h.ctx, h.project.ID)
+	for _, tk := range ts {
+		if tk.Kind == domain.KindManager {
+			t.Fatal("a conversation is on the board")
+		}
+	}
+}
+
+// Claude conversations resume the previous reply's session; two
+// conversations are kept apart, and a deleted one is gone with its clone.
+func TestManagerConversationsResumeAndDelete(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "a"}, "token-a"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hello", Agent: domain.AgentClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.nextRun()
+	if r.Spec.Env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] != "1" {
+		t.Fatal("the Manager's commands may see its Claude token")
+	}
+	r.Sess.Emit(agent.Event{SessionID: "sess-m1"})
+	r.Sess.Finish(agent.Event{Summary: "hi"})
+	h.waitInactive(first.ID)
+
+	second, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "another topic", Agent: domain.AgentClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2 := h.nextRun()
+	if r2.Spec.Resume != "" || r2.Spec.Prompt != "another topic" {
+		t.Fatalf("a new conversation resumed %q with %q", r2.Spec.Resume, r2.Spec.Prompt)
+	}
+	r2.Sess.Finish(agent.Event{})
+	h.waitInactive(second.ID)
+	cs, err := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager)
+	if err != nil || len(cs) != 2 {
+		t.Fatalf("conversations = %d, %v", len(cs), err)
+	}
+
+	if err := h.o.Ask(h.ctx, first.ID, "go on"); err != nil {
+		t.Fatal(err)
+	}
+	r3 := h.nextRun()
+	if r3.Spec.Resume != "sess-m1" || r3.Spec.Prompt != "go on" {
+		t.Fatalf("resume = %q, prompt = %q; want the first conversation's session", r3.Spec.Resume, r3.Spec.Prompt)
+	}
+	work := r3.Spec.Workdir
+	// Deleting stops the reply and removes the conversation and its clone.
+	if err := h.o.DeleteConversation(h.ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.Ticket(h.ctx, first.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleted conversation: err = %v", err)
+	}
+	if _, err := os.Stat(work); !os.IsNotExist(err) {
+		t.Fatalf("clone left after delete: %v", err)
+	}
+	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 1 || cs[0].ID != second.ID {
+		t.Fatalf("conversations after delete = %+v", cs)
+	}
+	if err := h.o.Ask(h.ctx, first.ID, "still there?"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ask a deleted conversation: err = %v", err)
+	}
+}
+
+// With every Claude account at its limit the conversation says so, with
+// the next reset, instead of waiting silently.
+func TestManagerSaysWhenAccountsAreLimited(t *testing.T) {
+	h := newHarness(t)
+	reset := h.clock.Now().Add(3 * time.Hour)
+	acc, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "a"}, "token-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc.ExhaustedTill = &reset
+	if err := h.st.UpdateAccount(h.ctx, acc); err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "status?", Agent: domain.AgentClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.noRun(100 * time.Millisecond)
+	evs, _ := h.st.TicketEvents(h.ctx, c.ID, 0, 10)
+	if len(evs) != 2 || evs[0].Kind != domain.EventUser || evs[1].Kind != domain.EventSystem ||
+		!strings.Contains(evs[1].Text, "usage limit") || !strings.Contains(evs[1].Text, "resets "+reset.Add(time.Minute).Local().Format(time.RFC1123)) {
+		t.Fatalf("events = %+v", evs)
+	}
+	if got := h.ticket(c.ID); got.Status != domain.StatusDone {
+		t.Fatalf("conversation = %s", got.Status)
+	}
+	// Once an account is free the conversation continues.
+	acc.ExhaustedTill = nil
+	_ = h.st.UpdateAccount(h.ctx, acc)
+	if err := h.o.Ask(h.ctx, c.ID, "now?"); err != nil {
+		t.Fatal(err)
+	}
+	r := h.nextRun()
+	if !strings.Contains(r.Spec.Prompt, "status?") || !strings.Contains(r.Spec.Prompt, "now?") {
+		t.Fatalf("prompt = %q", r.Spec.Prompt)
+	}
+}
+
+// Search finds a ticket by words from its log, not its title, with a link.
+func TestManagerSearch(t *testing.T) {
+	h := newHarness(t)
+	tk := h.newTicket(domain.Ticket{Title: "Dark mode", Status: domain.StatusFailed, Requirement: "A toggle in the header"})
+	run, err := h.st.CreateRun(h.ctx, domain.Run{TicketID: tk.ID, Stage: domain.StageBuild, Agent: domain.AgentFake, Status: domain.RunFailed, Error: "exit 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.AddEvent(h.ctx, domain.RunEvent{RunID: run.ID, Kind: domain.EventToolResult, Text: "panic: assignment to entry in nil map"}); err != nil {
+		t.Fatal(err)
+	}
+	h.newTicket(domain.Ticket{Title: "Export CSV", Status: domain.StatusBacklog})
+
+	hits, err := h.o.search(h.ctx, h.project.ID, "Nil MAP assignment")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].ID != tk.ID || hits[0].Link != h.o.ticketLink(tk) || hits[0].Fields[0] != "log" {
+		t.Fatalf("hits = %+v", hits)
+	}
+	if hits, _ := h.o.search(h.ctx, h.project.ID, "toggle header"); len(hits) != 1 || hits[0].ID != tk.ID {
+		t.Fatalf("requirement search = %+v", hits)
+	}
+	if hits, _ := h.o.search(h.ctx, h.project.ID, "toggle csv"); len(hits) != 0 {
+		t.Fatalf("every word must match: %+v", hits)
+	}
+	if hits, _ := h.o.search(h.ctx, h.project.ID, "50%_off"); len(hits) != 0 {
+		t.Fatalf("LIKE wildcards matched: %+v", hits)
+	}
+}
+
+// A failed ticket is notified once; an unchanged board skips the check; a
+// problem that is gone is forgotten and notifies again when it is back; and
+// turning checks off stops them.
+func TestBoardChecks(t *testing.T) {
+	h := newHarness(t)
+	old := h.clock.Now().Add(-25 * time.Hour)
+	h.o.saveCheckState(h.ctx, h.project.ID, checkState{Last: old})
+	failed := h.newTicket(domain.Ticket{Title: "Dark mode", Status: domain.StatusFailed, StatusNote: "build failed"})
+
+	check := func() *testRun {
+		t.Helper()
+		r := h.nextRun()
+		if r.Info.Stage != domain.StageCheck || !r.Info.Manager {
+			t.Fatalf("run = %+v, want a board check", r.Info)
+		}
+		return r
+	}
+	r := check()
+	for _, want := range []string{"notify", "failed for more than 24 hours", "## Already notified", "Nothing."} {
+		if !strings.Contains(r.Spec.Prompt, want) {
+			t.Fatalf("check prompt lacks %q:\n%s", want, r.Spec.Prompt)
+		}
+	}
+	body := "[#1](http://test/#/p/1/t/1) failed: build failed."
+	if msg, err := h.o.ToolNotify(h.ctx, r.ID(), "#1 failed", body, "failed:#1", []int64{failed.ID, 999}); err != nil || msg != "notified" {
+		t.Fatalf("notify = %q, %v", msg, err)
+	}
+	if h.notes.count(domain.NotifyNotice) != 1 {
+		t.Fatal("no push for the notice")
+	}
+	cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager)
+	if len(cs) != 1 || cs[0].NoticeKey != "failed:#1" || cs[0].Title != "#1 failed" {
+		t.Fatalf("notice conversations = %+v", cs)
+	}
+	h.notes.mu.Lock()
+	url := h.notes.notes[len(h.notes.notes)-1].URL
+	h.notes.mu.Unlock()
+	if url != h.o.conversationLink(cs[0]) {
+		t.Fatalf("push opens %q, want the conversation", url)
+	}
+	n, ok, _ := h.st.Notice(h.ctx, h.project.ID, "failed:#1")
+	if !ok || len(n.Tickets) != 1 || n.Tickets[0] != failed.ID {
+		t.Fatalf("notice = %+v (unknown ticket ids are dropped)", n)
+	}
+	r.Sess.Finish(agent.Event{Summary: "1 problem"})
+	h.waitInactive(r.Info.TicketID)
+
+	// The notice conversation takes a follow-up question with the notice in it.
+	if err := h.o.Ask(h.ctx, cs[0].ID, "why did it fail?"); err != nil {
+		t.Fatal(err)
+	}
+	fr := h.nextRun()
+	if !strings.Contains(fr.Spec.Prompt, "build failed") || !strings.Contains(fr.Spec.Prompt, "why did it fail?") {
+		t.Fatalf("follow-up prompt = %q", fr.Spec.Prompt)
+	}
+	fr.Sess.Finish(agent.Event{})
+	h.waitInactive(cs[0].ID)
+
+	// Not due yet: nothing starts.
+	h.noRun(100 * time.Millisecond)
+	// Due, but nothing on the board changed since: skipped without a run.
+	st := h.o.checkState(h.ctx, h.project)
+	h.o.saveCheckState(h.ctx, h.project.ID, checkState{Last: old, Fingerprint: st.Fingerprint})
+	h.noRun(150 * time.Millisecond)
+	if got := h.o.checkState(h.ctx, h.project); !got.Last.After(old) {
+		t.Fatal("a skipped check did not count as a check")
+	}
+
+	// A day later the ticket is still failed: the check runs, reports the
+	// same problem, and nothing is sent again.
+	h.clock.Advance(25 * time.Hour)
+	r = check()
+	if !strings.Contains(r.Spec.Prompt, "key: failed:#1") || !strings.Contains(r.Spec.Prompt, body) {
+		t.Fatalf("the check is not told what was notified:\n%s", r.Spec.Prompt)
+	}
+	if msg, err := h.o.ToolNotify(h.ctx, r.ID(), "#1 failed", body, "failed:#1", []int64{failed.ID}); err != nil || !strings.Contains(msg, "nothing sent") {
+		t.Fatalf("repeat notify = %q, %v", msg, err)
+	}
+	r.Sess.Finish(agent.Event{})
+	h.waitInactive(r.Info.TicketID)
+	if h.notes.count(domain.NotifyNotice) != 1 {
+		t.Fatal("an unchanged problem was notified again")
+	}
+
+	// Fixed: the next check does not report it, and it is forgotten.
+	cur := h.ticket(failed.ID)
+	cur.Status, cur.StatusNote = domain.StatusDone, ""
+	_ = h.st.UpdateTicket(h.ctx, &cur)
+	h.clock.Advance(25 * time.Hour)
+	r = check()
+	r.Sess.Finish(agent.Event{})
+	h.waitInactive(r.Info.TicketID)
+	if _, ok, _ := h.st.Notice(h.ctx, h.project.ID, "failed:#1"); ok {
+		t.Fatal("a problem no check reports is still remembered")
+	}
+
+	// Checks off: none run; on again with a shorter interval: due sooner.
+	p := h.project
+	p.ManagerChecks = false
+	_ = h.st.UpdateProject(h.ctx, p)
+	if !h.o.NextCheck(h.ctx, p).IsZero() {
+		t.Fatal("next check set while checks are off")
+	}
+	h.clock.Advance(25 * time.Hour)
+	cur.Status = domain.StatusFailed
+	_ = h.st.UpdateTicket(h.ctx, &cur)
+	h.noRun(150 * time.Millisecond)
+	p.ManagerChecks, p.ManagerCheckHours = true, 48
+	_ = h.st.UpdateProject(h.ctx, p)
+	last := h.o.checkState(h.ctx, p).Last
+	if got := h.o.NextCheck(h.ctx, p); !got.Equal(last.Add(48 * time.Hour)) {
+		t.Fatalf("next check = %v, want last + 48h", got)
+	}
+	h.noRun(100 * time.Millisecond) // 25h after the last check: not due at 48h
+	h.clock.Advance(24 * time.Hour)
+	r = check()
+	r.Sess.Finish(agent.Event{})
+}
+
+// A board check waits for a free run slot.
+func TestBoardCheckWaitsForASlot(t *testing.T) {
+	h := newHarness(t)
+	a := h.newTicket(domain.Ticket{Title: "a"})
+	b := h.newTicket(domain.Ticket{Title: "b"})
+	ra, _ := h.nextRun(), h.nextRun()
+	h.o.saveCheckState(h.ctx, h.project.ID, checkState{Last: h.clock.Now().Add(-25 * time.Hour)})
+	h.noRun(150 * time.Millisecond)
+	ra.Sess.Finish(agent.Event{Err: errors.New("boom")})
+	h.waitInactive(a.ID)
+	r := h.nextRun()
+	if r.Info.Stage != domain.StageCheck {
+		t.Fatalf("run = %+v, want the board check in the freed slot", r.Info)
+	}
+	_ = b
+	if !strings.HasPrefix(r.Spec.Workdir, filepath.Join(h.cfg.DataDir, "projects")) {
+		t.Fatalf("check workdir = %s", r.Spec.Workdir)
+	}
+}

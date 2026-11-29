@@ -275,3 +275,65 @@ const schemaStageDone = `{
   "required": ["summary"],
   "properties": {"summary": {"type": "string", "minLength": 1}}
 }`
+
+const descBoard = `Every ticket and job on this project's board: id, kind, title, status, stage,
+issue and PR numbers, status note, fix rounds, last update and the link that opens it
+in the app. Start here for "what's on the board?" questions.`
+
+const descTicket = `Everything on one ticket or job of this project: idea, requirement, decisions,
+every question round with the user's answers, its runs (id, stage, status, summary,
+error, times), prototypes, the latest proof report, image names (not their contents),
+its PR number and its link. Read a run's log with run_log and its PR's CI with ci_status.`
+
+const schemaTicket = `{
+  "type": "object",
+  "required": ["id"],
+  "properties": {"id": {"type": "integer", "description": "Ticket number (#id)."}}
+}`
+
+const descRunLog = `Log lines of one run of this project (the agent's text, tool calls and their
+results, errors, app notes), in order. Page with offset; grep keeps only lines that
+contain the text (case-insensitive). Returns at most limit lines (default 200, max 500).`
+
+const schemaRunLog = `{
+  "type": "object",
+  "required": ["run_id"],
+  "properties": {
+    "run_id": {"type": "integer", "description": "Run id, from ticket."},
+    "offset": {"type": "integer", "description": "Skip this many lines first."},
+    "limit": {"type": "integer", "description": "Lines to return (default 200, max 500)."},
+    "grep": {"type": "string", "description": "Only lines containing this text."}
+  }
+}`
+
+const descSearch = `Find this project's tickets and jobs from words the user gave you: a rough
+description, a name, an error message. A ticket matches when every word appears
+(case-insensitive) somewhere in its title, idea, requirement, decisions, status note,
+question rounds and answers, PR number, run summaries and errors, proof or run logs.
+Results are ranked by how many of those fields matched, each with the fields, a snippet
+and its link. Try again with other or fewer words when nothing matches.`
+
+const schemaSearch = `{
+  "type": "object",
+  "required": ["query"],
+  "properties": {"query": {"type": "string", "description": "Words to look for."}}
+}`
+
+const descNotify = `Tell the user about one problem you found on the board: it becomes a push
+notification and a Manager conversation they can open. title is one short line; body
+(markdown) says what is wrong and why, naming each ticket as #id with its link; tickets
+lists the ticket ids it is about; key names the problem and must stay the same for the
+same problem across checks (e.g. "failed:#7", "fix-loop:#12", "red-ci:#9",
+"duplicate:#4,#9", "accounts-limited"). The app only notifies a key it has not notified
+yet, or whose body changed, so reuse the exact body of an unchanged problem.`
+
+const schemaNotify = `{
+  "type": "object",
+  "required": ["title", "body", "key"],
+  "properties": {
+    "title": {"type": "string"},
+    "body": {"type": "string", "description": "Markdown."},
+    "tickets": {"type": "array", "items": {"type": "integer"}},
+    "key": {"type": "string", "description": "Stable id of the problem."}
+  }
+}`

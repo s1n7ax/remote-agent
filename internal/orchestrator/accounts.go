@@ -93,13 +93,14 @@ var sessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // resumeSession returns the session to resume for a run that continues a
 // stage the run before it left unfinished (a usage limit, a run that ended
-// without its outcome, a timeout, a restart), copying the transcript into the new
+// without its outcome, a timeout, a restart), or a Manager conversation's
+// previous reply, copying the transcript into the new
 // account's config dir (cfgRel under home) when the account changed. It
 // returns "" for a fresh start. home is agent-writable, so the copy goes
 // through the os.Root at it: a transcript that is a symlink out of home is
 // not read, and the destination is created afresh.
 func (o *Orchestrator) resumeSession(ctx context.Context, ar *activeRun, home *os.Root, cfgRel string) string {
-	if ar.run.Agent != domain.AgentClaude {
+	if ar.run.Agent != domain.AgentClaude || ar.ticket.Stage == domain.StageCheck {
 		return ""
 	}
 	runs, err := o.st.TicketRuns(ctx, ar.ticket.ID)
@@ -111,6 +112,18 @@ func (o *Orchestrator) resumeSession(ctx context.Context, ar *activeRun, home *o
 		r := runs[i]
 		if r.ID == ar.run.ID {
 			continue
+		}
+		if isConversation(ar.ticket) {
+			// The conversation continues from the last reply that has a
+			// session; a run that never started (no account, the spend cap)
+			// has none and is passed over.
+			if r.SessionID == "" && r.Status == domain.RunLimited {
+				continue
+			}
+			if r.SessionID != "" && r.Agent == domain.AgentClaude {
+				prev = &r
+			}
+			break
 		}
 		continues := r.Status == domain.RunLimited || (r.Status == domain.RunFailed && leftUnfinished(r.Error))
 		if r.Stage == ar.ticket.Stage && continues && r.SessionID != "" && r.Agent == domain.AgentClaude {

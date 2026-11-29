@@ -1,0 +1,172 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/remote-agent/internal/orchestrator"
+)
+
+// conversationView is one Manager conversation in the Manager screen's list.
+type conversationView struct {
+	domain.Ticket
+	// Answering is set while a reply is running.
+	Answering bool `json:"answering"`
+}
+
+// managerChecks is a project's proactive board check settings.
+type managerChecks struct {
+	On     bool       `json:"on"`
+	Hours  int        `json:"hours"`
+	NextAt *time.Time `json:"nextAt,omitempty"`
+}
+
+func (s *Server) manager(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	p, err := s.Store.Project(ctx, id)
+	if err != nil {
+		return err
+	}
+	cs, err := s.Store.Conversations(ctx, id, domain.StageManager)
+	if err != nil {
+		return err
+	}
+	out := make([]conversationView, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, conversationView{Ticket: c, Answering: s.Orch.IsActive(c.ID)})
+	}
+	checks := managerChecks{On: p.ManagerChecks, Hours: p.ManagerCheckHours}
+	if next := s.Orch.NextCheck(ctx, p); !next.IsZero() {
+		checks.NextAt = &next
+	}
+	return ok(w, map[string]any{"conversations": out, "checks": checks})
+}
+
+func (s *Server) startConversation(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in orchestrator.NewConversation
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	t, err := s.Orch.StartConversation(r.Context(), id, in)
+	if err != nil {
+		return err
+	}
+	return created(w, t)
+}
+
+// maxConversationEvents is how many of a conversation's latest log lines
+// its view loads.
+const maxConversationEvents = 3000
+
+func (s *Server) conversation(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	id, err := pathID(r, "cid")
+	if err != nil {
+		return err
+	}
+	t, err := s.Orch.Conversation(ctx, id)
+	if err != nil {
+		return err
+	}
+	var evs []domain.RunEvent
+	var after int64
+	for {
+		page, err := s.Store.TicketEvents(ctx, id, after, 1000)
+		if err != nil {
+			return err
+		}
+		evs = append(evs, page...)
+		if len(page) < 1000 {
+			break
+		}
+		after = page[len(page)-1].ID
+	}
+	if len(evs) > maxConversationEvents {
+		evs = evs[len(evs)-maxConversationEvents:]
+	}
+	if evs == nil {
+		evs = []domain.RunEvent{}
+	}
+	return ok(w, map[string]any{
+		"conversation": conversationView{Ticket: t, Answering: s.Orch.IsActive(id)},
+		"events":       evs,
+	})
+}
+
+func (s *Server) askManager(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "cid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		return badRequest("empty message")
+	}
+	if err := s.Orch.Ask(r.Context(), id, in.Text); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"sent": true})
+}
+
+func (s *Server) stopManager(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "cid")
+	if err != nil {
+		return err
+	}
+	if _, err := s.Orch.Conversation(r.Context(), id); err != nil {
+		return err
+	}
+	if err := s.Orch.Stop(r.Context(), id); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"stopped": true})
+}
+
+func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "cid")
+	if err != nil {
+		return err
+	}
+	if _, err := s.Orch.Conversation(r.Context(), id); err != nil {
+		return err
+	}
+	var in struct {
+		Agent  *domain.AgentKind `json:"agent"`
+		Model  *string           `json:"model"`
+		Effort *string           `json:"effort"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	t, err := s.Orch.PatchTicket(r.Context(), id, orchestrator.TicketPatch{Agent: in.Agent, Model: in.Model, Effort: in.Effort})
+	if err != nil {
+		return err
+	}
+	return ok(w, t)
+}
+
+func (s *Server) deleteConversation(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "cid")
+	if err != nil {
+		return err
+	}
+	if err := s.Orch.DeleteConversation(r.Context(), id); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"deleted": true})
+}

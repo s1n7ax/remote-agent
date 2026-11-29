@@ -65,9 +65,15 @@ func (s *Server) Register(run Run) (string, error) {
 		return "", fmt.Errorf("mcpserver: register run %d: workdir %q is not absolute", run.ID, run.Workdir)
 	}
 	for _, name := range run.Tools {
-		if !slices.Contains(ToolNames, name) {
+		if !slices.Contains(knownTools, name) {
 			return "", fmt.Errorf("mcpserver: register run %d: unknown tool %q", run.ID, name)
 		}
+		if run.Manager && !slices.Contains(CheckTools, name) {
+			return "", fmt.Errorf("mcpserver: register run %d: a Manager run may not have tool %q", run.ID, name)
+		}
+	}
+	if run.Manager && len(run.Tools) == 0 {
+		return "", fmt.Errorf("mcpserver: register run %d: a Manager run must list its tools", run.ID)
 	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -108,12 +114,16 @@ func (s *Server) verify(_ context.Context, token string, _ *http.Request) (*auth
 }
 
 func (s *Server) newMCPServer(run Run) *mcp.Server {
+	text := instructions
+	if run.Manager {
+		text = managerInstructions
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "remote-agent", Version: Version}, &mcp.ServerOptions{
-		Instructions: instructions,
+		Instructions: text,
 	})
 	t := &tools{host: s.host, run: run}
 	for _, def := range t.defs() {
-		if len(run.Tools) == 0 || slices.Contains(run.Tools, def.tool.Name) {
+		if (len(run.Tools) == 0 && slices.Contains(ToolNames, def.tool.Name)) || slices.Contains(run.Tools, def.tool.Name) {
 			def.add(srv)
 		}
 	}
@@ -124,3 +134,7 @@ const instructions = `Tools of the remote-agent app for this run. The app owns G
 GitHub credential, so push, open/update the pull request, read CI and comment only
 through these tools. Nobody but the user can merge. The user is not watching live:
 ask them things with submit_questions and finish your stage with stage_done.`
+
+const managerInstructions = `Read-only tools of the remote-agent app for the project's Manager: the board,
+every ticket and its runs' logs, search, and the project's pull requests and CI. None
+of them changes anything, and there is no tool that does.`

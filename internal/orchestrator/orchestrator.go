@@ -6,7 +6,6 @@ package orchestrator
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -65,6 +64,9 @@ type RunInfo struct {
 	Stage      domain.Stage
 	Workdir    string
 	ProjectDir string
+	// Manager marks a Manager conversation's run (stage manager) or a board
+	// check's (stage check): it gets only the read tools (ADR 0009).
+	Manager bool
 }
 
 // Orchestrator is the scheduler and state machine.
@@ -98,6 +100,7 @@ type Orchestrator struct {
 	mu       sync.Mutex
 	active   map[int64]*activeRun // by ticket id
 	byRun    map[int64]*activeRun
+	starting map[int64]bool // conversations whose reply is starting
 	draining bool
 	lastCI   map[int64]time.Time
 	// piImages holds the pi models that can look at images.
@@ -134,12 +137,13 @@ func New(o Options) *Orchestrator {
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
 		skills: o.Skills, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke,
-		kick:    make(chan struct{}, 1),
-		browser: make(chan struct{}, 1),
-		active:  map[int64]*activeRun{},
-		byRun:   map[int64]*activeRun{},
-		lastCI:  map[int64]time.Time{},
-		repoMu:  map[int64]*sync.Mutex{},
+		kick:     make(chan struct{}, 1),
+		browser:  make(chan struct{}, 1),
+		active:   map[int64]*activeRun{},
+		byRun:    map[int64]*activeRun{},
+		starting: map[int64]bool{},
+		lastCI:   map[int64]time.Time{},
+		repoMu:   map[int64]*sync.Mutex{},
 	}
 }
 
@@ -201,6 +205,12 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 			if t.Status != domain.StatusWorking {
 				return errUnchanged
 			}
+			if isConversation(*t) {
+				// Nobody waits for a half-written reply after a restart.
+				t.Status = domain.StatusDone
+				t.StatusNote = "the reply was cut off by a restart"
+				return nil
+			}
 			t.Status = domain.StatusReady
 			t.StatusNote = "resumed after a restart"
 			return nil
@@ -226,6 +236,10 @@ func (o *Orchestrator) step(ctx context.Context) {
 	}
 	if err := o.startReady(ctx); err != nil {
 		o.log.Error("start ready tickets", "err", err)
+	}
+	// After the tickets: a board check takes only a slot they left free.
+	if err := o.runChecks(ctx); err != nil {
+		o.log.Error("board checks", "err", err)
 	}
 }
 
@@ -264,7 +278,7 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 func (o *Orchestrator) startReady(ctx context.Context) error {
 	o.mu.Lock()
 	draining := o.draining
-	free := o.cfg.MaxParallelRuns - len(o.active)
+	free := o.cfg.MaxParallelRuns - o.slotsUsedLocked()
 	o.mu.Unlock()
 	if draining || free <= 0 {
 		return nil
@@ -280,7 +294,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		if o.isActive(t.ID) {
 			continue
 		}
-		started, err := o.startRun(ctx, t)
+		started, err := o.startRun(ctx, t, "")
 		if err != nil {
 			o.log.Error("start run", "ticket", t.ID, "err", err)
 			msg := err.Error()
@@ -302,6 +316,18 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// slotsUsedLocked counts the active runs that take a run slot: every run but
+// a Manager conversation's reply. Callers hold o.mu.
+func (o *Orchestrator) slotsUsedLocked() int {
+	n := 0
+	for _, ar := range o.active {
+		if ar.ticket.Stage != domain.StageManager {
+			n++
+		}
+	}
+	return n
 }
 
 func (o *Orchestrator) isActive(ticketID int64) bool {
@@ -360,7 +386,11 @@ func (o *Orchestrator) save(ctx context.Context, t *domain.Ticket) error {
 	if err := o.st.UpdateTicket(ctx, t); err != nil {
 		return err
 	}
-	o.bus.Publish(Message{Type: "ticket", ProjectID: t.ProjectID, TicketID: t.ID, Data: t})
+	typ := "ticket"
+	if isConversation(*t) {
+		typ = "conversation"
+	}
+	o.bus.Publish(Message{Type: typ, ProjectID: t.ProjectID, TicketID: t.ID, Data: t})
 	return nil
 }
 
@@ -394,8 +424,7 @@ func (o *Orchestrator) notify(ctx context.Context, ev domain.NotifyEvent, t doma
 	if o.notifier == nil {
 		return
 	}
-	url := fmt.Sprintf("%s/#/p/%d/t/%d", o.cfg.PublicURL, t.ProjectID, t.ID)
-	o.notifier.Notify(ctx, ev, t.Title, body, url)
+	o.notifier.Notify(ctx, ev, t.Title, body, o.ticketLink(t))
 }
 
 // ErrBusy is returned when an action needs no active run but one is active.

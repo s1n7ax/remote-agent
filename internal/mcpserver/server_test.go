@@ -502,3 +502,71 @@ func TestSchemasAreValidJSON(t *testing.T) {
 		}
 	}
 }
+
+func (h *fakeHost) Board(_ context.Context, r Run) (any, error) {
+	return []map[string]any{{"id": 1}}, h.record(r, ToolBoard, nil)
+}
+func (h *fakeHost) TicketInfo(_ context.Context, r Run, id int64) (any, error) {
+	return map[string]any{"id": id}, h.record(r, ToolTicket, id)
+}
+func (h *fakeHost) RunLog(_ context.Context, r Run, runID int64, offset, limit int, grep string) (any, error) {
+	return []string{"line"}, h.record(r, ToolRunLog, []any{runID, offset, limit, grep})
+}
+func (h *fakeHost) Search(_ context.Context, r Run, q string) (any, error) {
+	return []map[string]any{{"id": 1}}, h.record(r, ToolSearch, q)
+}
+func (h *fakeHost) Notify(_ context.Context, r Run, n Notice) (string, error) {
+	return "notified", h.record(r, ToolNotify, n)
+}
+
+// A Manager run sees exactly the read tools it was registered with, and
+// registering it with a write tool fails.
+func TestManagerRunIsReadOnly(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.srv.Register(Run{ID: 1, Workdir: e.dir, Manager: true}); err == nil {
+		t.Error("a Manager run without a tool list was accepted (it would get every tool)")
+	}
+	for _, write := range []string{ToolSubmitQuestions, ToolSubmitRequirement, ToolSubmitDecisions, ToolSubmitPrototypes,
+		ToolSubmitProof, ToolUploadArtifact, ToolPushBranch, ToolOpenPR, ToolUpdatePR, ToolComment, ToolCreateIssue,
+		ToolStartPreview, ToolStageDone} {
+		if _, err := e.srv.Register(Run{ID: 1, Workdir: e.dir, Manager: true, Tools: append(slices.Clone(ManagerTools), write)}); err == nil {
+			t.Errorf("a Manager run with %s was accepted", write)
+		}
+	}
+	cs := e.connect(t, e.register(t, Run{ID: 3, Manager: true, Tools: ManagerTools}))
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			t.Errorf("Manager tool %q is not marked read-only", tool.Name)
+		}
+	}
+	slices.Sort(names)
+	want := slices.Clone(ManagerTools)
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
+		t.Errorf("Manager tools = %v, want %v", names, want)
+	}
+	if _, isErr := callTool(t, cs, ToolSearch, map[string]any{"query": "panic: nil map"}); isErr {
+		t.Error("search failed")
+	}
+	if c := e.host.last(t); c.tool != ToolSearch || c.arg != "panic: nil map" {
+		t.Errorf("host call = %+v", c)
+	}
+	if _, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolComment, Arguments: map[string]any{"body": "x"}}); err == nil {
+		t.Error("a Manager run called comment")
+	}
+	// A stage run never sees the Manager's tools.
+	stage := e.connect(t, e.register(t, Run{ID: 4}))
+	if _, err := stage.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolBoard, Arguments: map[string]any{}}); err == nil {
+		t.Error("a stage run called board")
+	}
+	check := e.connect(t, e.register(t, Run{ID: 5, Manager: true, Tools: CheckTools}))
+	if _, isErr := callTool(t, check, ToolNotify, map[string]any{"title": "t", "body": "b", "key": "failed:#7", "tickets": []any{7}}); isErr {
+		t.Error("notify failed on a check run")
+	}
+}

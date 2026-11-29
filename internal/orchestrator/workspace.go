@@ -71,6 +71,12 @@ func branchName(t domain.Ticket) string {
 	return fmt.Sprintf("ra/%d-%s", t.ID, slug)
 }
 
+// onDefaultBranch reports whether t's clone starts on the default branch
+// with no goal branch of its own: a job's, or a Manager conversation's.
+func onDefaultBranch(t domain.Ticket) bool {
+	return t.Kind == domain.KindJob || t.Kind == domain.KindManager
+}
+
 // gitTimeout bounds every git command the app runs.
 const gitTimeout = 10 * time.Minute
 
@@ -121,7 +127,7 @@ func (o *Orchestrator) prepareWorkspace(ctx context.Context, p domain.Project, t
 	if err := o.syncRepo(ctx, p); err != nil {
 		return "", err
 	}
-	if t.Kind != domain.KindJob && t.Branch == "" {
+	if !onDefaultBranch(*t) && t.Branch == "" {
 		t.Branch = branchName(*t)
 	}
 
@@ -225,7 +231,7 @@ func (o *Orchestrator) createClone(ctx context.Context, p domain.Project, t doma
 		}
 	}()
 	refs := originRefs
-	if t.Kind != domain.KindJob && gitQuiet(ctx, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.Branch) == nil {
+	if !onDefaultBranch(t) && gitQuiet(ctx, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.Branch) == nil {
 		// A branch pushed from an earlier clone of this ticket.
 		refs = append([]string{"+refs/heads/" + t.Branch + ":refs/heads/" + t.Branch}, refs...)
 	}
@@ -243,7 +249,7 @@ func (o *Orchestrator) createClone(ctx context.Context, p domain.Project, t doma
 	}
 	var checkout []string
 	switch {
-	case t.Kind == domain.KindJob:
+	case onDefaultBranch(t):
 		checkout = []string{"checkout", "-q", "-b", p.DefaultBranch, "origin/" + p.DefaultBranch}
 	case gitQuiet(ctx, tmp, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.Branch) == nil:
 		checkout = []string{"checkout", "-q", t.Branch}

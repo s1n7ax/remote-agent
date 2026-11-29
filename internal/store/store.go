@@ -49,6 +49,9 @@ func Open(path string) (*Store, error) {
 var addedColumns = []struct{ table, column, def string }{
 	{"projects", "run_timeout_minutes", "INTEGER NOT NULL DEFAULT 0"},
 	{"tickets", "fix_trigger", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "notice_key", "TEXT NOT NULL DEFAULT ''"},
+	{"projects", "manager_checks", "INTEGER NOT NULL DEFAULT 1"},
+	{"projects", "manager_check_hours", "INTEGER NOT NULL DEFAULT 24"},
 }
 
 // addColumns adds every column of addedColumns that its table lacks.

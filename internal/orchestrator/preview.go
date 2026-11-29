@@ -101,7 +101,7 @@ func (o *Orchestrator) StartPrototypePreview(ctx context.Context, ticketID int64
 
 // ToolStartPreview starts a preview for the run's ticket.
 func (o *Orchestrator) ToolStartPreview(ctx context.Context, runID int64, branch, command string, port int) (*PreviewInfo, error) {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return nil, err
 	}

@@ -31,6 +31,12 @@ type activeRun struct {
 	token   string
 	workdir string
 	browser bool
+	// ask is a Manager run's first message: the user's, or a board check's
+	// instructions.
+	ask string
+	// followUp, when set, runs once the run is no longer active: a Manager
+	// reply cut off by a usage limit continues on another account.
+	followUp func()
 	// startSHA is the PR head (as GitHub reported it) that a verify run's
 	// checkout was put at before the run started: the commit it tests, and
 	// the only one a PASS may mark verified.
@@ -68,9 +74,10 @@ func usesBrowser(t domain.Ticket) bool {
 	return false
 }
 
-// startRun starts the agent for a ready ticket. started is false when the run
-// must wait (no account with quota, browser slot taken).
-func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket) (started bool, err error) {
+// startRun starts the agent for a ready ticket, or for a Manager
+// conversation with its message ask. started is false when the run must wait
+// (no account with quota, browser slot taken).
+func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string) (started bool, err error) {
 	p, err := o.st.Project(ctx, t.ProjectID)
 	if err != nil {
 		return false, err
@@ -132,9 +139,13 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket) (started b
 		releaseBrowser()
 		return false, err
 	}
-	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA}
+	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA, ask: ask}
+	if isConversation(t) && t.Stage == domain.StageManager {
+		o.event(ctx, ar, domain.EventUser, ask)
+	}
 	if o.register != nil {
-		tok, err := o.register(RunInfo{RunID: run.ID, TicketID: t.ID, Stage: t.Stage, Workdir: workdir, ProjectDir: o.projectDir(p.ID)})
+		tok, err := o.register(RunInfo{RunID: run.ID, TicketID: t.ID, Stage: t.Stage, Workdir: workdir, ProjectDir: o.projectDir(p.ID),
+			Manager: isConversation(t)})
 		if err != nil {
 			releaseBrowser()
 			o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
@@ -185,7 +196,11 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket) (started b
 		t = cur
 	}
 	ar.ticket = t
-	o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
+	if isConversation(t) {
+		o.event(ctx, ar, domain.EventSystem, strings.TrimSpace(fmt.Sprintf("answering with %s %s %s", kind, t.Model, t.Effort)))
+	} else {
+		o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
+	}
 
 	o.wg.Add(1)
 	go func() {
@@ -243,6 +258,9 @@ func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, ki
 		if err != nil {
 			return nil, account, false, err
 		}
+		if acc == nil && isConversation(t) {
+			return nil, account, false, errors.New("every Claude account is at its usage limit")
+		}
 		if acc == nil {
 			_, err := o.mutate(ctx, t.ID, func(c *domain.Ticket) {
 				c.Status = domain.StatusWaiting
@@ -266,6 +284,9 @@ func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, ki
 			return nil, account, false, errors.New("no OpenRouter key configured")
 		}
 		if reason := o.overCap(ctx, t); reason != "" {
+			if isConversation(t) {
+				return nil, account, false, errors.New(reason)
+			}
 			return nil, account, false, o.askSpendCap(ctx, t, reason)
 		}
 		env["OPENROUTER_API_KEY"] = key
@@ -376,7 +397,15 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		return agent.Spec{}, fmt.Errorf("write mcp config: %w", err)
 	}
 
-	prompt, system, err := o.prompt(ctx, ar)
+	resume := o.resumeSession(ctx, ar, hroot, cfgRel)
+	var prompt, system string
+	if isConversation(ar.ticket) {
+		prompt, system, err = o.managerPrompt(ctx, ar, resume != "")
+		// Claude keeps its own credential out of the commands it runs.
+		env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
+	} else {
+		prompt, system, err = o.prompt(ctx, ar)
+	}
 	if err != nil {
 		return agent.Spec{}, err
 	}
@@ -403,9 +432,7 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		Prompt: prompt, SystemPrompt: system,
 		Workdir: ar.workdir, Home: home, ConfigDir: cfgDir, MCPConfig: mcpPath, Env: env,
 	}
-	if resume := o.resumeSession(ctx, ar, hroot, cfgRel); resume != "" {
-		spec.Resume = resume
-	}
+	spec.Resume = resume
 	if o.sandbox != nil {
 		ro := []string{}
 		if skillsDir != "" {
@@ -543,6 +570,9 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 	o.mu.Lock()
 	delete(o.active, ar.ticket.ID)
 	o.mu.Unlock()
+	if ar.followUp != nil {
+		ar.followUp()
+	}
 	if ar.ticket.Kind == domain.KindJob {
 		// Every job firing gets a fresh clone; drop it once the job ended.
 		if t, err := o.st.Ticket(ctx, ar.ticket.ID); err == nil && (t.Status == domain.StatusDone || t.Status == domain.StatusFailed) {
