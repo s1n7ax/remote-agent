@@ -12,6 +12,7 @@
     play: 'M8 5l11 7-11 7z',
     pause: 'M8 5v14M16 5v14',
     stop: 'M6 6h12v12H6z',
+    speaker: 'M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
     retry: 'M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4',
     calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
     check: 'M5 12.5l4.5 4.5L19 7.5',

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Icon from './components/Icon.svelte';
   import ProjectSwitcher from './components/ProjectSwitcher.svelte';
+  import ReadAloud from './components/ReadAloud.svelte';
   import { app } from './lib/app.svelte';
   import { href, router } from './lib/router.svelte';
   import Board from './views/Board.svelte';
@@ -133,6 +134,8 @@
 </nav>
 
 {#if app.state}<ProjectSwitcher bind:open={switching} current={fallback} />{/if}
+
+<ReadAloud />
 
 {#if app.toast}
   <div class="toast {app.toast.kind}" role={app.toast.kind === 'error' ? 'alert' : 'status'}>

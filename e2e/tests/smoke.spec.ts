@@ -170,3 +170,121 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
   expect(body).toContain('_2 images attached on the board._');
   expect(body).not.toContain('/api/artifacts');
 });
+
+// Runs after the first test, which leaves the "Add a greeting" ticket in Done.
+test('selected text is read aloud with Alt+O or the tap control', async ({ page, request }) => {
+  // The browser's speech is faked: it records what is spoken and finishes on demand.
+  await page.addInitScript(() => {
+    const queue: SpeechSynthesisUtterance[] = [];
+    const fake = {
+      spoken: [] as string[],
+      cancels: 0,
+      speak(u: SpeechSynthesisUtterance) {
+        fake.spoken.push(u.text);
+        queue.push(u);
+      },
+      cancel() {
+        fake.cancels++;
+        queue.splice(0).forEach((u) => u.onerror?.(new Event('error') as SpeechSynthesisErrorEvent));
+      },
+    };
+    Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
+    (window as unknown as { fakeSpeech: typeof fake }).fakeSpeech = fake;
+  });
+  const speech = () => page.evaluate(() => (window as unknown as { fakeSpeech: { spoken: string[]; cancels: number } }).fakeSpeech);
+  const select = (el: import('@playwright/test').Locator) =>
+    el.evaluate((node) => {
+      const r = document.createRange();
+      r.selectNodeContents(node);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+    });
+  const readBtn = page.getByRole('button', { name: /^Read aloud/ });
+  const stopBtn = page.getByRole('button', { name: 'Stop' });
+
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  const columns = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns as Record<string, { id: number; title: string }[]>;
+  const id = Object.values(columns).flat().find((t) => t.title === 'Add a greeting')!.id;
+
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/t/${id}/requirement`);
+  const heading = page.locator('.md h1', { hasText: 'Add a greeting' });
+  const item = page.locator('.md li', { hasText: 'Add a greeting.' });
+  await expect(heading).toBeVisible();
+
+  // Nothing selected, nothing reading: Alt+O does nothing and no control shows.
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken).toEqual([]);
+  await expect(readBtn).toHaveCount(0);
+
+  // A rendered heading is read as its words, without the markdown "#".
+  await select(heading);
+  await expect(readBtn).toBeVisible();
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken).toEqual(['Add a greeting']);
+  await expect(stopBtn).toBeVisible();
+  // Alt+O again with the same selection stops it.
+  await page.keyboard.press('Alt+KeyO');
+  await expect(readBtn).toBeVisible();
+
+  // The tap control reads, then turns into Stop, which stops it.
+  await readBtn.tap();
+  expect((await speech()).spoken).toEqual(['Add a greeting', 'Add a greeting']);
+  await stopBtn.tap();
+  await expect(stopBtn).toHaveCount(0);
+
+  // Esc stops it.
+  await select(heading);
+  await page.keyboard.press('Alt+KeyO');
+  await expect(stopBtn).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(stopBtn).toHaveCount(0);
+
+  // A different selection replaces the current text; switching tabs and screens keeps reading.
+  await select(heading);
+  await page.keyboard.press('Alt+KeyO');
+  await select(item);
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken.at(-1)).toBe('Add a greeting.');
+  await expect(stopBtn).toBeVisible();
+  const cancels = (await speech()).cancels;
+  await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Log/ }).click();
+  await page.getByRole('navigation', { name: 'Main' }).last().getByRole('link', { name: 'Skills' }).click();
+  await expect(page).toHaveURL(/#\/skills/);
+  await expect(stopBtn).toBeVisible();
+  expect((await speech()).cancels).toBe(cancels);
+  // With nothing selected while reading, Alt+O stops it.
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+  await page.keyboard.press('Alt+KeyO');
+  await expect(stopBtn).toHaveCount(0);
+
+  // Text selected in a field is read, and the key types nothing into it.
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const field = page.getByRole('dialog', { name: 'New ticket' }).getByPlaceholder(/What should change/);
+  await field.fill('Read this field');
+  await field.evaluate((el: HTMLTextAreaElement) => el.select());
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken.at(-1)).toBe('Read this field');
+  await expect(field).toHaveValue('Read this field');
+  // Esc stops the reading and still closes the sheet.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'New ticket' })).toBeHidden();
+  await expect(stopBtn).toHaveCount(0);
+});
+
+test('a browser without speech says it cannot read aloud', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'speechSynthesis', { value: undefined, configurable: true });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: undefined, configurable: true });
+  });
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto('/#/skills');
+  const title = page.getByRole('heading', { name: 'Skills', level: 1 });
+  await title.evaluate((node) => getSelection()!.selectAllChildren(node));
+  await page.keyboard.press('Alt+KeyO');
+  await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
+  await page.getByRole('button', { name: /^Read aloud/ }).tap();
+  await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
+});
