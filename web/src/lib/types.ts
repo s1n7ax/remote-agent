@@ -36,8 +36,9 @@ export const STATUS_LABEL: Record<Status, string> = {
   failed: 'Failed',
 };
 
-export type Stage = 'explore' | 'design' | 'build' | 'ci' | 'fix' | 'verify' | 'merged' | 'job';
-export type Kind = 'ticket' | 'job';
+export type Stage = 'explore' | 'design' | 'build' | 'ci' | 'fix' | 'verify' | 'merged' | 'job' | 'manager' | 'check';
+/** `manager` is a Manager conversation: never on the board. */
+export type Kind = 'ticket' | 'job' | 'manager';
 export type AgentKind = 'claude' | 'pi' | 'fake';
 
 export interface Project {
@@ -50,6 +51,9 @@ export interface Project {
   effort: string;
   /** Minutes a run may take; 0 uses the server default. */
   runTimeoutMinutes: number;
+  /** The Manager's proactive board checks, every managerCheckHours hours. */
+  managerChecks: boolean;
+  managerCheckHours: number;
   createdAt: string;
 }
 
@@ -78,8 +82,34 @@ export interface Ticket {
   spendUsd: number;
   spendCapUsd: number;
   jobPrompt?: string;
+  /** Set on a Manager conversation a notice opened. */
+  noticeKey?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A Manager conversation (a hidden ticket of kind `manager`). */
+export interface Conversation extends Ticket {
+  /** A reply is running. */
+  answering: boolean;
+}
+
+export interface ManagerView {
+  conversations: Conversation[];
+  checks: { on: boolean; hours: number; nextAt?: string };
+}
+
+export interface ConversationDetail {
+  conversation: Conversation;
+  /** Every log line of the conversation's runs, oldest first. */
+  events: RunEvent[];
+}
+
+export interface ConversationInput {
+  text: string;
+  agent: AgentKind;
+  model: string;
+  effort: string;
 }
 
 export type QuestionKind = 'single' | 'multi' | 'text' | 'confirm';
@@ -240,7 +270,8 @@ export type NotifyEvent =
   | 'run_paused'
   | 'usage_limited'
   | 'job_done'
-  | 'merged';
+  | 'merged'
+  | 'manager_notice';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -250,6 +281,7 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   usage_limited: 'Usage limit hit',
   job_done: 'Scheduled job finished',
   merged: 'PR merged',
+  manager_notice: 'Manager notices a problem',
 };
 
 // ---- API envelopes (internal/api/handlers.go) ----
@@ -402,6 +434,8 @@ export interface ProjectInput {
   model: string;
   effort: string;
   runTimeoutMinutes?: number;
+  managerChecks?: boolean;
+  managerCheckHours?: number;
 }
 
 export interface TicketInput {
@@ -440,4 +474,6 @@ export interface SettingsPatch {
 export type ServerEvent =
   | { type: 'ticket'; projectId: number; ticketId: number; data: Ticket }
   | { type: 'run_event'; projectId: number; ticketId: number; data: RunEvent }
-  | { type: 'board'; projectId: number; ticketId?: number; data?: unknown };
+  | { type: 'board'; projectId: number; ticketId?: number; data?: unknown }
+  /** A Manager conversation changed; no data when it was deleted. */
+  | { type: 'conversation'; projectId: number; ticketId: number; data?: Ticket };

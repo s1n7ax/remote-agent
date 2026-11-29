@@ -7,7 +7,11 @@ import type {
   AppState,
   BenchmarkResult,
   Board,
+  Conversation,
+  ConversationDetail,
+  ConversationInput,
   GitHubView,
+  ManagerView,
   NotificationPrefs,
   PreviewInfo,
   Project,
@@ -149,6 +153,15 @@ export const api = {
     call<PreviewInfo>('POST', `/api/tickets/${ticketId}/preview`, { prototype }),
   stopPreview: () => call<Done<'stopped'>>('DELETE', '/api/preview'),
 
+  // the Manager
+  manager: (projectId: number) => call<ManagerView>('GET', `/api/projects/${projectId}/manager`),
+  startConversation: (projectId: number, c: ConversationInput) => call<Ticket>('POST', `/api/projects/${projectId}/manager`, c),
+  conversation: (id: number) => call<ConversationDetail>('GET', `/api/manager/${id}`),
+  patchConversation: (id: number, p: Partial<Omit<ConversationInput, 'text'>>) => call<Conversation>('PATCH', `/api/manager/${id}`, p),
+  deleteConversation: (id: number) => call<Done<'deleted'>>('DELETE', `/api/manager/${id}`),
+  askManager: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text }),
+  stopManager: (id: number) => call<Done<'stopped'>>('POST', `/api/manager/${id}/stop`),
+
   // github
   github: (projectId: number) => call<GitHubView>('GET', `/api/projects/${projectId}/github`),
   /** Merges with the repository's default method. */
@@ -207,7 +220,7 @@ export type EventSourceFactory = (onEvent: (ev: ServerEvent) => void) => () => v
 
 /** Subscribes to /api/events; returns an unsubscribe function. EventSource reconnects by itself. */
 export const sseEvents: EventSourceFactory = (onEvent) => {
-  const kinds = ['ticket', 'run_event', 'board'] as const;
+  const kinds = ['ticket', 'run_event', 'board', 'conversation'] as const;
   let es: EventSource;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;

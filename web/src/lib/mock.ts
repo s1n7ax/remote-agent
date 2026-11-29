@@ -6,6 +6,7 @@ import { MAX_IMAGE_MB, MAX_IMAGES } from './images';
 import { progress } from './questions';
 import type {
   Account,
+  Conversation,
   AgentKind,
   Answer,
   AppState,
@@ -63,6 +64,8 @@ const projects: Project[] = [
     model: 'opus',
     effort: 'high',
     runTimeoutMinutes: 0,
+    managerChecks: true,
+    managerCheckHours: 24,
     createdAt: ago(60 * 24 * 9),
   },
   {
@@ -74,6 +77,8 @@ const projects: Project[] = [
     model: 'deepseek/deepseek-v4.1-flash',
     effort: 'medium',
     runTimeoutMinutes: 240,
+    managerChecks: false,
+    managerCheckHours: 24,
     createdAt: ago(60 * 24 * 30),
   },
 ];
@@ -616,7 +621,7 @@ on('GET', '/api/state', (): AppState => ({
   activeRuns: runs.filter((r) => r.status === 'running').length,
   draining: false,
   statuses: [...STATUSES],
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true },
 }));
 on('GET', '/api/projects', () => projects);
 on('POST', '/api/projects', (_m, b) => {
@@ -631,6 +636,8 @@ on('POST', '/api/projects', (_m, b) => {
     model: b.model,
     effort: b.effort,
     runTimeoutMinutes: 0,
+    managerChecks: true,
+    managerCheckHours: 24,
     createdAt: new Date().toISOString(),
   };
   projects.push(p);
@@ -896,6 +903,93 @@ on('PUT', '/api/notifications', (_m, b) => {
 });
 on('POST', '/api/push/subscribe', () => ({ subscribed: true }));
 on('POST', '/api/push/test', () => ({ sent: true }));
+
+// ---------- the Manager ----------
+
+const conversations: Conversation[] = [
+  {
+    ...ticket({ id: 501, title: "What's on the board?", status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(35) }),
+    answering: false,
+  },
+  {
+    ...ticket({ id: 502, title: '#104 failed more than a day ago', status: 'done', stage: 'manager', kind: 'manager', noticeKey: 'failed:#104', updatedAt: ago(300) }),
+    answering: false,
+  },
+];
+const convEvents: Record<number, RunEvent[]> = {
+  501: [
+    { id: 9001, runId: 951, kind: 'user', text: "What's on the board?", createdAt: ago(36) },
+    { id: 9002, runId: 951, kind: 'tool_call', text: 'board', createdAt: ago(36) },
+    { id: 9003, runId: 951, kind: 'tool_result', text: '{"tickets": [ … 5 tickets … ]}', createdAt: ago(36) },
+    {
+      id: 9004,
+      runId: 951,
+      kind: 'text',
+      text: '**Needs input**\n- #101 Swipeable board columns on phones — design round waiting\n\n**Working**\n- #102 Show CI check names on cards\n\n**In review**\n- #103 Retry button on failed runs\n\n**Failed**\n- #104 — failed a day ago: the build run ended without opening a pull request.',
+      createdAt: ago(35),
+    },
+  ],
+  502: [
+    {
+      id: 9101,
+      runId: 952,
+      kind: 'text',
+      text: '**#104 failed more than a day ago**\n\n#104 failed 26 hours ago: the build run ended without opening a pull request. Retry it from the ticket, or ask me why it stopped.',
+      createdAt: ago(300),
+    },
+  ],
+};
+
+on('GET', '/api/projects/(\\d+)/manager', (m) => ({
+  conversations: conversations.filter((c) => c.projectId === +m[1]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+  checks: { on: find(projects, (p) => p.id === +m[1], 'project').managerChecks, hours: find(projects, (p) => p.id === +m[1], 'project').managerCheckHours, nextAt: new Date(Date.now() + 6 * 3600e3).toISOString() },
+}));
+function mockReply(c: Conversation, text: string) {
+  const user: RunEvent = { id: ++eventId, runId: 990, kind: 'user', text, createdAt: new Date().toISOString() };
+  (convEvents[c.id] ??= []).push(user);
+  c.status = 'working';
+  c.answering = true;
+  emit({ type: 'run_event', projectId: c.projectId, ticketId: c.id, data: user });
+  emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id, data: c });
+  setTimeout(() => {
+    const steps: [EventKind, string][] = [
+      ['tool_call', 'Bash: which go node npm && go version'],
+      ['tool_result', '/usr/bin/go\n/usr/bin/node\n/usr/bin/npm\ngo version go1.27.3 linux/amd64'],
+      ['text', 'Yes — `go`, `node` and `npm` are on PATH (go 1.27.3). See #102 for the last build that used them.'],
+    ];
+    for (const [kind, t] of steps) {
+      const e: RunEvent = { id: ++eventId, runId: 990, kind, text: t, createdAt: new Date().toISOString() };
+      convEvents[c.id].push(e);
+      emit({ type: 'run_event', projectId: c.projectId, ticketId: c.id, data: e });
+    }
+    c.status = 'done';
+    c.answering = false;
+    c.updatedAt = new Date().toISOString();
+    emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id, data: c });
+  }, 1500);
+}
+on('POST', '/api/projects/(\\d+)/manager', (m, b) => {
+  const c: Conversation = {
+    ...ticket({ id: Math.max(...conversations.map((x) => x.id)) + 1, projectId: +m[1], title: String(b.text).split('\n')[0].slice(0, 72), status: 'done', stage: 'manager', kind: 'manager', agent: b.agent, model: b.model, effort: b.effort }),
+    answering: false,
+  };
+  conversations.push(c);
+  mockReply(c, b.text);
+  return c;
+});
+on('GET', '/api/manager/(\\d+)', (m) => ({ conversation: find(conversations, (c) => c.id === +m[1], 'conversation'), events: convEvents[+m[1]] ?? [] }));
+on('PATCH', '/api/manager/(\\d+)', (m, b) => Object.assign(find(conversations, (c) => c.id === +m[1], 'conversation'), b));
+on('DELETE', '/api/manager/(\\d+)', (m) => {
+  const c = find(conversations, (x) => x.id === +m[1], 'conversation');
+  conversations.splice(conversations.indexOf(c), 1);
+  emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id });
+  return { deleted: true };
+});
+on('POST', '/api/manager/(\\d+)/messages', (m, b) => {
+  mockReply(find(conversations, (c) => c.id === +m[1], 'conversation'), b.text);
+  return { sent: true };
+});
+on('POST', '/api/manager/(\\d+)/stop', () => ({ stopped: true }));
 
 /** Answers requests from in-memory data. */
 export const mockTransport: Transport = async (method, path, body) => {
