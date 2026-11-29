@@ -193,7 +193,7 @@ func (t *Tokens) markBroken(ctx context.Context, id int64, cause error) {
 	}
 	if !was {
 		t.Log.Warn("github token not working", "label", tok.Label, "owner", tok.Owner)
-		t.notify(ctx, "GitHub token not working",
+		t.notify(ctx, tok, "GitHub token not working",
 			fmt.Sprintf("%s is rejected by GitHub (revoked or expired). Add a new token in Settings.", tokenName(tok)))
 	}
 }
@@ -214,9 +214,11 @@ func tokenName(tok domain.GitHubToken) string {
 	return "The GitHub token “" + tok.Label + "” (" + tok.Owner + ")"
 }
 
-func (t *Tokens) notify(ctx context.Context, title, body string) {
+// notify links to Settings; the token's id in the link keeps one token's
+// notification from replacing another's on the device (the tag is the URL).
+func (t *Tokens) notify(ctx context.Context, tok domain.GitHubToken, title, body string) {
 	if t.Notifier != nil {
-		t.Notifier.Notify(ctx, domain.NotifyToken, title, body, "/#/settings")
+		t.Notifier.Notify(ctx, domain.NotifyToken, title, body, fmt.Sprintf("/#/settings/%d", tok.ID))
 	}
 }
 
@@ -273,7 +275,7 @@ func (t *Tokens) warnExpiry(ctx context.Context, tok *domain.GitHubToken) {
 	}
 	warned := *exp
 	tok.ExpiryWarned = &warned
-	t.notify(ctx, "GitHub token expires soon",
+	t.notify(ctx, *tok, "GitHub token expires soon",
 		fmt.Sprintf("%s expires on %s. Create a new one and add it in Settings.", tokenName(*tok), exp.Format("2006-01-02")))
 }
 
@@ -318,15 +320,23 @@ func (t *Tokens) Import(ctx context.Context, path string) error {
 	if err != nil || secret == "" {
 		return err
 	}
+	// A token removed in Settings after its import stays removed.
+	hash := store.TokenHash(secret)
+	if done, _, err := t.St.Setting(ctx, settingImported); err != nil || done == hash {
+		return err
+	}
 	_, err = t.St.CreateGitHubToken(ctx, domain.GitHubToken{Label: "githubTokenFile"}, secret)
-	if errors.Is(err, store.ErrDuplicate) {
-		return nil
+	if err != nil && !errors.Is(err, store.ErrDuplicate) {
+		return err
 	}
 	if err == nil {
 		t.Log.Info("imported the githubTokenFile token")
 	}
-	return err
+	return t.St.SetSetting(ctx, settingImported, hash)
 }
+
+// settingImported holds the hash of the githubTokenFile token last imported.
+const settingImported = "github_token_file_imported"
 
 // List implements api.GitHubTokens.
 func (t *Tokens) List(ctx context.Context) ([]domain.GitHubToken, error) {

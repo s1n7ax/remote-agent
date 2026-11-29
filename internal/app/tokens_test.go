@@ -382,6 +382,16 @@ func TestTokensImportOnce(t *testing.T) {
 	if all, _ = tk.List(ctx); all[0].Owner != "me" {
 		t.Errorf("after the check: %+v", all[0])
 	}
+	// Removed in Settings, it is not imported again on the next start.
+	if err := tk.Remove(ctx, all[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tk.Import(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ = tk.List(ctx); len(all) != 0 {
+		t.Errorf("a removed token came back: %+v", all)
+	}
 }
 
 func TestTokensReposGrouped(t *testing.T) {
