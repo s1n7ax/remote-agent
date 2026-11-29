@@ -191,6 +191,28 @@ export interface Account {
   createdAt: string;
 }
 
+/** A GitHub token added in the app (never its secret). */
+export interface GitHubToken {
+  id: number;
+  label: string;
+  owner: string;
+  /** Repositories (owner/name) it reaches. */
+  repos: string[];
+  /** Absent for a token that never expires. */
+  expiresAt?: string;
+  /** GitHub rejects it (revoked or expired); error says why. */
+  broken: boolean;
+  error?: string;
+  checkedAt?: string;
+  createdAt: string;
+}
+
+/** GET /api/github/repos: one owner's repositories. */
+export interface GitHubRepoGroup {
+  owner: string;
+  repos: { repo: string; projectId?: number }[];
+}
+
 export interface Schedule {
   id: number;
   projectId: number;
@@ -240,7 +262,8 @@ export type NotifyEvent =
   | 'run_paused'
   | 'usage_limited'
   | 'job_done'
-  | 'merged';
+  | 'merged'
+  | 'github_token';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -250,6 +273,7 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   usage_limited: 'Usage limit hit',
   job_done: 'Scheduled job finished',
   merged: 'PR merged',
+  github_token: 'GitHub token problems',
 };
 
 // ---- API envelopes (internal/api/handlers.go) ----
@@ -278,6 +302,7 @@ export interface AppState {
   version: string;
   projects: Project[];
   accounts: Account[];
+  githubTokens: GitHubToken[];
   settings: Settings;
   models: Partial<Record<AgentKind, string[]>>;
   efforts: Partial<Record<AgentKind, string[]>>;

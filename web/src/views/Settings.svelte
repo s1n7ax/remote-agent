@@ -7,13 +7,16 @@
   import { clock, errorText, relative, usd } from '../lib/format';
   import { enablePush, pushEnabled, pushSupported } from '../lib/push';
   import { applyTheme, getTheme, type Theme } from '../lib/theme';
-  import { NOTIFY_LABEL, type Account, type NotificationPrefs, type NotifyEvent, type Project } from '../lib/types';
+  import { NOTIFY_LABEL, type Account, type GitHubToken, type NotificationPrefs, type NotifyEvent, type Project } from '../lib/types';
 
   const s = $derived(app.state!);
   // Writable deriveds: follow the server state, overridable by local edits.
   let accounts = $derived([...s.accounts].sort((a, b) => a.priority - b.priority));
   let label = $state('');
   let token = $state('');
+  let ghToken = $state('');
+  let ghLabel = $state('');
+  let ghBusy = $state(false);
   let dailyCap = $derived(s.settings.dailyCapUsd);
   let ticketCap = $derived(s.settings.ticketCapUsd);
   let testing = $state(false);
@@ -42,6 +45,32 @@
     token = '';
     await app.load();
   }
+
+  async function addGitHubToken(e: SubmitEvent) {
+    e.preventDefault();
+    ghBusy = true;
+    const t = await app.attempt(() => api.addGitHubToken(ghToken.trim(), ghLabel.trim()), 'GitHub token added');
+    ghBusy = false;
+    if (!t) return;
+    ghToken = '';
+    ghLabel = '';
+    await app.load();
+  }
+
+  async function removeGitHubToken(t: GitHubToken) {
+    if (!confirm(`Remove the GitHub token “${t.label}”? Projects of ${t.owner || 'its owner'} stop working until another token reaches them.`)) return;
+    const ok = await app.attempt(() => api.deleteGitHubToken(t.id), 'GitHub token removed');
+    if (ok) await app.load();
+  }
+
+  function expiry(t: GitHubToken) {
+    if (!t.expiresAt) return 'Never expires';
+    const d = new Date(t.expiresAt);
+    const day = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    return `${d.getTime() < Date.now() ? 'Expired' : 'Expires'} ${day} (${relative(t.expiresAt)})`;
+  }
+
+  const expiresSoon = (t: GitHubToken) => !!t.expiresAt && new Date(t.expiresAt).getTime() - Date.now() < 7 * 86_400_000;
 
   async function removeAccount(a: Account) {
     if (!confirm(`Remove “${a.label}”? Its token is deleted from the server.`)) return;
@@ -158,6 +187,45 @@
   </section>
 
   <section class="panel">
+    <h2>GitHub tokens</h2>
+    <p class="muted small">One fine-grained token per owner — you, or an organization. Each project uses the token that reaches its repository.</p>
+    <ul class="tokens">
+      {#each s.githubTokens ?? [] as t (t.id)}
+        <li>
+          <div class="grow">
+            <strong>{t.label}</strong>
+            {#if t.owner && t.owner !== t.label}<span class="muted small">{t.owner}</span>{/if}
+            {#if t.broken}<span class="badge bad">Not working</span>{/if}
+            <p class={['small', { bad: t.broken, warn: !t.broken && expiresSoon(t) }]}>
+              {#if t.broken}{t.error || 'GitHub rejects this token.'} {/if}{expiry(t)}
+            </p>
+            <details>
+              <summary class="small">{t.repos.length} {t.repos.length === 1 ? 'repository' : 'repositories'}</summary>
+              <ul class="repos small">
+                {#each t.repos as r (r)}<li>{r}</li>{/each}
+              </ul>
+            </details>
+          </div>
+          <div class="ops">
+            <button class="icon-btn" type="button" aria-label="Remove GitHub token {t.label}" onclick={() => removeGitHubToken(t)}><Icon name="trash" size={18} /></button>
+          </div>
+        </li>
+      {:else}
+        <li class="muted">No GitHub tokens yet. Projects cannot reach GitHub until one is added.</li>
+      {/each}
+    </ul>
+    <form class="add" onsubmit={addGitHubToken}>
+      <label class="field">
+        GitHub token
+        <input type="password" bind:value={ghToken} autocomplete="off" placeholder="github_pat_…" />
+        <span class="muted small">On GitHub: Settings → Developer settings → Fine-grained tokens. Pick the owner and its repositories; the permissions are in docs/deploy.md.</span>
+      </label>
+      <label class="field">Label (optional) <input type="text" bind:value={ghLabel} placeholder="The owner's name" /></label>
+      <button class="btn" type="submit" disabled={ghBusy || !ghToken.trim()}>Add GitHub token</button>
+    </form>
+  </section>
+
+  <section class="panel">
     <h2>OpenRouter (Pi)</h2>
     <p class="small row wrap">
       {#if s.settings.openrouterConfigured}<span class="badge ok">Key configured</span>{:else}<span class="badge bad">No key</span>{/if}
@@ -234,6 +302,27 @@
 </div>
 
 <style>
+  .tokens {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .tokens > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .tokens .badge {
+    margin-left: 6px;
+  }
+  .repos {
+    margin: 4px 0 0;
+    padding-left: 18px;
+  }
   .accounts {
     list-style: none;
     margin: 0;
