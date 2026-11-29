@@ -39,7 +39,7 @@
   {:else if draft.replacedBy}
     <p class="muted small">Replaced by a newer draft below; this one can no longer be created.</p>
   {:else}
-    {#if draft.error}<p class="error">Could not create it: {draft.error}</p>{/if}
+    {#if draft.error}<p class="error">{draft.error}</p>{/if}
     <button class="btn primary" type="button" disabled={busy} onclick={create}>{busy ? 'Creating…' : 'Create'}</button>
   {/if}
 </article>

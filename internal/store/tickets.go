@@ -125,8 +125,13 @@ func (s *Store) UpdateTicket(ctx context.Context, t *domain.Ticket) error {
 	return nil
 }
 
-// DeleteTicket removes a ticket.
+// DeleteTicket removes a ticket. A draft it was created from forgets it
+// (SQLite may give its id to the next ticket) and says so.
 func (s *Store) DeleteTicket(ctx context.Context, id int64) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE ticket_drafts SET ticket_id = 0, error = ? WHERE ticket_id = ?`,
+		DraftTicketDeleted, id); err != nil {
+		return fmt.Errorf("delete ticket: %w", err)
+	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("delete ticket: %w", err)
 	}

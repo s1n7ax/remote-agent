@@ -9,6 +9,7 @@ import (
 
 	"github.com/s1n7ax/remote-agent/internal/agent"
 	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/remote-agent/internal/store"
 )
 
 // draftReply starts a conversation and returns its running reply.
@@ -91,6 +92,17 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	r.Sess.Finish(agent.Event{})
 	h.waitInactive(c.ID)
 
+	// A reply that cannot resume its session is told about the drafts.
+	if err := h.o.Ask(h.ctx, c.ID, "redo it"); err != nil {
+		t.Fatal(err)
+	}
+	r2 := h.nextRun()
+	if want := "- draft 1: Fix the flaky e2e test (created as #"; !strings.Contains(r2.Spec.Prompt, want) {
+		t.Fatalf("replayed prompt lacks %q:\n%s", want, r2.Spec.Prompt)
+	}
+	r2.Sess.Finish(agent.Event{})
+	h.waitInactive(c.ID)
+
 	// Deleting the conversation keeps the ticket and forgets its origin.
 	if err := h.o.DeleteConversation(h.ctx, c.ID); err != nil {
 		t.Fatal(err)
@@ -142,8 +154,16 @@ func TestDraftRedoSplitAndFailure(t *testing.T) {
 	}
 	a := propose(t, h, r, ProposedTicket{Title: "Split A", Idea: "a"})
 	b := propose(t, h, r, ProposedTicket{Title: "Split B", Idea: "b"})
-	if _, err := h.o.CreateFromDraft(h.ctx, c.ID, a); err != nil {
+	created, err := h.o.CreateFromDraft(h.ctx, c.ID, a)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Deleting the ticket frees the draft: its id may be the next ticket's.
+	if err := h.st.DeleteTicket(h.ctx, created.TicketID); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := h.st.Draft(h.ctx, a); d.TicketID != 0 || d.Error != store.DraftTicketDeleted {
+		t.Fatalf("draft of a deleted ticket = %+v", d)
 	}
 	if d, _ := h.st.Draft(h.ctx, b); d.TicketID != 0 || d.ReplacedBy != 0 {
 		t.Fatalf("creating A touched B: %+v", d)

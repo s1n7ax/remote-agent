@@ -276,6 +276,23 @@ func (o *Orchestrator) managerPrompt(ctx context.Context, ar *activeRun, resumed
 	var b strings.Builder
 	b.WriteString("## Our conversation so far\n\n")
 	b.WriteString(history)
+	drafts, err := o.st.Drafts(ctx, ar.ticket.ID)
+	if err != nil {
+		return "", "", err
+	}
+	if len(drafts) > 0 {
+		b.WriteString("\n## Ticket drafts you wrote in it\n\n")
+		for _, d := range drafts {
+			state := "not created yet"
+			switch {
+			case d.TicketID != 0:
+				state = fmt.Sprintf("created as #%d", d.TicketID)
+			case d.ReplacedBy != 0:
+				state = fmt.Sprintf("replaced by draft %d", d.ReplacedBy)
+			}
+			fmt.Fprintf(&b, "- draft %d: %s (%s)\n", d.ID, d.Title, state)
+		}
+	}
 	b.WriteString("\n## The user's new message\n\n")
 	b.WriteString(ar.ask)
 	return b.String(), system, nil

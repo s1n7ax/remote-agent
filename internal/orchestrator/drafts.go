@@ -119,7 +119,7 @@ func (o *Orchestrator) CreateFromDraft(ctx context.Context, convID, draftID int6
 	t, cerr := o.CreateTicket(ctx, conv.ProjectID, in)
 	d.TicketID, d.Error = t.ID, ""
 	if cerr != nil && t.ID == 0 {
-		d.Error = strings.TrimPrefix(cerr.Error(), ErrInvalid.Error()+": ")
+		d.Error = "could not create the ticket: " + strings.TrimPrefix(cerr.Error(), ErrInvalid.Error()+": ")
 	}
 	if err := o.st.SetDraftResult(ctx, d.ID, d.TicketID, d.Error); err != nil {
 		return d, err

@@ -9,6 +9,10 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
+// DraftTicketDeleted is a draft's error once the ticket created from it was
+// deleted.
+const DraftTicketDeleted = "The ticket created from this draft was deleted; Create makes a new one."
+
 const draftCols = `id, conversation_id, title, idea, start, agent, model, effort, prototypes, ticket_id, replaced_by, error, created_at`
 
 func scanDraft(r interface{ Scan(...any) error }) (domain.TicketDraft, error) {
