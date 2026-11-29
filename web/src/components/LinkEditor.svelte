@@ -106,6 +106,13 @@
 </div>
 
 <style>
+  /* One shrinkable column: a long title is cut short instead of
+     widening the ticket page past a phone's screen. */
+  .links,
+  .group,
+  ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .links {
     display: grid;
     gap: 12px;
