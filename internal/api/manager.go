@@ -78,24 +78,9 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var evs []domain.RunEvent
-	var after int64
-	for {
-		page, err := s.Store.TicketEvents(ctx, id, after, 1000)
-		if err != nil {
-			return err
-		}
-		evs = append(evs, page...)
-		if len(page) < 1000 {
-			break
-		}
-		after = page[len(page)-1].ID
-	}
-	if len(evs) > maxConversationEvents {
-		evs = evs[len(evs)-maxConversationEvents:]
-	}
-	if evs == nil {
-		evs = []domain.RunEvent{}
+	evs, err := s.Store.LatestTicketEvents(ctx, id, maxConversationEvents)
+	if err != nil {
+		return err
 	}
 	return ok(w, map[string]any{
 		"conversation": conversationView{Ticket: t, Answering: s.Orch.IsActive(id)},

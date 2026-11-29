@@ -53,7 +53,13 @@ func (o *Orchestrator) StartConversation(ctx context.Context, projectID int64, i
 		return t, err
 	}
 	if err := o.Ask(ctx, t.ID, in.Text); err != nil {
-		return t, err
+		// Nothing was said yet: no empty conversation is left behind.
+		if derr := o.st.DeleteTicket(context.WithoutCancel(ctx), t.ID); derr != nil {
+			o.log.Error("delete conversation that did not start", "err", derr)
+		}
+		o.removeWorkspace(ctx, t)
+		o.bus.Publish(Message{Type: "conversation", ProjectID: t.ProjectID, TicketID: t.ID})
+		return domain.Ticket{}, err
 	}
 	return o.st.Ticket(ctx, t.ID)
 }
@@ -165,12 +171,17 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 }
 
 // reportBlocked records the user's message and why the Manager cannot
-// answer it as a run that never started, so the conversation shows both.
+// answer it as a run that never started (limited: no Claude account;
+// capped: the Pi spend cap), so the conversation shows both.
 func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, text, why string) error {
 	fin := o.now()
+	status := domain.RunLimited
+	if t.Agent == domain.AgentPi {
+		status = domain.RunCapped
+	}
 	run, err := o.st.CreateRun(ctx, domain.Run{
 		TicketID: t.ID, Stage: t.Stage, Agent: t.Agent, Model: t.Model, Effort: t.Effort,
-		Status: domain.RunLimited, Error: why, StartedAt: &fin, FinishedAt: &fin,
+		Status: status, Error: why, StartedAt: &fin, FinishedAt: &fin,
 	})
 	if err != nil {
 		return err
@@ -501,11 +512,14 @@ func (o *Orchestrator) search(ctx context.Context, projectID int64, query string
 		for i, term := range terms {
 			hit := false
 			for _, f := range fields {
-				if idx := strings.Index(strings.ToLower(f.text), term); idx >= 0 {
+				// Offsets index the lowered text: lowering can change a
+				// string's length, so they do not fit the original.
+				lower := strings.ToLower(f.text)
+				if idx := strings.Index(lower, term); idx >= 0 {
 					hit = true
 					matched[f.name] = true
 					if snippet == "" {
-						snippet = around(f.text, idx, len(term))
+						snippet = around(lower, idx, len(term))
 					}
 				}
 			}
@@ -585,7 +599,7 @@ func (o *Orchestrator) searchFields(ctx context.Context, t domain.Ticket) ([]sea
 	return fs, nil
 }
 
-// around returns the text around s[i:i+n] on one line.
+// around returns the text around s[i:i+n] (which must lie in s) on one line.
 func around(s string, i, n int) string {
 	from, to := max(0, i-80), min(len(s), i+n+80)
 	for from > 0 && from < len(s) && s[from]&0xC0 == 0x80 {
@@ -903,6 +917,10 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 		if acc, wait, err := o.pickAccount(ctx); err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
 			o.event(ctx, ar, domain.EventSystem, "switching Claude account after a usage limit; the reply continues")
 			ar.followUp = func() {
+				if o.Draining() {
+					o.event(ctx, ar, domain.EventSystem, "the app is restarting for a deploy; ask again in a minute")
+					return
+				}
 				if _, err := o.startRun(ctx, ar.ticket, "Your previous reply was cut off by a usage limit. Continue it where it stopped."); err != nil {
 					o.log.Error("continue Manager reply", "ticket", ar.ticket.ID, "err", err)
 					o.event(ctx, ar, domain.EventError, "could not continue the reply: "+err.Error())

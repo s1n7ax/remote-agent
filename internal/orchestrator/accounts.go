@@ -117,7 +117,7 @@ func (o *Orchestrator) resumeSession(ctx context.Context, ar *activeRun, home *o
 			// The conversation continues from the last reply that has a
 			// session; a run that never started (no account, the spend cap)
 			// has none and is passed over.
-			if r.SessionID == "" && r.Status == domain.RunLimited {
+			if r.SessionID == "" && (r.Status == domain.RunLimited || r.Status == domain.RunCapped) {
 				continue
 			}
 			if r.SessionID != "" && r.Agent == domain.AgentClaude {

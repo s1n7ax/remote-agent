@@ -114,6 +114,18 @@ func (s *Store) TicketEvents(ctx context.Context, ticketID, after int64, limit i
 	return scanEvents(rows)
 }
 
+// LatestTicketEvents returns the last limit log lines of every run of a
+// ticket, oldest first.
+func (s *Store) LatestTicketEvents(ctx context.Context, ticketID int64, limit int) ([]domain.RunEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, run_id, kind, text, data, created_at FROM (
+		SELECT e.id, e.run_id, e.kind, e.text, e.data, e.created_at FROM run_events e JOIN runs r ON r.id = e.run_id
+		WHERE r.ticket_id = ? ORDER BY e.id DESC LIMIT ?) ORDER BY id`, ticketID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list events: %w", err)
+	}
+	return scanEvents(rows)
+}
+
 // LogMatches returns the ids of the given tickets with a run log line that
 // contains term (case-insensitive for ASCII letters).
 func (s *Store) LogMatches(ctx context.Context, ticketIDs []int64, term string) (map[int64]bool, error) {

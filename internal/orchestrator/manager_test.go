@@ -425,3 +425,26 @@ func TestBoardCheckWaitsForASlot(t *testing.T) {
 		t.Fatalf("check workdir = %s", r.Spec.Workdir)
 	}
 }
+
+// Text whose lowercase is longer than itself does not break search.
+func TestManagerSearchLoweringChangesLength(t *testing.T) {
+	h := newHarness(t)
+	tk := h.newTicket(domain.Ticket{Title: "Odd", Status: domain.StatusBacklog, Idea: strings.Repeat("Ⱥ", 300) + " needle"})
+	hits, err := h.o.search(h.ctx, h.project.ID, "needle")
+	if err != nil || len(hits) != 1 || hits[0].ID != tk.ID || !strings.Contains(hits[0].Snippet, "needle") {
+		t.Fatalf("hits = %+v, %v", hits, err)
+	}
+}
+
+// A conversation whose first message cannot be sent is not left behind.
+func TestStartConversationWhileDraining(t *testing.T) {
+	h := newHarness(t)
+	h.o.Drain(true)
+	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hi"}); !errors.Is(err, ErrDraining) {
+		t.Fatalf("err = %v, want ErrDraining", err)
+	}
+	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 0 {
+		t.Fatalf("conversations = %+v", cs)
+	}
+	h.noRun(100 * time.Millisecond)
+}
