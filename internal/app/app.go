@@ -20,7 +20,6 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/api"
 	"github.com/s1n7ax/remote-agent/internal/config"
 	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/github"
 	"github.com/s1n7ax/remote-agent/internal/mcpserver"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/sandbox"
@@ -39,14 +38,6 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	}
 	defer st.Close()
 
-	token, err := config.ReadSecret(cfg.GitHubTokenFile)
-	if err != nil {
-		return err
-	}
-	client := github.New(cfg.GitHubAPIURL, token)
-	client.GraphQLURL = cfg.GitHubGraphQLURL
-	gh := &GitHub{C: client, G: &github.Git{BaseURL: cfg.GitURL, Token: token}}
-
 	sk := skills.New(cfg.Path("skills"), cfg.Path("skills-snapshots"), cfg.SkillsSeedDir)
 	if err := sk.Init(ctx); err != nil {
 		return fmt.Errorf("skills: %w", err)
@@ -63,6 +54,11 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	if err != nil {
 		return err
 	}
+	gh := &Tokens{St: st, APIURL: cfg.GitHubAPIURL, GraphQLURL: cfg.GitHubGraphQLURL, GitURL: cfg.GitURL, Notifier: notifier, Log: log}
+	if err := gh.Import(ctx, cfg.GitHubTokenFile); err != nil {
+		return fmt.Errorf("githubTokenFile: %w", err)
+	}
+	go gh.Run(ctx)
 
 	runners := map[domain.AgentKind]agent.Runner{
 		domain.AgentClaude: &claude.Runner{Bin: cfg.ClaudeBin},
@@ -74,7 +70,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 		runners[domain.AgentPi] = runners[domain.AgentFake]
 	}
 
-	host := &Host{St: st, C: client}
+	host := &Host{St: st, GH: gh}
 	mcp := mcpserver.New(host)
 	opts := orchestrator.Options{
 		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, Log: log,
@@ -109,7 +105,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 
 	srv := &api.Server{
 		Auth: auth,
-		Orch: orch, Store: st, GitHub: gh, Skills: sk, Bench: bench, Push: notifier, SPA: spa, Log: log, Version: version,
+		Orch: orch, Store: st, GitHub: gh, Tokens: gh, Skills: sk, Bench: bench, Push: notifier, SPA: spa, Log: log, Version: version,
 		OpenRouterConfigured: func() bool {
 			k, err := config.ReadSecret(cfg.OpenRouterKeyFile)
 			return err == nil && k != ""

@@ -39,6 +39,8 @@
       enable = true;
       maxParallelRuns = 2;
       # Put the secrets here after first boot (see docs/deploy.md).
+      # GitHub tokens are added in the app; this old token file is imported
+      # once. Set it to null once the token shows up in Settings.
       githubTokenFile = "/var/lib/secrets/remote-agent/github-token";
       openrouterKeyFile = "/var/lib/secrets/remote-agent/openrouter-key";
       # publicURL = "https://remote-agent.<tailnet>.ts.net";

@@ -282,6 +282,39 @@ type Account struct {
 	CreatedAt     time.Time  `json:"createdAt"`
 }
 
+// GitHubToken is a GitHub token added in the app, without its secret. It
+// reaches the repositories of one owner; the owner, repositories and expiry
+// are read from GitHub.
+type GitHubToken struct {
+	ID    int64  `json:"id"`
+	Label string `json:"label"`
+	Owner string `json:"owner"`
+	// Repos are the repositories ("owner/name") it reaches.
+	Repos []string `json:"repos"`
+	// ExpiresAt is nil for a token that never expires.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Broken is set while GitHub rejects the token; Error says why.
+	Broken    bool       `json:"broken"`
+	Error     string     `json:"error,omitempty"`
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// ExpiryWarned is the expiry date a warning was already sent for.
+	ExpiryWarned *time.Time `json:"-"`
+	CreatedAt    time.Time  `json:"createdAt"`
+}
+
+// GitHubRepoGroup is one owner's repositories in the Add project list.
+type GitHubRepoGroup struct {
+	Owner string       `json:"owner"`
+	Repos []GitHubRepo `json:"repos"`
+}
+
+// GitHubRepo is one repository a token reaches.
+type GitHubRepo struct {
+	Repo string `json:"repo"`
+	// ProjectID is the project already on the board for it, if any.
+	ProjectID int64 `json:"projectId,omitempty"`
+}
+
 // Schedule is a recurring job on a project.
 type Schedule struct {
 	ID        int64      `json:"id"`
@@ -364,6 +397,7 @@ const (
 	NotifyLimited   NotifyEvent = "usage_limited"
 	NotifyJobDone   NotifyEvent = "job_done"
 	NotifyMerged    NotifyEvent = "merged"
+	NotifyToken     NotifyEvent = "github_token"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -375,4 +409,5 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyLimited:   false,
 	NotifyJobDone:   false,
 	NotifyMerged:    false,
+	NotifyToken:     true,
 }
