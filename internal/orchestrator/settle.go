@@ -18,6 +18,10 @@ type notifyFunc func(ev domain.NotifyEvent, t domain.Ticket, body string)
 
 // settle records how a run ended and moves its ticket to the next state.
 func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Event) {
+	if isConversation(ar.ticket) {
+		o.settleManager(ctx, ar, final)
+		return
+	}
 	ar.mu.Lock()
 	stop, shutdown, capped, limit, timedOut := ar.stopRequested, ar.shutdown, ar.capped, ar.limit, ar.timedOut
 	questions, prOpened, proof, summary := ar.questions, ar.prOpened, ar.proof, ar.summary
@@ -74,6 +78,15 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	t, err := o.st.Ticket(ctx, ar.ticket.ID)
 	if err != nil {
 		o.log.Error("settle: load ticket", "err", err)
+		return
+	}
+	if t.WontDo() {
+		// Closed as won't do while the run was going: it stays in done, and
+		// a round the run posted meanwhile is cancelled like the others.
+		if err := o.cancelOpenRounds(ctx, t.ID); err != nil {
+			o.log.Error("settle: cancel rounds of a won't-do ticket", "err", err)
+		}
+		o.bus.Publish(Message{Type: "ticket", ProjectID: t.ProjectID, TicketID: t.ID, Data: t})
 		return
 	}
 	switch {

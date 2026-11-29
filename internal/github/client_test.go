@@ -464,3 +464,74 @@ func TestTailBuffer(t *testing.T) {
 		t.Errorf("tail = %q", got)
 	}
 }
+
+func TestTokenInfo(t *testing.T) {
+	f, c := newFake(t)
+	f.on("GET /user/repos", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(expiryHeader, "2026-12-31 08:15:23 UTC")
+		if r.URL.Query().Get("page") == "" {
+			w.Header().Set("Link", fmt.Sprintf(`<%s/user/repos?per_page=100&page=2>; rel="next"`, f.srv.URL))
+			writeJSON(w, []Repo{{FullName: "Syntxio/a"}})
+			return
+		}
+		writeJSON(w, []Repo{{FullName: "Syntxio/b"}})
+	})
+	info, err := c.TokenInfo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(info.Repos, []string{"Syntxio/a", "Syntxio/b"}) {
+		t.Errorf("repos = %v", info.Repos)
+	}
+	want := time.Date(2026, 12, 31, 8, 15, 23, 0, time.UTC)
+	if info.ExpiresAt == nil || !info.ExpiresAt.Equal(want) {
+		t.Errorf("expires = %v, want %v", info.ExpiresAt, want)
+	}
+}
+
+func TestTokenInfoNoExpiryAndUnauthorized(t *testing.T) {
+	f, c := newFake(t)
+	f.json("GET /user/repos", []Repo{{FullName: "me/x"}})
+	info, err := c.TokenInfo(context.Background())
+	if err != nil || info.ExpiresAt != nil {
+		t.Fatalf("info = %+v, err = %v; want no expiry", info, err)
+	}
+	f.on("GET /user/repos", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"message":"Bad credentials"}`)
+	})
+	_, err = c.TokenInfo(context.Background())
+	if !IsUnauthorized(err) {
+		t.Errorf("err = %v; want unauthorized", err)
+	}
+	if IsUnauthorized(&APIError{StatusCode: 404}) || IsUnauthorized(nil) {
+		t.Error("a 404 or nil counts as unauthorized")
+	}
+	if !IsUnauthorized(errors.New("git fetch: exit status 128: fatal: Authentication failed for 'x'")) {
+		t.Error("git's authentication failure does not count as unauthorized")
+	}
+}
+
+// Won't do closes an issue as not planned and a PR without merging it.
+func TestCloseIssueNotPlannedAndPull(t *testing.T) {
+	f, c := newFake(t)
+	f.on("PATCH /repos/o/r/issues/7", func(w http.ResponseWriter, r *http.Request) {
+		if m := decode(t, r); m["state"] != "closed" || m["state_reason"] != "not_planned" || m["body"] != nil {
+			t.Errorf("close issue body = %v", m)
+		}
+		writeJSON(w, map[string]any{"number": 7, "state": "closed"})
+	})
+	f.on("PATCH /repos/o/r/pulls/11", func(w http.ResponseWriter, r *http.Request) {
+		if m := decode(t, r); m["state"] != "closed" || m["body"] != nil {
+			t.Errorf("close pull body = %v", m)
+		}
+		writeJSON(w, map[string]any{"number": 11, "state": "closed"})
+	})
+	closed, reason := "closed", "not_planned"
+	if is, err := c.UpdateIssue(ctx, "o/r", 7, IssueUpdate{State: &closed, StateReason: &reason}); err != nil || is.State != "closed" {
+		t.Fatalf("UpdateIssue = %+v, %v", is, err)
+	}
+	if pr, err := c.UpdatePull(ctx, "o/r", 11, PullUpdate{State: &closed}); err != nil || pr.State != "closed" {
+		t.Fatalf("UpdatePull = %+v, %v", pr, err)
+	}
+}

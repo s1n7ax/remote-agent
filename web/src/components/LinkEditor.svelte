@@ -81,7 +81,7 @@
                 <a class="target" href={href({ name: 'ticket', projectId, ticketId: l.ticketId, tab: 'log' })}>
                   <span class="ref">{ticketRef(l)}</span> <span class="title">{l.title}</span>
                 </a>
-                <span class="badge status"><span class="lamp"></span>{l.status ? STATUS_LABEL[l.status] : ''}</span>
+                <span class="badge status"><span class="lamp"></span>{l.wontDo ? "Won't do" : l.status ? STATUS_LABEL[l.status] : ''}</span>
               {/if}
               <button class="icon-btn" type="button" aria-label="Remove link to {ticketRef(l)}" disabled={busy} onclick={() => remove(l)}>
                 <Icon name="x" size={18} />

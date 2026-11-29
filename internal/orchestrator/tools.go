@@ -38,6 +38,17 @@ func (o *Orchestrator) runByID(runID int64) (*activeRun, error) {
 	return ar, nil
 }
 
+// stageRun is runByID for the tools that change something: a Manager run
+// never gets them (its MCP token does not offer them, ADR 0009), and is
+// refused here too.
+func (o *Orchestrator) stageRun(runID int64) (*activeRun, error) {
+	ar, err := o.runByID(runID)
+	if err == nil && isConversation(ar.ticket) {
+		return nil, invalid("the Manager only looks and answers; it cannot change anything")
+	}
+	return ar, err
+}
+
 // nextStage is the stage a round answered during stage s resumes.
 func nextStage(s domain.Stage) domain.Stage {
 	switch s {
@@ -109,7 +120,7 @@ func (o *Orchestrator) ticketContext(ctx context.Context, id int64) (TicketConte
 
 // ToolSubmitQuestions posts a question round on the run's ticket.
 func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tree domain.QuestionTree, purpose domain.Purpose) (int, error) {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return 0, err
 	}
@@ -156,7 +167,7 @@ func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tre
 
 // ToolSubmitRequirement stores the requirement and mirrors it on the issue.
 func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, markdown string) error {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return err
 	}
@@ -191,7 +202,7 @@ func quote(s string) string {
 
 // ToolSubmitDecisions stores the decisions record.
 func (o *Orchestrator) ToolSubmitDecisions(ctx context.Context, runID int64, markdown string) error {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return err
 	}
@@ -201,7 +212,7 @@ func (o *Orchestrator) ToolSubmitDecisions(ctx context.Context, runID int64, mar
 
 // ToolSubmitPrototypes stores the prototypes the user will pick from.
 func (o *Orchestrator) ToolSubmitPrototypes(ctx context.Context, runID int64, ps []domain.Prototype) error {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return err
 	}
@@ -223,7 +234,7 @@ func (o *Orchestrator) ToolSubmitPrototypes(ctx context.Context, runID int64, ps
 // ToolUploadArtifact stores a file from the run's project directory and
 // returns its artifact id.
 func (o *Orchestrator) ToolUploadArtifact(ctx context.Context, runID int64, path string) (string, error) {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return "", err
 	}
@@ -313,7 +324,7 @@ func (o *Orchestrator) ArtifactPath(id string) string {
 // Every image in the report that names a stored file is pointed at its
 // artifact. The PR comment stays text-only and links to the ticket's Proof tab.
 func (o *Orchestrator) ToolSubmitProof(ctx context.Context, runID int64, verdict, report string, files []string) (skipped []string, err error) {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return nil, err
 	}
@@ -421,7 +432,7 @@ var ticketBranch = regexp.MustCompile(`^ra/([0-9]+)-`)
 // push claims it as the job's branch. The GitHub layer refuses the default
 // branch too.
 func (o *Orchestrator) ToolPushBranch(ctx context.Context, runID int64) (string, error) {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return "", err
 	}
@@ -503,7 +514,7 @@ func (o *Orchestrator) claimJobBranch(ctx context.Context, ar *activeRun, branch
 // ToolOpenPR opens the ticket's PR (pushing first), or updates it when one
 // exists. The body always closes the ticket's issue.
 func (o *Orchestrator) ToolOpenPR(ctx context.Context, runID int64, title, body string, draft bool) (PullState, error) {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return PullState{}, err
 	}
@@ -550,7 +561,7 @@ func closesIssue(body string, issue int) string {
 
 // ToolUpdatePR replaces the PR description.
 func (o *Orchestrator) ToolUpdatePR(ctx context.Context, runID int64, body string) error {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return err
 	}
@@ -577,6 +588,9 @@ func (o *Orchestrator) ToolCIStatus(ctx context.Context, runID int64, number int
 func (o *Orchestrator) ciStatus(ctx context.Context, ar *activeRun, number int) (PullState, error) {
 	if number == 0 {
 		number = ar.ticket.PR
+	}
+	if number == 0 && isConversation(ar.ticket) {
+		return PullState{}, invalid("give the PR number (the ticket tool shows each ticket's PR)")
 	}
 	if number == 0 {
 		return PullState{}, invalid("this ticket has no PR yet")
@@ -625,7 +639,7 @@ func (o *Orchestrator) ToolListPulls(ctx context.Context, runID int64) ([]PullSt
 
 // ToolComment posts a comment on the ticket's issue (or PR n for jobs).
 func (o *Orchestrator) ToolComment(ctx context.Context, runID int64, body string, number int) error {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return err
 	}
@@ -641,7 +655,7 @@ func (o *Orchestrator) ToolComment(ctx context.Context, runID int64, body string
 // ToolStageDone records the run's summary. A stage whose outcome tool was
 // called is finished without it.
 func (o *Orchestrator) ToolStageDone(ctx context.Context, runID int64, summary string) error {
-	ar, err := o.runByID(runID)
+	ar, err := o.stageRun(runID)
 	if err != nil {
 		return err
 	}
@@ -651,6 +665,16 @@ func (o *Orchestrator) ToolStageDone(ctx context.Context, runID int64, summary s
 	ar.mu.Unlock()
 	o.event(ctx, ar, domain.EventSystem, "stage done: "+summary)
 	return nil
+}
+
+// ToolWriteRepo is ToolRepo for a tool that changes something on GitHub
+// (create_issue): a Manager run is refused.
+func (o *Orchestrator) ToolWriteRepo(runID int64) (string, error) {
+	ar, err := o.stageRun(runID)
+	if err != nil {
+		return "", err
+	}
+	return ar.project.Repo, nil
 }
 
 // ToolRepo returns the run's project repository (owner/name).

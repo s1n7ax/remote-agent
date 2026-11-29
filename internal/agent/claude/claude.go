@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,9 +38,13 @@ func Args(spec agent.Spec) []string {
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--verbose",
-		"--dangerously-skip-permissions",
-		"--disallowedTools", "Agent,Task",
 	}
+	if len(spec.AllowedTools) > 0 {
+		args = append(args, "--allowedTools", strings.Join(spec.AllowedTools, ","))
+	} else {
+		args = append(args, "--dangerously-skip-permissions")
+	}
+	args = append(args, "--disallowedTools", "Agent,Task")
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}

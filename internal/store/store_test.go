@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,5 +137,79 @@ func TestOpenAddsNewColumns(t *testing.T) {
 	got, err := s.Project(ctx, p.ID)
 	if err != nil || got.RunTimeoutMinutes != 300 {
 		t.Fatalf("project = %+v, %v", got, err)
+	}
+}
+
+func TestLatestTicketEvents(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "p", Repo: "o/p"})
+	tk, _ := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindManager, Title: "c", Status: domain.StatusDone, Stage: domain.StageManager, Agent: domain.AgentFake})
+	if p.ManagerCheckHours != domain.DefaultManagerCheckHours || !p.ManagerChecks {
+		t.Fatalf("new project checks = %v every %d h", p.ManagerChecks, p.ManagerCheckHours)
+	}
+	for i := 0; i < 2; i++ {
+		r, _ := s.CreateRun(ctx, domain.Run{TicketID: tk.ID, Stage: domain.StageManager, Agent: domain.AgentFake, Status: domain.RunSucceeded})
+		for j := 0; j < 3; j++ {
+			if _, err := s.AddEvent(ctx, domain.RunEvent{RunID: r.ID, Kind: domain.EventText, Text: fmt.Sprint(i, j)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	evs, err := s.LatestTicketEvents(ctx, tk.ID, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range evs {
+		got = append(got, e.Text)
+	}
+	if strings.Join(got, ",") != "0 2,1 0,1 1,1 2" {
+		t.Fatalf("latest events = %v", got)
+	}
+	if ts, _ := s.ProjectTickets(ctx, p.ID); len(ts) != 0 {
+		t.Fatalf("a conversation is among the project's tickets: %+v", ts)
+	}
+	if cs, _ := s.Conversations(ctx, p.ID, domain.StageManager); len(cs) != 1 {
+		t.Fatalf("conversations = %+v", cs)
+	}
+}
+
+func TestGitHubTokens(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	exp := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
+	tok, err := s.CreateGitHubToken(ctx, domain.GitHubToken{Label: "org", Owner: "Syntxio", Repos: []string{"Syntxio/a"}, ExpiresAt: &exp}, "secret-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateGitHubToken(ctx, domain.GitHubToken{Label: "again"}, "secret-1"); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("second copy of a token: err = %v, want ErrDuplicate", err)
+	}
+	tok.Broken, tok.Error, tok.ExpiryWarned = true, "Bad credentials", &exp
+	if err := s.UpdateGitHubToken(ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.GitHubTokens(ctx)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("tokens = %+v, err = %v", all, err)
+	}
+	got := all[0]
+	if got.Owner != "Syntxio" || len(got.Repos) != 1 || !got.Broken || got.Error != "Bad credentials" ||
+		got.ExpiresAt == nil || !got.ExpiresAt.Equal(exp) || got.ExpiryWarned == nil {
+		t.Errorf("round trip = %+v", got)
+	}
+	if sec, err := s.GitHubTokenSecret(ctx, tok.ID); err != nil || sec != "secret-1" {
+		t.Errorf("secret = %q, %v", sec, err)
+	}
+	if err := s.DeleteGitHubToken(ctx, tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GitHubToken(ctx, tok.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleted token: err = %v", err)
 	}
 }

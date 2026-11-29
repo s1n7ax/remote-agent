@@ -36,8 +36,9 @@ export const STATUS_LABEL: Record<Status, string> = {
   failed: 'Failed',
 };
 
-export type Stage = 'explore' | 'design' | 'build' | 'ci' | 'fix' | 'verify' | 'merged' | 'job';
-export type Kind = 'ticket' | 'job';
+export type Stage = 'explore' | 'design' | 'build' | 'ci' | 'fix' | 'verify' | 'merged' | 'job' | 'manager' | 'check';
+/** `manager` is a Manager conversation: never on the board. */
+export type Kind = 'ticket' | 'job' | 'manager';
 export type AgentKind = 'claude' | 'pi' | 'fake';
 
 export interface Project {
@@ -50,6 +51,9 @@ export interface Project {
   effort: string;
   /** Minutes a run may take; 0 uses the server default. */
   runTimeoutMinutes: number;
+  /** The Manager's proactive board checks, every managerCheckHours hours. */
+  managerChecks: boolean;
+  managerCheckHours: number;
   createdAt: string;
 }
 
@@ -78,6 +82,13 @@ export interface Ticket {
   spendUsd: number;
   spendCapUsd: number;
   jobPrompt?: string;
+  /** Set while the ticket is closed as won't do (status done, stage kept). */
+  wontDoAt?: string;
+  wontDoReason?: string;
+  wontDoClosedIssue?: boolean;
+  wontDoClosedPr?: boolean;
+  /** Set on a Manager conversation a notice opened. */
+  noticeKey?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -101,6 +112,32 @@ export interface TicketLink {
   status?: Status; // absent once deleted
   statusNote?: string;
   deleted?: boolean;
+  /** The other ticket is closed as won't do (done, but never merged). */
+  wontDo?: boolean;
+}
+
+/** A Manager conversation (a hidden ticket of kind `manager`). */
+export interface Conversation extends Ticket {
+  /** A reply is running. */
+  answering: boolean;
+}
+
+export interface ManagerView {
+  conversations: Conversation[];
+  checks: { on: boolean; hours: number; nextAt?: string };
+}
+
+export interface ConversationDetail {
+  conversation: Conversation;
+  /** Every log line of the conversation's runs, oldest first. */
+  events: RunEvent[];
+}
+
+export interface ConversationInput {
+  text: string;
+  agent: AgentKind;
+  model: string;
+  effort: string;
 }
 
 export type QuestionKind = 'single' | 'multi' | 'text' | 'confirm';
@@ -212,6 +249,28 @@ export interface Account {
   createdAt: string;
 }
 
+/** A GitHub token added in the app (never its secret). */
+export interface GitHubToken {
+  id: number;
+  label: string;
+  owner: string;
+  /** Repositories (owner/name) it reaches. */
+  repos: string[];
+  /** Absent for a token that never expires. */
+  expiresAt?: string;
+  /** GitHub rejects it (revoked or expired); error says why. */
+  broken: boolean;
+  error?: string;
+  checkedAt?: string;
+  createdAt: string;
+}
+
+/** GET /api/github/repos: one owner's repositories. */
+export interface GitHubRepoGroup {
+  owner: string;
+  repos: { repo: string; projectId?: number }[];
+}
+
 export interface Schedule {
   id: number;
   projectId: number;
@@ -261,7 +320,9 @@ export type NotifyEvent =
   | 'run_paused'
   | 'usage_limited'
   | 'job_done'
-  | 'merged';
+  | 'merged'
+  | 'manager_notice'
+  | 'github_token';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -271,6 +332,8 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   usage_limited: 'Usage limit hit',
   job_done: 'Scheduled job finished',
   merged: 'PR merged',
+  manager_notice: 'Manager notices a problem',
+  github_token: 'GitHub token problems',
 };
 
 // ---- API envelopes (internal/api/handlers.go) ----
@@ -299,6 +362,7 @@ export interface AppState {
   version: string;
   projects: Project[];
   accounts: Account[];
+  githubTokens: GitHubToken[];
   settings: Settings;
   models: Partial<Record<AgentKind, string[]>>;
   efforts: Partial<Record<AgentKind, string[]>>;
@@ -424,6 +488,8 @@ export interface ProjectInput {
   model: string;
   effort: string;
   runTimeoutMinutes?: number;
+  managerChecks?: boolean;
+  managerCheckHours?: number;
 }
 
 export interface TicketInput {
@@ -465,4 +531,6 @@ export type ServerEvent =
   | { type: 'ticket'; projectId: number; ticketId: number; data: Ticket }
   | { type: 'run_event'; projectId: number; ticketId: number; data: RunEvent }
   | { type: 'board'; projectId: number; ticketId?: number; data?: unknown }
-  | { type: 'links'; projectId: number; ticketId: number };
+  | { type: 'links'; projectId: number; ticketId: number }
+  /** A Manager conversation changed; no data when it was deleted. */
+  | { type: 'conversation'; projectId: number; ticketId: number; data?: Ticket };

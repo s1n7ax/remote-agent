@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/skills"
 	"github.com/s1n7ax/remote-agent/internal/store"
@@ -26,11 +27,22 @@ type Push interface {
 	Test(ctx context.Context) error
 }
 
+// GitHubTokens manages the GitHub tokens; secrets never come back out.
+type GitHubTokens interface {
+	List(ctx context.Context) ([]domain.GitHubToken, error)
+	// Add checks the token with GitHub and stores it.
+	Add(ctx context.Context, label, token string) (domain.GitHubToken, error)
+	Remove(ctx context.Context, id int64) error
+	// Repos lists every repository any token reaches, grouped by owner.
+	Repos(ctx context.Context) ([]domain.GitHubRepoGroup, error)
+}
+
 // Server holds the API's dependencies.
 type Server struct {
 	Orch    *orchestrator.Orchestrator
 	Store   *store.Store
 	GitHub  orchestrator.GitHub
+	Tokens  GitHubTokens
 	Skills  *skills.Manager
 	Bench   *skills.Bench
 	Push    Push
@@ -82,6 +94,14 @@ func (s *Server) Handler() http.Handler {
 	h("PATCH /api/schedules/{sid}", s.patchSchedule)
 	h("DELETE /api/schedules/{sid}", s.deleteSchedule)
 
+	h("GET /api/projects/{id}/manager", s.manager)
+	h("POST /api/projects/{id}/manager", s.startConversation)
+	h("GET /api/manager/{cid}", s.conversation)
+	h("PATCH /api/manager/{cid}", s.patchConversation)
+	h("DELETE /api/manager/{cid}", s.deleteConversation)
+	h("POST /api/manager/{cid}/messages", s.askManager)
+	h("POST /api/manager/{cid}/stop", s.stopManager)
+
 	h("GET /api/tickets/{id}", s.ticket)
 	h("PATCH /api/tickets/{id}", s.patchTicket)
 	h("DELETE /api/tickets/{id}", s.deleteTicket)
@@ -92,10 +112,13 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/tickets/{id}/pause", s.ticketAction("pause"))
 	h("POST /api/tickets/{id}/resume", s.ticketAction("resume"))
 	h("POST /api/tickets/{id}/stop", s.ticketAction("stop"))
+	h("POST /api/tickets/{id}/wont-do", s.wontDo)
+	h("POST /api/tickets/{id}/reopen", s.ticketAction("reopen"))
 	h("POST /api/tickets/{id}/message", s.message)
 	h("POST /api/tickets/{id}/links", s.addLink)
 	h("DELETE /api/tickets/{id}/links/{lid}", s.removeLink)
 	h("PUT /api/tickets/{id}/rounds/{n}/answers/{qid}", s.answer)
+	h("POST /api/tickets/{id}/rounds/{n}/submit", s.submitRound)
 	h("GET /api/tickets/{id}/runs", s.runs)
 	h("GET /api/tickets/{id}/runs/{runId}/events", s.runEvents)
 	h("POST /api/tickets/{id}/preview", s.startPreview)
@@ -106,6 +129,10 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/accounts", s.createAccount)
 	h("PATCH /api/accounts/{aid}", s.patchAccount)
 	h("DELETE /api/accounts/{aid}", s.deleteAccount)
+	h("GET /api/github/tokens", s.listGitHubTokens)
+	h("POST /api/github/tokens", s.addGitHubToken)
+	h("DELETE /api/github/tokens/{tid}", s.deleteGitHubToken)
+	h("GET /api/github/repos", s.githubRepos)
 	h("GET /api/settings", s.getSettings)
 	h("PUT /api/settings", s.putSettings)
 
@@ -186,6 +213,8 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusBadRequest
 	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy):
 		code = http.StatusConflict
+	case errors.Is(err, orchestrator.ErrDraining):
+		code = http.StatusServiceUnavailable
 	}
 	if code == http.StatusInternalServerError {
 		s.Log.Error("api error", "method", r.Method, "path", r.URL.Path, "err", err)

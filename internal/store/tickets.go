@@ -11,16 +11,18 @@ import (
 
 const ticketCols = `id, project_id, kind, title, idea, status, stage, agent, model, effort, prototypes,
 	issue, branch, pr, verified_sha, requirement, decisions, status_note, start_at, wait_until, fix_rounds,
-	fix_trigger, spend_usd, spend_cap_usd, job_prompt, created_at, updated_at`
+	fix_trigger, spend_usd, spend_cap_usd, job_prompt, wont_do_at, wont_do_reason, wont_do_closed_issue,
+	wont_do_closed_pr, notice_key, created_at, updated_at`
 
 func scanTicket(r interface{ Scan(...any) error }) (domain.Ticket, error) {
 	var t domain.Ticket
-	var startAt, waitUntil sql.NullTime
+	var startAt, waitUntil, wontDoAt sql.NullTime
 	err := r.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.Idea, &t.Status, &t.Stage, &t.Agent,
 		&t.Model, &t.Effort, &t.Prototypes, &t.Issue, &t.Branch, &t.PR, &t.VerifiedSHA, &t.Requirement, &t.Decisions,
 		&t.StatusNote, &startAt, &waitUntil, &t.FixRounds, &t.FixTrigger, &t.SpendUSD, &t.SpendCapUSD, &t.JobPrompt,
-		&t.CreatedAt, &t.UpdatedAt)
+		&wontDoAt, &t.WontDoReason, &t.WontDoClosedIssue, &t.WontDoClosedPR, &t.NoticeKey, &t.CreatedAt, &t.UpdatedAt)
 	t.StartAt = timePtr(startAt)
+	t.WontDoAt = timePtr(wontDoAt)
 	t.WaitUntil = timePtr(waitUntil)
 	return t, err
 }
@@ -35,11 +37,11 @@ func insertTicket(ctx context.Context, db execer, t domain.Ticket) (domain.Ticke
 	t.UpdatedAt = t.CreatedAt
 	res, err := db.ExecContext(ctx, `INSERT INTO tickets(project_id, kind, title, idea, status, stage,
 		agent, model, effort, prototypes, issue, branch, pr, verified_sha, requirement, decisions, status_note, start_at,
-		wait_until, fix_rounds, fix_trigger, spend_usd, spend_cap_usd, job_prompt, created_at, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		wait_until, fix_rounds, fix_trigger, spend_usd, spend_cap_usd, job_prompt, notice_key, created_at, updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ProjectID, t.Kind, t.Title, t.Idea, t.Status, t.Stage, t.Agent, t.Model, t.Effort, t.Prototypes,
 		t.Issue, t.Branch, t.PR, t.VerifiedSHA, t.Requirement, t.Decisions, t.StatusNote, nullTime(t.StartAt),
-		nullTime(t.WaitUntil), t.FixRounds, t.FixTrigger, t.SpendUSD, t.SpendCapUSD, t.JobPrompt, t.CreatedAt, t.UpdatedAt)
+		nullTime(t.WaitUntil), t.FixRounds, t.FixTrigger, t.SpendUSD, t.SpendCapUSD, t.JobPrompt, t.NoticeKey, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return t, fmt.Errorf("create ticket: %w", err)
 	}
@@ -73,17 +75,31 @@ func (s *Store) tickets(ctx context.Context, where string, args ...any) ([]domai
 	return out, rows.Err()
 }
 
-// ProjectTickets lists a project's tickets, most recently updated first.
+// onBoard leaves out Manager conversations, which are tickets only in the
+// database: no query that feeds the board, the scheduler or GitHub sees them.
+const onBoard = `kind != '` + string(domain.KindManager) + `'`
+
+// ProjectTickets lists a project's tickets and jobs (not its Manager
+// conversations), most recently updated first.
 func (s *Store) ProjectTickets(ctx context.Context, projectID int64) ([]domain.Ticket, error) {
-	return s.tickets(ctx, `project_id = ? ORDER BY updated_at DESC`, projectID)
+	return s.tickets(ctx, onBoard+` AND project_id = ? ORDER BY updated_at DESC`, projectID)
 }
 
-// TicketsByStatus lists tickets in any of the given statuses, oldest update first.
+// Conversations lists a project's Manager conversations of a stage
+// (manager, or check for the board-check conversation), most recently
+// updated first.
+func (s *Store) Conversations(ctx context.Context, projectID int64, stage domain.Stage) ([]domain.Ticket, error) {
+	return s.tickets(ctx, `kind = ? AND project_id = ? AND stage = ? ORDER BY updated_at DESC`,
+		domain.KindManager, projectID, stage)
+}
+
+// TicketsByStatus lists tickets and jobs (not Manager conversations) in any
+// of the given statuses, oldest update first.
 func (s *Store) TicketsByStatus(ctx context.Context, statuses ...domain.Status) ([]domain.Ticket, error) {
 	if len(statuses) == 0 {
 		return nil, nil
 	}
-	where := `status IN (?`
+	where := onBoard + ` AND status IN (?`
 	args := []any{statuses[0]}
 	for _, st := range statuses[1:] {
 		where += `,?`
@@ -97,10 +113,12 @@ func (s *Store) UpdateTicket(ctx context.Context, t *domain.Ticket) error {
 	t.UpdatedAt = now()
 	_, err := s.db.ExecContext(ctx, `UPDATE tickets SET title=?, idea=?, status=?, stage=?, agent=?, model=?,
 		effort=?, prototypes=?, issue=?, branch=?, pr=?, verified_sha=?, requirement=?, decisions=?, status_note=?, start_at=?,
-		wait_until=?, fix_rounds=?, fix_trigger=?, spend_usd=?, spend_cap_usd=?, job_prompt=?, updated_at=? WHERE id=?`,
+		wait_until=?, fix_rounds=?, fix_trigger=?, spend_usd=?, spend_cap_usd=?, job_prompt=?, wont_do_at=?,
+		wont_do_reason=?, wont_do_closed_issue=?, wont_do_closed_pr=?, updated_at=? WHERE id=?`,
 		t.Title, t.Idea, t.Status, t.Stage, t.Agent, t.Model, t.Effort, t.Prototypes, t.Issue, t.Branch,
 		t.PR, t.VerifiedSHA, t.Requirement, t.Decisions, t.StatusNote, nullTime(t.StartAt), nullTime(t.WaitUntil),
-		t.FixRounds, t.FixTrigger, t.SpendUSD, t.SpendCapUSD, t.JobPrompt, t.UpdatedAt, t.ID)
+		t.FixRounds, t.FixTrigger, t.SpendUSD, t.SpendCapUSD, t.JobPrompt, nullTime(t.WontDoAt), t.WontDoReason,
+		t.WontDoClosedIssue, t.WontDoClosedPR, t.UpdatedAt, t.ID)
 	if err != nil {
 		return fmt.Errorf("update ticket: %w", err)
 	}

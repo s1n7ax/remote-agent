@@ -5,6 +5,7 @@ export type Route =
   | { name: 'ticket'; projectId: number; ticketId: number; tab: string }
   | { name: 'github'; projectId: number }
   | { name: 'schedules'; projectId: number }
+  | { name: 'manager'; projectId: number; conversationId?: number }
   | { name: 'settings' }
   | { name: 'skills'; skill?: string; file?: string }
   | { name: 'home' };
@@ -18,6 +19,7 @@ export function parse(hash: string): Route {
     if (c === 't' && d && /^\d+$/.test(d)) return { name: 'ticket', projectId, ticketId: +d, tab: e ?? 'questions' };
     if (c === 'github') return { name: 'github', projectId };
     if (c === 'schedules') return { name: 'schedules', projectId };
+    if (c === 'manager') return { name: 'manager', projectId, conversationId: d && /^\d+$/.test(d) ? +d : undefined };
     return { name: 'board', projectId };
   }
   if (a === 'settings') return { name: 'settings' };
@@ -36,6 +38,8 @@ export function href(r: Route): string {
       return `#/p/${r.projectId}/github`;
     case 'schedules':
       return `#/p/${r.projectId}/schedules`;
+    case 'manager':
+      return r.conversationId ? `#/p/${r.projectId}/manager/${r.conversationId}` : `#/p/${r.projectId}/manager`;
     case 'settings':
       return '#/settings';
     case 'skills':

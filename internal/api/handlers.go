@@ -70,6 +70,12 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	tokens := []domain.GitHubToken{}
+	if s.Tokens != nil {
+		if tokens, err = s.Tokens.List(ctx); err != nil {
+			return err
+		}
+	}
 	m := map[domain.AgentKind][]string{domain.AgentClaude: models[domain.AgentClaude], domain.AgentPi: models[domain.AgentPi]}
 	if v, found, _ := s.Store.Setting(ctx, SettingPiModels); found && strings.TrimSpace(v) != "" {
 		m[domain.AgentPi] = splitList(v)
@@ -79,7 +85,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 		vapid = s.Push.PublicKey()
 	}
 	return ok(w, map[string]any{
-		"version": s.Version, "projects": projects, "accounts": accounts, "settings": settings,
+		"version": s.Version, "projects": projects, "accounts": accounts, "githubTokens": tokens, "settings": settings,
 		"models": m, "efforts": efforts, "vapidPublicKey": vapid, "preview": s.Orch.Preview(),
 		// Agents listed here see images only with the listed models; every
 		// model of an agent not listed sees them.
@@ -175,6 +181,9 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) error {
 	return created(w, p)
 }
 
+// maxCheckHours caps the board check interval at a month.
+const maxCheckHours = 31 * 24
+
 // maxRunTimeoutMinutes caps a project's run time limit at a week.
 const maxRunTimeoutMinutes = 7 * 24 * 60
 
@@ -194,6 +203,8 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 		Model         *string           `json:"model"`
 		Effort        *string           `json:"effort"`
 		RunTimeout    *int              `json:"runTimeoutMinutes"`
+		ManagerChecks *bool             `json:"managerChecks"`
+		CheckHours    *int              `json:"managerCheckHours"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -201,6 +212,11 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 	if in.RunTimeout != nil && (*in.RunTimeout < 0 || *in.RunTimeout > maxRunTimeoutMinutes) {
 		return badRequest(fmt.Sprintf("runTimeoutMinutes must be 0 (the default) to %d", maxRunTimeoutMinutes))
 	}
+	if in.CheckHours != nil && (*in.CheckHours < 1 || *in.CheckHours > maxCheckHours) {
+		return badRequest(fmt.Sprintf("managerCheckHours must be 1 to %d", maxCheckHours))
+	}
+	setIf(&p.ManagerChecks, in.ManagerChecks)
+	setIf(&p.ManagerCheckHours, in.CheckHours)
 	setIf(&p.RunTimeoutMinutes, in.RunTimeout)
 	setIf(&p.Name, in.Name)
 	setIf(&p.DefaultBranch, in.DefaultBranch)
@@ -363,6 +379,8 @@ func (s *Server) ticketAction(action string) func(w http.ResponseWriter, r *http
 			err = s.Orch.Resume(ctx, id)
 		case "stop":
 			err = s.Orch.Stop(ctx, id)
+		case "reopen":
+			_, err = s.Orch.Reopen(ctx, id)
 		}
 		if err != nil {
 			return err
@@ -407,6 +425,24 @@ func (s *Server) removeLink(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, map[string]any{"links": links})
 }
 
+func (s *Server) wontDo(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	t, err := s.Orch.WontDo(r.Context(), id, in.Reason)
+	if err != nil {
+		return err
+	}
+	return ok(w, t)
+}
+
 func (s *Server) message(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
 	if err != nil {
@@ -441,6 +477,22 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := s.Orch.Answer(r.Context(), id, n, r.PathValue("qid"), a)
+	if err != nil {
+		return err
+	}
+	return ok(w, res)
+}
+
+func (s *Server) submitRound(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		return badRequest("bad round")
+	}
+	res, err := s.Orch.Submit(r.Context(), id, n)
 	if err != nil {
 		return err
 	}
@@ -764,6 +816,51 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, map[string]bool{"deleted": true})
+}
+
+// --- GitHub tokens ---
+
+func (s *Server) listGitHubTokens(w http.ResponseWriter, r *http.Request) error {
+	ts, err := s.Tokens.List(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, ts)
+}
+
+func (s *Server) addGitHubToken(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Label string `json:"label"`
+		Token string `json:"token"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	t, err := s.Tokens.Add(r.Context(), in.Label, in.Token)
+	if err != nil {
+		return err
+	}
+	s.Orch.Kick()
+	return created(w, t)
+}
+
+func (s *Server) deleteGitHubToken(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "tid")
+	if err != nil {
+		return err
+	}
+	if err := s.Tokens.Remove(r.Context(), id); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"deleted": true})
+}
+
+func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) error {
+	gs, err := s.Tokens.Repos(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, gs)
 }
 
 // Settings is the user-editable settings document.

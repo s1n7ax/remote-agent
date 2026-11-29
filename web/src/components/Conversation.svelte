@@ -1,0 +1,305 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { api, subscribe } from '../lib/api';
+  import { app } from '../lib/app.svelte';
+  import { clock, errorText } from '../lib/format';
+  import { linkTickets } from '../lib/markdown';
+  import { href, router } from '../lib/router.svelte';
+  import type { Conversation, Project, RunEvent } from '../lib/types';
+  import AgentPickers from './AgentPickers.svelte';
+  import Icon from './Icon.svelte';
+  import Markdown from './Markdown.svelte';
+
+  let { project, id }: { project: Project; id: number } = $props();
+
+  let conv = $state<Conversation | null>(null);
+  let events = $state<RunEvent[]>([]);
+  let error = $state<string | null>(null);
+  let message = $state('');
+  let sending = $state(false);
+  let stick = true;
+
+  const answering = $derived(conv?.status === 'working');
+
+  /** A tool call with the results that followed it. */
+  type Item = { kind: 'tool'; call: RunEvent; results: RunEvent[] } | { kind: 'line'; ev: RunEvent };
+  const items = $derived.by(() => {
+    const out: Item[] = [];
+    for (const ev of events) {
+      if (ev.kind === 'thinking') continue;
+      const last = out.at(-1);
+      if (ev.kind === 'tool_result' && last?.kind === 'tool') last.results.push(ev);
+      else if (ev.kind === 'tool_call') out.push({ kind: 'tool', call: ev, results: [] });
+      else out.push({ kind: 'line', ev });
+    }
+    return out;
+  });
+
+  async function load() {
+    try {
+      const d = await api.conversation(id);
+      conv = d.conversation;
+      const last = d.events.at(-1)?.id ?? 0;
+      events = d.events.concat(events.filter((x) => x.id > last));
+      error = null;
+      await tick();
+      scrollEnd();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  onMount(() => {
+    load();
+    return subscribe(async (ev) => {
+      if (ev.ticketId !== id) return;
+      if (ev.type === 'conversation') {
+        if (!ev.data) {
+          router.go({ name: 'manager', projectId: project.id }, true);
+          return;
+        }
+        if (conv) Object.assign(conv, ev.data);
+        return;
+      }
+      if (ev.type !== 'run_event' || events.some((x) => x.id === ev.data.id)) return;
+      events.push(ev.data);
+      await tick();
+      scrollEnd();
+    });
+  });
+
+  function scrollEnd() {
+    if (stick) window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  function onscroll() {
+    stick = document.body.scrollHeight - window.scrollY - window.innerHeight < 80;
+  }
+
+  async function send(e: SubmitEvent) {
+    e.preventDefault();
+    const text = message.trim();
+    if (!text) return;
+    sending = true;
+    const ok = await app.attempt(async () => {
+      await api.askManager(id, text);
+      return true;
+    });
+    sending = false;
+    if (!ok) return;
+    message = '';
+    stick = true;
+  }
+
+  async function stop() {
+    await app.attempt(() => api.stopManager(id));
+  }
+
+  async function remove() {
+    if (!conv || !confirm(`Delete “${conv.title}”?`)) return;
+    const ok = await app.attempt(() => api.deleteConversation(id), 'Conversation deleted');
+    if (ok) router.go({ name: 'manager', projectId: project.id }, true);
+  }
+
+  async function setAgent(v: { agent: Conversation['agent']; model: string; effort: string }) {
+    const res = await app.attempt(() => api.patchConversation(id, v));
+    if (res && conv) Object.assign(conv, { agent: res.agent, model: res.model, effort: res.effort });
+  }
+
+  function firstLine(s: string) {
+    const i = s.indexOf('\n');
+    return i < 0 ? s : s.slice(0, i) + ' …';
+  }
+</script>
+
+<svelte:window {onscroll} />
+
+<div class="page chat">
+  <div class="row head">
+    <a class="btn ghost small" href={href({ name: 'manager', projectId: project.id })} aria-label="Back to conversations"><Icon name="back" size={18} /></a>
+    <h1 class="grow">{conv?.title ?? 'Conversation'}</h1>
+    <button class="btn ghost small" type="button" onclick={remove} aria-label="Delete conversation"><Icon name="trash" size={18} /></button>
+  </div>
+  {#if conv}
+    <details class="pickers">
+      <summary class="muted small">{app.agent(conv.agent)?.label ?? conv.agent} · {app.modelLabel(conv.agent, conv.model)} · {conv.effort}</summary>
+      <AgentPickers agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={setAgent} />
+    </details>
+  {/if}
+
+  {#if error}
+    <div class="empty"><p>Could not load the conversation: {error}</p></div>
+  {:else if !conv}
+    <p class="muted">Loading…</p>
+  {:else}
+    <div class="msgs" aria-live="polite">
+      {#each items as it (it.kind === 'tool' ? it.call.id : it.ev.id)}
+        {#if it.kind === 'tool'}
+          <details class="tool">
+            <summary><span class="arrow" aria-hidden="true">▸</span><span class="mono">{firstLine(it.call.text)}</span></summary>
+            <pre>{it.call.text}</pre>
+            {#each it.results as r (r.id)}<pre class="out">{r.text || '(no output)'}</pre>{/each}
+          </details>
+        {:else if it.ev.kind === 'user'}
+          <div class="user"><p>{it.ev.text}</p><time>{clock(it.ev.createdAt)}</time></div>
+        {:else if it.ev.kind === 'text'}
+          <div class="text"><Markdown src={linkTickets(it.ev.text, project.id)} /></div>
+        {:else if it.ev.kind === 'error'}
+          <p class="error">{it.ev.text}</p>
+        {:else if !it.ev.text.startsWith('answering with ')}
+          <p class="system">{it.ev.text}</p>
+        {/if}
+      {:else}
+        <p class="system">No messages yet.</p>
+      {/each}
+      {#if answering}<div class="working" aria-label="The Manager is answering"><span></span><span></span><span></span></div>{/if}
+    </div>
+
+    <form class="send" onsubmit={send}>
+      <input type="text" bind:value={message} placeholder={answering ? 'Add to the question' : 'Ask a follow-up'} aria-label="Message the Manager" enterkeyhint="send" />
+      {#if answering}
+        <button class="btn" type="button" onclick={stop} aria-label="Stop"><Icon name="stop" size={18} /></button>
+      {/if}
+      <button class="btn primary" type="submit" disabled={sending || !message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
+    </form>
+  {/if}
+</div>
+
+<style>
+  .head {
+    gap: 6px;
+    align-items: center;
+  }
+  .head h1 {
+    font-size: 1.1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0;
+  }
+  .pickers summary {
+    cursor: pointer;
+  }
+  .msgs {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    padding: 4px 0 8px;
+    font-size: 0.92rem;
+  }
+  .user {
+    justify-self: end;
+    max-width: 85%;
+    background: var(--primary);
+    color: var(--primary-ink);
+    padding: 8px 12px;
+    border-radius: 14px 14px 4px 14px;
+    display: grid;
+    overflow-wrap: anywhere;
+  }
+  .user p {
+    white-space: pre-wrap;
+  }
+  .user time {
+    font-size: 0.72rem;
+    opacity: 0.75;
+    justify-self: end;
+  }
+  .text {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px 14px 14px 4px;
+    padding: 8px 12px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .tool {
+    color: var(--ink-2);
+    font-size: 0.84rem;
+    min-width: 0;
+  }
+  .tool summary {
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .arrow {
+    color: var(--primary);
+    margin-right: 6px;
+  }
+  pre {
+    margin: 6px 0 0;
+    padding: 8px;
+    background: var(--sunken);
+    border-radius: var(--r-s);
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  pre.out {
+    color: var(--muted);
+  }
+  .system {
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: center;
+  }
+  .error {
+    background: var(--bad-soft);
+    color: var(--bad);
+    padding: 6px 8px;
+    border-radius: var(--r-s);
+    font-size: 0.84rem;
+  }
+  .working {
+    display: flex;
+    gap: 4px;
+    padding: 8px 6px;
+  }
+  .working span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--lamp-working);
+    animation: blink 1.2s infinite ease-in-out;
+  }
+  .working span:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .working span:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.2;
+    }
+  }
+  .send {
+    display: flex;
+    gap: 8px;
+    position: sticky;
+    bottom: calc(var(--nav-h) + var(--safe-b));
+    margin: 0 -16px;
+    padding: 8px 16px;
+    background: var(--bg);
+  }
+  .send input {
+    flex: 1;
+    min-width: 0;
+  }
+  .send .btn {
+    width: 48px;
+    padding: 0;
+    flex: none;
+  }
+  @media (min-width: 900px) {
+    .send {
+      bottom: 0;
+    }
+  }
+</style>

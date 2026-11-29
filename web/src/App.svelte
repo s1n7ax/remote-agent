@@ -2,10 +2,12 @@
   import { onMount } from 'svelte';
   import Icon from './components/Icon.svelte';
   import ProjectSwitcher from './components/ProjectSwitcher.svelte';
+  import ReadAloud from './components/ReadAloud.svelte';
   import { app } from './lib/app.svelte';
   import { href, router } from './lib/router.svelte';
   import Board from './views/Board.svelte';
   import GitHub from './views/GitHub.svelte';
+  import Manager from './views/Manager.svelte';
   import Schedules from './views/Schedules.svelte';
   import Settings from './views/Settings.svelte';
   import Skills from './views/Skills.svelte';
@@ -73,13 +75,14 @@
     fallback
       ? [
           { name: 'board', label: 'Board', icon: 'board', link: href({ name: 'board', projectId: fallback.id }), on: route.name === 'board' || route.name === 'ticket' },
+          { name: 'manager', label: 'Manager', icon: 'chat', link: href({ name: 'manager', projectId: fallback.id }), on: route.name === 'manager' },
           { name: 'github', label: 'GitHub', icon: 'github', link: href({ name: 'github', projectId: fallback.id }), on: route.name === 'github' },
           { name: 'schedules', label: 'Jobs', icon: 'clock', link: href({ name: 'schedules', projectId: fallback.id }), on: route.name === 'schedules' },
           { name: 'skills', label: 'Skills', icon: 'skills', link: href({ name: 'skills' }), on: route.name === 'skills' },
           { name: 'settings', label: 'Settings', icon: 'settings', link: href({ name: 'settings' }), on: route.name === 'settings' },
         ]
       : [],
-  ) as { name: string; label: string; icon: 'board' | 'github' | 'clock' | 'skills' | 'settings'; link: string; on: boolean }[];
+  ) as { name: string; label: string; icon: 'board' | 'chat' | 'github' | 'clock' | 'skills' | 'settings'; link: string; on: boolean }[];
 </script>
 
 <header class="topbar">
@@ -121,6 +124,8 @@
     <GitHub {project} />
   {:else if project && route.name === 'schedules'}
     <Schedules {project} />
+  {:else if project && route.name === 'manager'}
+    <Manager {project} conversationId={route.conversationId} />
   {:else if !app.state.projects.length}
     <div class="page"><div class="empty"><p>No projects yet.</p><button class="btn primary" type="button" onclick={() => (switching = true)}>Add a project</button></div></div>
   {/if}
@@ -133,6 +138,8 @@
 </nav>
 
 {#if app.state}<ProjectSwitcher bind:open={switching} current={fallback} />{/if}
+
+<ReadAloud />
 
 {#if app.toast}
   <div class="toast {app.toast.kind}" role={app.toast.kind === 'error' ? 'alert' : 'status'}>

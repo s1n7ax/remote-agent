@@ -6,6 +6,9 @@ import { MAX_IMAGE_MB, MAX_IMAGES } from './images';
 import { progress } from './questions';
 import type {
   Account,
+  Conversation,
+  GitHubRepoGroup,
+  GitHubToken,
   AgentKind,
   Answer,
   AppState,
@@ -64,6 +67,8 @@ const projects: Project[] = [
     model: 'opus',
     effort: 'high',
     runTimeoutMinutes: 0,
+    managerChecks: true,
+    managerCheckHours: 24,
     createdAt: ago(60 * 24 * 9),
   },
   {
@@ -75,7 +80,31 @@ const projects: Project[] = [
     model: 'deepseek/deepseek-v4.1-flash',
     effort: 'medium',
     runTimeoutMinutes: 240,
+    managerChecks: false,
+    managerCheckHours: 24,
     createdAt: ago(60 * 24 * 30),
+  },
+];
+
+const githubTokens: GitHubToken[] = [
+  {
+    id: 1,
+    label: 's1n7ax',
+    owner: 's1n7ax',
+    repos: ['s1n7ax/remote-agent', 's1n7ax/nixos-config', 's1n7ax/dotfiles'],
+    expiresAt: ahead(60 * 24 * 5),
+    broken: false,
+    checkedAt: ago(60),
+    createdAt: ago(60 * 24 * 80),
+  },
+  {
+    id: 2,
+    label: 'Syntxio',
+    owner: 'Syntxio',
+    repos: ['Syntxio/riya-mandiya', 'Syntxio/website'],
+    broken: false,
+    checkedAt: ago(60),
+    createdAt: ago(60 * 24 * 3),
   },
 ];
 
@@ -189,6 +218,17 @@ const tickets: Ticket[] = [
     statusNote: 'CI still red after 2 fix rounds: e2e/smoke.spec.ts › board loads timed out.',
   }),
   ticket({ id: 109, title: 'Initial board view', status: 'done', stage: 'merged', issue: 12, pr: 20 }),
+  ticket({
+    id: 112,
+    title: 'Offline mode for the board',
+    status: 'done',
+    stage: 'design',
+    issue: 13,
+    wontDoAt: ago(60 * 26),
+    wontDoReason: 'Superseded by the PWA cache work.',
+    wontDoClosedIssue: true,
+    statusNote: "won't do",
+  }),
   ticket({
     id: 110,
     title: 'Nightly: resolve PR merge conflicts',
@@ -523,6 +563,7 @@ const notify: Record<string, boolean> = {
   usage_limited: false,
   job_done: false,
   merged: false,
+  github_token: true,
 };
 
 // ---------- event bus ----------
@@ -645,6 +686,7 @@ on('GET', '/api/state', (): AppState => ({
   version: 'mock',
   projects,
   accounts: [...accounts].sort((a, b) => a.priority - b.priority),
+  githubTokens,
   settings,
   models,
   efforts,
@@ -654,7 +696,7 @@ on('GET', '/api/state', (): AppState => ({
   activeRuns: runs.filter((r) => r.status === 'running').length,
   draining: false,
   statuses: [...STATUSES],
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true },
 }));
 on('GET', '/api/projects', () => projects);
 on('POST', '/api/projects', (_m, b) => {
@@ -669,6 +711,8 @@ on('POST', '/api/projects', (_m, b) => {
     model: b.model,
     effort: b.effort,
     runTimeoutMinutes: 0,
+    managerChecks: true,
+    managerCheckHours: 24,
     createdAt: new Date().toISOString(),
   };
   projects.push(p);
@@ -785,22 +829,54 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
   touch(t);
   return t;
 });
+on('POST', '/api/tickets/(\\d+)/wont-do', (m, b: { reason?: string }) => {
+  const t = find(tickets, (x) => x.id === +m[1], 'ticket');
+  if (t.status === 'done') throw new ApiError(400, 'invalid request: ticket is done');
+  const run = activeRun(t.id);
+  if (run) run.status = 'stopped';
+  for (const r of rounds) if (r.ticketId === t.id && !r.completedAt) r.completedAt = new Date().toISOString();
+  t.status = 'done';
+  t.wontDoAt = new Date().toISOString();
+  t.wontDoReason = b?.reason?.trim() || undefined;
+  t.wontDoClosedIssue = !!t.issue;
+  t.wontDoClosedPr = !!t.pr;
+  t.statusNote = "won't do";
+  touch(t);
+  return t;
+});
+on('POST', '/api/tickets/(\\d+)/reopen', (m) => {
+  const t = find(tickets, (x) => x.id === +m[1], 'ticket');
+  if (!t.wontDoAt) throw new ApiError(400, "invalid request: only a won't-do ticket can be reopened");
+  t.status = 'backlog';
+  delete t.wontDoAt;
+  delete t.wontDoReason;
+  delete t.wontDoClosedIssue;
+  delete t.wontDoClosedPr;
+  t.statusNote = 'reopened';
+  touch(t);
+  return t;
+});
 on('PUT', '/api/tickets/(\\d+)/rounds/(\\d+)/answers/([^/]+)', (m, b: Answer) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
+  if (t.wontDoAt) throw new ApiError(400, "invalid request: the ticket is closed as won't do; reopen it first");
   const r = find(rounds, (x) => x.ticketId === t.id && x.n === +m[2], 'round');
   if (r.completedAt) throw new ApiError(400, `invalid request: round ${r.n} is already complete`);
   const qid = decodeURIComponent(m[3]);
   if (!r.tree.questions.some((q) => q.id === qid)) throw new ApiError(404, 'question not found');
   if (!b.optionIds?.length && !b.text) delete r.answers[qid];
   else r.answers[qid] = b;
-  const completed = progress(r.tree, r.answers).complete;
-  if (completed) {
-    r.completedAt = new Date().toISOString();
-    t.status = 'ready';
-    t.stage = r.stage;
-  }
+  return { round: r, completed: false, ticket: t };
+});
+on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/submit', (m) => {
+  const t = find(tickets, (x) => x.id === +m[1], 'ticket');
+  const r = find(rounds, (x) => x.ticketId === t.id && x.n === +m[2], 'round');
+  if (r.completedAt) throw new ApiError(400, `invalid request: round ${r.n} is already complete`);
+  if (!progress(r.tree, r.answers).complete) throw new ApiError(400, `invalid request: round ${r.n} has unanswered questions`);
+  r.completedAt = new Date().toISOString();
+  t.status = 'ready';
+  t.stage = r.stage;
   touch(t);
-  return { round: r, completed, ticket: t };
+  return { round: r, completed: true, ticket: t };
 });
 on('POST', '/api/tickets/(\\d+)/message', (m, b) => {
   const run = activeRun(+m[1]);
@@ -878,6 +954,33 @@ on('DELETE', '/api/accounts/(\\d+)', (m) => {
   accounts.splice(accounts.findIndex((a) => a.id === +m[1]), 1);
   return { deleted: true };
 });
+on('GET', '/api/github/tokens', () => githubTokens);
+on('POST', '/api/github/tokens', (_m, b) => {
+  const tok = String(b.token ?? '').trim();
+  if (!tok.startsWith('github_pat_')) throw new ApiError(400, 'invalid request: GitHub rejected the token: Bad credentials; nothing was stored');
+  const id = Math.max(0, ...githubTokens.map((x) => x.id)) + 1;
+  const owner = `org${id}`;
+  const t: GitHubToken = { id, label: b.label || owner, owner, repos: [`${owner}/app`, `${owner}/api`], broken: false, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
+  githubTokens.push(t);
+  return t;
+});
+on('DELETE', '/api/github/tokens/(\\d+)', (m) => {
+  githubTokens.splice(githubTokens.findIndex((t) => t.id === +m[1]), 1);
+  return { deleted: true };
+});
+on('GET', '/api/github/repos', (): GitHubRepoGroup[] => {
+  const groups = new Map<string, GitHubRepoGroup>();
+  for (const t of githubTokens) {
+    if (t.broken) continue;
+    for (const repo of t.repos) {
+      const owner = repo.split('/')[0];
+      const g = groups.get(owner) ?? { owner, repos: [] };
+      groups.set(owner, g);
+      if (!g.repos.some((r) => r.repo === repo)) g.repos.push({ repo, projectId: projects.find((p) => p.repo === repo)?.id });
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner));
+});
 on('GET', '/api/settings', () => settings);
 on('PUT', '/api/settings', (_m, b) => {
   if (b.dailyCapUsd !== undefined) settings.dailyCapUsd = b.dailyCapUsd;
@@ -946,6 +1049,93 @@ on('PUT', '/api/notifications', (_m, b) => {
 });
 on('POST', '/api/push/subscribe', () => ({ subscribed: true }));
 on('POST', '/api/push/test', () => ({ sent: true }));
+
+// ---------- the Manager ----------
+
+const conversations: Conversation[] = [
+  {
+    ...ticket({ id: 501, title: "What's on the board?", status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(35) }),
+    answering: false,
+  },
+  {
+    ...ticket({ id: 502, title: '#104 failed more than a day ago', status: 'done', stage: 'manager', kind: 'manager', noticeKey: 'failed:#104', updatedAt: ago(300) }),
+    answering: false,
+  },
+];
+const convEvents: Record<number, RunEvent[]> = {
+  501: [
+    { id: 9001, runId: 951, kind: 'user', text: "What's on the board?", createdAt: ago(36) },
+    { id: 9002, runId: 951, kind: 'tool_call', text: 'board', createdAt: ago(36) },
+    { id: 9003, runId: 951, kind: 'tool_result', text: '{"tickets": [ … 5 tickets … ]}', createdAt: ago(36) },
+    {
+      id: 9004,
+      runId: 951,
+      kind: 'text',
+      text: '**Needs input**\n- #101 Swipeable board columns on phones — design round waiting\n\n**Working**\n- #102 Show CI check names on cards\n\n**In review**\n- #103 Retry button on failed runs\n\n**Failed**\n- #104 — failed a day ago: the build run ended without opening a pull request.',
+      createdAt: ago(35),
+    },
+  ],
+  502: [
+    {
+      id: 9101,
+      runId: 952,
+      kind: 'text',
+      text: '**#104 failed more than a day ago**\n\n#104 failed 26 hours ago: the build run ended without opening a pull request. Retry it from the ticket, or ask me why it stopped.',
+      createdAt: ago(300),
+    },
+  ],
+};
+
+on('GET', '/api/projects/(\\d+)/manager', (m) => ({
+  conversations: conversations.filter((c) => c.projectId === +m[1]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+  checks: { on: find(projects, (p) => p.id === +m[1], 'project').managerChecks, hours: find(projects, (p) => p.id === +m[1], 'project').managerCheckHours, nextAt: new Date(Date.now() + 6 * 3600e3).toISOString() },
+}));
+function mockReply(c: Conversation, text: string) {
+  const user: RunEvent = { id: ++eventId, runId: 990, kind: 'user', text, createdAt: new Date().toISOString() };
+  (convEvents[c.id] ??= []).push(user);
+  c.status = 'working';
+  c.answering = true;
+  emit({ type: 'run_event', projectId: c.projectId, ticketId: c.id, data: user });
+  emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id, data: c });
+  setTimeout(() => {
+    const steps: [EventKind, string][] = [
+      ['tool_call', 'Bash: which go node npm && go version'],
+      ['tool_result', '/usr/bin/go\n/usr/bin/node\n/usr/bin/npm\ngo version go1.27.3 linux/amd64'],
+      ['text', 'Yes — `go`, `node` and `npm` are on PATH (go 1.27.3). See #102 for the last build that used them.'],
+    ];
+    for (const [kind, t] of steps) {
+      const e: RunEvent = { id: ++eventId, runId: 990, kind, text: t, createdAt: new Date().toISOString() };
+      convEvents[c.id].push(e);
+      emit({ type: 'run_event', projectId: c.projectId, ticketId: c.id, data: e });
+    }
+    c.status = 'done';
+    c.answering = false;
+    c.updatedAt = new Date().toISOString();
+    emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id, data: c });
+  }, 1500);
+}
+on('POST', '/api/projects/(\\d+)/manager', (m, b) => {
+  const c: Conversation = {
+    ...ticket({ id: Math.max(...conversations.map((x) => x.id)) + 1, projectId: +m[1], title: String(b.text).split('\n')[0].slice(0, 72), status: 'done', stage: 'manager', kind: 'manager', agent: b.agent, model: b.model, effort: b.effort }),
+    answering: false,
+  };
+  conversations.push(c);
+  mockReply(c, b.text);
+  return c;
+});
+on('GET', '/api/manager/(\\d+)', (m) => ({ conversation: find(conversations, (c) => c.id === +m[1], 'conversation'), events: convEvents[+m[1]] ?? [] }));
+on('PATCH', '/api/manager/(\\d+)', (m, b) => Object.assign(find(conversations, (c) => c.id === +m[1], 'conversation'), b));
+on('DELETE', '/api/manager/(\\d+)', (m) => {
+  const c = find(conversations, (x) => x.id === +m[1], 'conversation');
+  conversations.splice(conversations.indexOf(c), 1);
+  emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id });
+  return { deleted: true };
+});
+on('POST', '/api/manager/(\\d+)/messages', (m, b) => {
+  mockReply(find(conversations, (c) => c.id === +m[1], 'conversation'), b.text);
+  return { sent: true };
+});
+on('POST', '/api/manager/(\\d+)/stop', () => ({ stopped: true }));
 
 /** Answers requests from in-memory data. */
 export const mockTransport: Transport = async (method, path, body) => {

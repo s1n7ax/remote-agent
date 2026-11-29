@@ -42,6 +42,10 @@ const (
 	StageVerify  Stage = "verify"
 	StageMerged  Stage = "merged"
 	StageJob     Stage = "job"
+	// StageManager is a Manager conversation; StageCheck the hidden
+	// conversation a project's proactive board checks run in.
+	StageManager Stage = "manager"
+	StageCheck   Stage = "check"
 )
 
 // Kind tells a ticket from a scheduled job's run.
@@ -50,6 +54,10 @@ type Kind string
 const (
 	KindTicket Kind = "ticket"
 	KindJob    Kind = "job"
+	// KindManager is a Manager conversation (or a project's board-check
+	// conversation): hidden from the board, with no issue, branch or /ship
+	// stages.
+	KindManager Kind = "manager"
 )
 
 // AgentKind names the harness that runs a ticket.
@@ -72,9 +80,17 @@ type Project struct {
 	Effort        string    `json:"effort"`
 	// RunTimeoutMinutes stops a run that takes longer; 0 uses the server's
 	// default.
-	RunTimeoutMinutes int       `json:"runTimeoutMinutes"`
+	RunTimeoutMinutes int `json:"runTimeoutMinutes"`
+	// ManagerChecks turns the Manager's proactive board checks on, every
+	// ManagerCheckHours hours.
+	ManagerChecks     bool      `json:"managerChecks"`
+	ManagerCheckHours int       `json:"managerCheckHours"`
 	CreatedAt         time.Time `json:"createdAt"`
 }
+
+// DefaultManagerCheckHours is how often a project's board is checked unless
+// it sets its own interval.
+const DefaultManagerCheckHours = 24
 
 // Ticket is one card on a project's board.
 type Ticket struct {
@@ -101,12 +117,23 @@ type Ticket struct {
 	FixRounds   int        `json:"fixRounds"`
 	// FixTrigger says why the ticket went to fix: ci_failed | conflict |
 	// verify_failed.
-	FixTrigger  string    `json:"fixTrigger,omitempty"`
-	SpendUSD    float64   `json:"spendUsd"`
-	SpendCapUSD float64   `json:"spendCapUsd"`
-	JobPrompt   string    `json:"jobPrompt,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	FixTrigger  string  `json:"fixTrigger,omitempty"`
+	SpendUSD    float64 `json:"spendUsd"`
+	SpendCapUSD float64 `json:"spendCapUsd"`
+	JobPrompt   string  `json:"jobPrompt,omitempty"`
+	// WontDoAt is set while the ticket is closed as won't do: its status is
+	// done and its stage is where it left off, so Reopen can continue.
+	WontDoAt     *time.Time `json:"wontDoAt,omitempty"`
+	WontDoReason string     `json:"wontDoReason,omitempty"`
+	// WontDoClosedIssue and WontDoClosedPR record what won't do closed on
+	// GitHub, so Reopen reopens exactly that.
+	WontDoClosedIssue bool `json:"wontDoClosedIssue,omitempty"`
+	WontDoClosedPR    bool `json:"wontDoClosedPr,omitempty"`
+	// NoticeKey is set on a Manager conversation opened by a notice: the
+	// notice's key.
+	NoticeKey string    `json:"noticeKey,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // LinkKind is how a linked ticket relates to the ticket it is seen from.
@@ -132,6 +159,9 @@ type TicketLink struct {
 	Status     Status   `json:"status,omitempty"` // empty once deleted
 	StatusNote string   `json:"statusNote,omitempty"`
 	Deleted    bool     `json:"deleted,omitempty"`
+	// WontDo: the other ticket is closed as won't do; it sits in done but
+	// its PR was never merged.
+	WontDo bool `json:"wontDo,omitempty"`
 	// NeedsUpdate marks a dependency added after the dependent's branch was
 	// cut: the dependent's next run first merges the base branch.
 	NeedsUpdate bool `json:"-"`
@@ -147,7 +177,10 @@ func (l TicketLink) Ref() string {
 }
 
 // Finished reports whether a dependency no longer holds its dependent back.
-func (l TicketLink) Finished() bool { return !l.Deleted && l.Status == StatusDone }
+func (l TicketLink) Finished() bool { return !l.Deleted && !l.WontDo && l.Status == StatusDone }
+
+// WontDo reports whether the ticket is closed as won't do.
+func (t Ticket) WontDo() bool { return t.WontDoAt != nil }
 
 // QuestionKind is how a question is answered.
 type QuestionKind string
@@ -312,6 +345,39 @@ type Account struct {
 	CreatedAt     time.Time  `json:"createdAt"`
 }
 
+// GitHubToken is a GitHub token added in the app, without its secret. It
+// reaches the repositories of one owner; the owner, repositories and expiry
+// are read from GitHub.
+type GitHubToken struct {
+	ID    int64  `json:"id"`
+	Label string `json:"label"`
+	Owner string `json:"owner"`
+	// Repos are the repositories ("owner/name") it reaches.
+	Repos []string `json:"repos"`
+	// ExpiresAt is nil for a token that never expires.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Broken is set while GitHub rejects the token; Error says why.
+	Broken    bool       `json:"broken"`
+	Error     string     `json:"error,omitempty"`
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// ExpiryWarned is the expiry date a warning was already sent for.
+	ExpiryWarned *time.Time `json:"-"`
+	CreatedAt    time.Time  `json:"createdAt"`
+}
+
+// GitHubRepoGroup is one owner's repositories in the Add project list.
+type GitHubRepoGroup struct {
+	Owner string       `json:"owner"`
+	Repos []GitHubRepo `json:"repos"`
+}
+
+// GitHubRepo is one repository a token reaches.
+type GitHubRepo struct {
+	Repo string `json:"repo"`
+	// ProjectID is the project already on the board for it, if any.
+	ProjectID int64 `json:"projectId,omitempty"`
+}
+
 // Schedule is a recurring job on a project.
 type Schedule struct {
 	ID        int64      `json:"id"`
@@ -394,6 +460,8 @@ const (
 	NotifyLimited   NotifyEvent = "usage_limited"
 	NotifyJobDone   NotifyEvent = "job_done"
 	NotifyMerged    NotifyEvent = "merged"
+	NotifyNotice    NotifyEvent = "manager_notice"
+	NotifyToken     NotifyEvent = "github_token"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -405,4 +473,19 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyLimited:   false,
 	NotifyJobDone:   false,
 	NotifyMerged:    false,
+	NotifyNotice:    true,
+	NotifyToken:     true,
+}
+
+// Notice is a problem a board check reported. Key identifies the problem
+// (the same problem keeps its key); Body is what the user was told.
+type Notice struct {
+	ProjectID      int64     `json:"projectId"`
+	Key            string    `json:"key"`
+	Title          string    `json:"title"`
+	Body           string    `json:"body"`
+	Tickets        []int64   `json:"tickets"`
+	ConversationID int64     `json:"conversationId"`
+	CheckRunID     int64     `json:"checkRunId"` // the last check that reported it
+	CreatedAt      time.Time `json:"createdAt"`
 }

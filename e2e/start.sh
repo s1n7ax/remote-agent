@@ -33,7 +33,8 @@ cat > "$dir/config.json" <<JSON
   "fakeAgents": true
 }
 JSON
-"$FAKEGH_BIN" -listen "127.0.0.1:$gh_port" -root "$dir/repos" -seed e2e/demo,e2e/other > "$dir/fakegithub.log" 2>&1 &
+"$FAKEGH_BIN" -listen "127.0.0.1:$gh_port" -root "$dir/repos" -seed e2e/demo,e2e/other,e2eorg/app \
+  -tokens fake-token=e2e,org-token=e2eorg > "$dir/fakegithub.log" 2>&1 &
 echo $! > "$dir/fakegithub.pid"
 FAKE_AGENT_SCRIPT_DIR="$here/agents" "$RA_BIN" serve --config "$dir/config.json" > "$dir/app.log" 2>&1 &
 echo $! > "$dir/app.pid"

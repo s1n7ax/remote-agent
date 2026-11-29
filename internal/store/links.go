@@ -53,7 +53,7 @@ func (s *Store) DeleteLink(ctx context.Context, id int64) error {
 // of another ticket on it reads as blocks.
 func (s *Store) TicketLinks(ctx context.Context, id int64) ([]domain.TicketLink, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT l.id, l.from_id, l.to_id, l.kind, l.deleted, l.to_title, l.to_issue,
-		l.needs_update, t.title, t.issue, t.status, t.status_note
+		l.needs_update, t.title, t.issue, t.status, t.status_note, t.wont_do_at IS NOT NULL
 		FROM ticket_links l
 		LEFT JOIN tickets t ON l.deleted = 0 AND t.id = CASE WHEN l.from_id = ? THEN l.to_id ELSE l.from_id END
 		WHERE l.from_id = ? OR (l.to_id = ? AND l.deleted = 0)
@@ -72,9 +72,10 @@ func (s *Store) TicketLinks(ctx context.Context, id int64) ([]domain.TicketLink,
 			title, note sql.NullString
 			issue       sql.NullInt64
 			status      sql.NullString
+			wontDo      sql.NullBool
 		)
 		if err := rows.Scan(&l.ID, &from, &to, &l.Kind, &l.Deleted, &snapTitle, &snapIssue, &l.NeedsUpdate,
-			&title, &issue, &status, &note); err != nil {
+			&title, &issue, &status, &note, &wontDo); err != nil {
 			return nil, fmt.Errorf("scan link: %w", err)
 		}
 		l.TicketID = to
@@ -90,6 +91,7 @@ func (s *Store) TicketLinks(ctx context.Context, id int64) ([]domain.TicketLink,
 		} else {
 			l.Title, l.Issue = title.String, int(issue.Int64)
 			l.Status, l.StatusNote = domain.Status(status.String), note.String
+			l.WontDo = wontDo.Bool
 		}
 		out = append(out, l)
 	}

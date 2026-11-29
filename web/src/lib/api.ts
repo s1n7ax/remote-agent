@@ -7,7 +7,13 @@ import type {
   AppState,
   BenchmarkResult,
   Board,
+  Conversation,
+  ConversationDetail,
+  ConversationInput,
+  GitHubRepoGroup,
+  GitHubToken,
   GitHubView,
+  ManagerView,
   NotificationPrefs,
   PreviewInfo,
   Project,
@@ -137,12 +143,16 @@ export const api = {
   resume: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/resume`),
   stop: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/stop`),
   retry: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/retry`),
+  wontDo: (id: number, reason: string) => call<Ticket>('POST', `/api/tickets/${id}/wont-do`, { reason }),
+  reopen: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/reopen`),
   answer: (id: number, round: number, qid: string, a: Answer) =>
     call<AnswerResult>('PUT', `/api/tickets/${id}/rounds/${round}/answers/${e(qid)}`, a),
   addLink: (id: number, to: number, kind: LinkKind) =>
     call<{ links: TicketLink[] | null }>('POST', `/api/tickets/${id}/links`, { to, kind }),
   removeLink: (id: number, linkId: number) =>
     call<{ links: TicketLink[] | null }>('DELETE', `/api/tickets/${id}/links/${linkId}`),
+  /** Completes a fully answered round: its answers lock and the next run starts. */
+  submitRound: (id: number, round: number) => call<AnswerResult>('POST', `/api/tickets/${id}/rounds/${round}/submit`),
   message: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/tickets/${id}/message`, { text }),
   /** Run log in ascending id order, `limit` events after event id `after`. */
   runEvents: (ticketId: number, runId: number, opts: { after?: number; limit?: number } = {}) => {
@@ -154,6 +164,15 @@ export const api = {
   startPreview: (ticketId: number, prototype: string) =>
     call<PreviewInfo>('POST', `/api/tickets/${ticketId}/preview`, { prototype }),
   stopPreview: () => call<Done<'stopped'>>('DELETE', '/api/preview'),
+
+  // the Manager
+  manager: (projectId: number) => call<ManagerView>('GET', `/api/projects/${projectId}/manager`),
+  startConversation: (projectId: number, c: ConversationInput) => call<Ticket>('POST', `/api/projects/${projectId}/manager`, c),
+  conversation: (id: number) => call<ConversationDetail>('GET', `/api/manager/${id}`),
+  patchConversation: (id: number, p: Partial<Omit<ConversationInput, 'text'>>) => call<Conversation>('PATCH', `/api/manager/${id}`, p),
+  deleteConversation: (id: number) => call<Done<'deleted'>>('DELETE', `/api/manager/${id}`),
+  askManager: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text }),
+  stopManager: (id: number) => call<Done<'stopped'>>('POST', `/api/manager/${id}/stop`),
 
   // github
   github: (projectId: number) => call<GitHubView>('GET', `/api/projects/${projectId}/github`),
@@ -175,6 +194,12 @@ export const api = {
   patchAccount: (id: number, p: { label?: string; priority?: number; clearLimited?: boolean }) =>
     call<Account>('PATCH', `/api/accounts/${id}`, p),
   deleteAccount: (id: number) => call<Done<'deleted'>>('DELETE', `/api/accounts/${id}`),
+
+  // GitHub tokens
+  githubTokens: () => call<GitHubToken[]>('GET', '/api/github/tokens'),
+  addGitHubToken: (token: string, label = '') => call<GitHubToken>('POST', '/api/github/tokens', { token, label }),
+  deleteGitHubToken: (id: number) => call<Done<'deleted'>>('DELETE', `/api/github/tokens/${id}`),
+  githubRepos: () => call<GitHubRepoGroup[]>('GET', '/api/github/repos'),
   settings: () => call<Settings>('GET', '/api/settings'),
   updateSettings: (s: SettingsPatch) => call<Settings>('PUT', '/api/settings', s),
 
@@ -213,7 +238,7 @@ export type EventSourceFactory = (onEvent: (ev: ServerEvent) => void) => () => v
 
 /** Subscribes to /api/events; returns an unsubscribe function. EventSource reconnects by itself. */
 export const sseEvents: EventSourceFactory = (onEvent) => {
-  const kinds = ['ticket', 'run_event', 'board'] as const;
+  const kinds = ['ticket', 'run_event', 'board', 'conversation'] as const;
   let es: EventSource;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;

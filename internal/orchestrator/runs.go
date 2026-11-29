@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,6 +33,12 @@ type activeRun struct {
 	token   string
 	workdir string
 	browser bool
+	// ask is a Manager run's first message: the user's, or a board check's
+	// instructions.
+	ask string
+	// followUp, when set, runs once the run is no longer active: a Manager
+	// reply cut off by a usage limit continues on another account.
+	followUp func()
 	// startSHA is the PR head (as GitHub reported it) that a verify run's
 	// checkout was put at before the run started: the commit it tests, and
 	// the only one a PASS may mark verified.
@@ -72,9 +80,10 @@ func usesBrowser(t domain.Ticket) bool {
 	return false
 }
 
-// startRun starts the agent for a ready ticket. started is false when the run
-// must wait (no account with quota, browser slot taken).
-func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket) (started bool, err error) {
+// startRun starts the agent for a ready ticket, or for a Manager
+// conversation with its message ask. started is false when the run must wait
+// (no account with quota, browser slot taken).
+func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string) (started bool, err error) {
 	p, err := o.st.Project(ctx, t.ProjectID)
 	if err != nil {
 		return false, err
@@ -136,9 +145,13 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket) (started b
 		releaseBrowser()
 		return false, err
 	}
-	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA}
+	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA, ask: ask}
+	if isConversation(t) && t.Stage == domain.StageManager {
+		o.event(ctx, ar, domain.EventUser, ask)
+	}
 	if o.register != nil {
-		tok, err := o.register(RunInfo{RunID: run.ID, TicketID: t.ID, Stage: t.Stage, Workdir: workdir, ProjectDir: o.projectDir(p.ID)})
+		tok, err := o.register(RunInfo{RunID: run.ID, TicketID: t.ID, Stage: t.Stage, Workdir: workdir, ProjectDir: o.projectDir(p.ID),
+			Manager: isConversation(t)})
 		if err != nil {
 			releaseBrowser()
 			o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
@@ -167,32 +180,54 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket) (started b
 		o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
 		return false, fmt.Errorf("start %s: %w", kind, err)
 	}
-	ar.sess = sess
 	if err := o.st.ClearLinkUpdates(ctx, ar.updated); err != nil {
 		o.log.Error("clear link updates", "ticket", t.ID, "err", err)
 	}
 	limit := o.runTimeout(p)
 	ar.mu.Lock()
+	ar.sess = sess
 	ar.deadline = time.Now().Add(limit)
 	ar.timeout = time.AfterFunc(limit, func() { o.timeOut(context.WithoutCancel(ctx), ar, limit) })
+	stopEarly := ar.stopRequested // Stop came before the session existed
 	ar.mu.Unlock()
 
 	startedAt := o.now()
 	ar.run.StartedAt = &startedAt
 	_ = o.st.UpdateRun(ctx, ar.run)
 	// The agent is already running and may have saved the ticket through a
-	// tool call, so update the current row rather than our copy.
-	if cur, err := o.mutate(ctx, t.ID, func(c *domain.Ticket) {
+	// tool call, so update the current row rather than our copy. A ticket
+	// closed as won't do while the run was starting stays done, and the
+	// run is stopped.
+	cur, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
+		if c.WontDo() {
+			return errUnchanged
+		}
 		c.Status = domain.StatusWorking
 		c.StatusNote = ""
 		c.Branch = t.Branch // set by prepareWorkspace
-	}); err != nil {
+		return nil
+	})
+	switch {
+	case errors.Is(err, errUnchanged):
+		t = cur
+		ar.mu.Lock()
+		ar.stopRequested = true
+		ar.mu.Unlock()
+		stopEarly = true
+	case err != nil:
 		o.log.Error("save ticket", "err", err)
-	} else {
+	default:
 		t = cur
 	}
 	ar.ticket = t
-	o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
+	if stopEarly {
+		_ = sess.Stop()
+	}
+	if isConversation(t) {
+		o.event(ctx, ar, domain.EventSystem, strings.TrimSpace(fmt.Sprintf("answering with %s %s %s", kind, t.Model, t.Effort)))
+	} else {
+		o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
+	}
 
 	o.wg.Add(1)
 	go func() {
@@ -250,6 +285,9 @@ func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, ki
 		if err != nil {
 			return nil, account, false, err
 		}
+		if acc == nil && isConversation(t) {
+			return nil, account, false, errors.New("every Claude account is at its usage limit")
+		}
 		if acc == nil {
 			_, err := o.mutate(ctx, t.ID, func(c *domain.Ticket) {
 				c.Status = domain.StatusWaiting
@@ -273,6 +311,9 @@ func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, ki
 			return nil, account, false, errors.New("no OpenRouter key configured")
 		}
 		if reason := o.overCap(ctx, t); reason != "" {
+			if isConversation(t) {
+				return nil, account, false, errors.New(reason)
+			}
 			return nil, account, false, o.askSpendCap(ctx, t, reason)
 		}
 		env["OPENROUTER_API_KEY"] = key
@@ -383,7 +424,15 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		return agent.Spec{}, fmt.Errorf("write mcp config: %w", err)
 	}
 
-	prompt, system, err := o.prompt(ctx, ar)
+	resume := o.resumeSession(ctx, ar, hroot, cfgRel)
+	var prompt, system string
+	if isConversation(ar.ticket) {
+		prompt, system, err = o.managerPrompt(ctx, ar, resume != "")
+		// Claude keeps its own credential out of the commands it runs.
+		env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
+	} else {
+		prompt, system, err = o.prompt(ctx, ar)
+	}
 	if err != nil {
 		return agent.Spec{}, err
 	}
@@ -410,8 +459,11 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		Prompt: prompt, SystemPrompt: system,
 		Workdir: ar.workdir, Home: home, ConfigDir: cfgDir, MCPConfig: mcpPath, Env: env,
 	}
-	if resume := o.resumeSession(ctx, ar, hroot, cfgRel); resume != "" {
-		spec.Resume = resume
+	spec.Resume = resume
+	if isConversation(ar.ticket) && kind == domain.AgentClaude {
+		// The scrub makes the CLI refuse to skip permissions, so the
+		// Manager's tools are declared instead.
+		spec.AllowedTools = managerTools(servers)
 	}
 	if o.sandbox != nil {
 		ro := []string{}
@@ -424,6 +476,23 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 	}
 	return spec, nil
 }
+
+// managerTools are the Claude tools a Manager run uses without asking: its
+// commands and file reads in its own sandboxed clone, the web, and every MCP
+// server it was given. No tool that edits files is among them.
+func managerTools(servers map[string]any) []string {
+	tools := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
+	names := make([]string, 0, len(servers))
+	for name := range servers {
+		names = append(names, "mcp__"+mcpToolName.ReplaceAllString(name, "_"))
+	}
+	slices.Sort(names)
+	return append(tools, names...)
+}
+
+// mcpToolName matches what Claude replaces in an MCP server's name to form
+// its tools' names.
+var mcpToolName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
 func contains(xs []string, x string) bool {
 	for _, v := range xs {
@@ -550,6 +619,9 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 	o.mu.Lock()
 	delete(o.active, ar.ticket.ID)
 	o.mu.Unlock()
+	if ar.followUp != nil {
+		ar.followUp()
+	}
 	if ar.ticket.Kind == domain.KindJob {
 		// Every job firing gets a fresh clone; drop it once the job ended.
 		if t, err := o.st.Ticket(ctx, ar.ticket.ID); err == nil && (t.Status == domain.StatusDone || t.Status == domain.StatusFailed) {
@@ -661,13 +733,16 @@ func (o *Orchestrator) Stop(ctx context.Context, ticketID int64) error {
 	}
 	ar.mu.Lock()
 	ar.stopRequested = true
-	paused := ar.paused
+	paused, sess := ar.paused, ar.sess
 	ar.mu.Unlock()
+	if sess == nil {
+		return nil // still starting: startRun stops it once it has started
+	}
 	if paused {
 		_ = o.Resume(ctx, ticketID)
 	}
 	o.event(ctx, ar, domain.EventSystem, "stop requested")
-	return ar.sess.Stop()
+	return sess.Stop()
 }
 
 func (o *Orchestrator) activeFor(ticketID int64) *activeRun {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/github"
@@ -14,7 +15,7 @@ import (
 type Host struct {
 	O  *orchestrator.Orchestrator
 	St *store.Store
-	C  *github.Client
+	GH *Tokens
 }
 
 var _ mcpserver.Host = (*Host)(nil)
@@ -114,6 +115,9 @@ func (h *Host) GetIssue(ctx context.Context, run mcpserver.Run, number int) (git
 	if err != nil {
 		return github.Issue{}, err
 	}
+	if number == 0 && run.Manager {
+		return github.Issue{}, errors.New("give the issue number (the ticket tool shows each ticket's issue)")
+	}
 	if number == 0 {
 		t, err := h.St.Ticket(ctx, run.TicketID)
 		if err != nil {
@@ -121,7 +125,9 @@ func (h *Host) GetIssue(ctx context.Context, run mcpserver.Run, number int) (git
 		}
 		number = t.Issue
 	}
-	return h.C.GetIssue(ctx, repo, number)
+	var is github.Issue
+	err = h.GH.Do(ctx, repo, func(g *GitHub) (err error) { is, err = g.C.GetIssue(ctx, repo, number); return })
+	return is, err
 }
 
 // Comment implements mcpserver.Host.
@@ -146,14 +152,41 @@ func (h *Host) GetTicket(ctx context.Context, run mcpserver.Run) (any, error) {
 
 // CreateIssue implements mcpserver.Host.
 func (h *Host) CreateIssue(ctx context.Context, run mcpserver.Run, title, body string) (github.Issue, error) {
-	repo, err := h.O.ToolRepo(run.ID)
+	repo, err := h.O.ToolWriteRepo(run.ID)
 	if err != nil {
 		return github.Issue{}, err
 	}
-	return h.C.CreateIssue(ctx, repo, title, body)
+	var is github.Issue
+	err = h.GH.Do(ctx, repo, func(g *GitHub) (err error) { is, err = g.C.CreateIssue(ctx, repo, title, body); return })
+	return is, err
 }
 
 // StageDone implements mcpserver.Host.
 func (h *Host) StageDone(ctx context.Context, run mcpserver.Run, summary string) error {
 	return h.O.ToolStageDone(ctx, run.ID, summary)
+}
+
+// Board implements mcpserver.Host.
+func (h *Host) Board(ctx context.Context, run mcpserver.Run) (any, error) {
+	return h.O.ToolBoard(ctx, run.ID)
+}
+
+// TicketInfo implements mcpserver.Host.
+func (h *Host) TicketInfo(ctx context.Context, run mcpserver.Run, id int64) (any, error) {
+	return h.O.ToolTicketInfo(ctx, run.ID, id)
+}
+
+// RunLog implements mcpserver.Host.
+func (h *Host) RunLog(ctx context.Context, run mcpserver.Run, runID int64, offset, limit int, grep string) (any, error) {
+	return h.O.ToolRunLog(ctx, run.ID, runID, offset, limit, grep)
+}
+
+// Search implements mcpserver.Host.
+func (h *Host) Search(ctx context.Context, run mcpserver.Run, query string) (any, error) {
+	return h.O.ToolSearch(ctx, run.ID, query)
+}
+
+// Notify implements mcpserver.Host.
+func (h *Host) Notify(ctx context.Context, run mcpserver.Run, n mcpserver.Notice) (string, error) {
+	return h.O.ToolNotify(ctx, run.ID, n.Title, n.Body, n.Key, n.Tickets)
 }

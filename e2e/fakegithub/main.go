@@ -34,6 +34,7 @@ type issue struct {
 	Title       string    `json:"title"`
 	Body        string    `json:"body"`
 	State       string    `json:"state"`
+	StateReason string    `json:"state_reason,omitempty"`
 	HTMLURL     string    `json:"html_url"`
 	User        user      `json:"user"`
 	Labels      []any     `json:"labels"`
@@ -78,7 +79,9 @@ type repo struct {
 	Comments []*comment       `json:"comments"`
 	CI       string           `json:"ci"` // conclusion given to every head: success | failure | pending
 	Merges   []map[string]any `json:"merges"`
-	next     int
+	// Tokens counts the calls (REST and git) each token made to the repo.
+	Tokens map[string]int `json:"tokens"`
+	next   int
 }
 
 type server struct {
@@ -89,12 +92,16 @@ type server struct {
 	mu        sync.Mutex
 	repos     map[string]*repo
 	commentID int64
+	// owners maps each token to the one owner it reaches, like a
+	// fine-grained token; empty means every token reaches every repo.
+	owners map[string]string
 }
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:17800", "listen address")
 	root := flag.String("root", "", "directory for bare repositories")
 	seed := flag.String("seed", "", "comma-separated owner/name repos to create with one commit on main")
+	tokens := flag.String("tokens", "", "comma-separated token=owner pairs; other tokens get 401 (empty: any token reaches any repo)")
 	flag.Parse()
 	if *root == "" {
 		log.Fatal("-root is required")
@@ -104,13 +111,19 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &server{
-		root:  *root,
-		base:  "http://" + *listen,
-		repos: map[string]*repo{},
+		root:   *root,
+		base:   "http://" + *listen,
+		repos:  map[string]*repo{},
+		owners: map[string]string{},
 		git: &cgi.Handler{
 			Path: gitBin, Args: []string{"http-backend"}, Root: "/git",
 			Env: []string{"GIT_PROJECT_ROOT=" + *root, "GIT_HTTP_EXPORT_ALL=1"},
 		},
+	}
+	for _, pair := range strings.Split(*tokens, ",") {
+		if tok, owner, ok := strings.Cut(strings.TrimSpace(pair), "="); ok {
+			s.owners[tok] = owner
+		}
 	}
 	for _, name := range strings.Split(*seed, ",") {
 		if name = strings.TrimSpace(name); name != "" {
@@ -120,7 +133,7 @@ func main() {
 		}
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/git/", s.git)
+	mux.HandleFunc("/git/", s.gitAuth)
 	mux.HandleFunc("/api/", s.api)
 	mux.HandleFunc("GET /_control/state", s.state)
 	mux.HandleFunc("POST /_control/ci", s.setCI)
@@ -168,7 +181,7 @@ func (s *server) create(name string) error {
 			return err
 		}
 	}
-	s.repos[name] = &repo{Name: name, Issues: map[int]*issue{}, Pulls: map[int]*pull{}, CI: "success", next: 1}
+	s.repos[name] = &repo{Name: name, Issues: map[int]*issue{}, Pulls: map[int]*pull{}, CI: "success", Tokens: map[string]int{}, next: 1}
 	return nil
 }
 
@@ -213,13 +226,75 @@ func (s *server) setCI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rp)
 }
 
-// api serves /api/repos/{owner}/{name}/... and /api/graphql.
+// reaches says whether token may use repo name, answering like GitHub
+// when not: 401 for a token it does not know, 404 for a repo out of reach.
+// The caller holds s.mu.
+func (s *server) reaches(w http.ResponseWriter, token, name string) bool {
+	if len(s.owners) > 0 {
+		owner, known := s.owners[token]
+		if !known {
+			w.Header().Set("WWW-Authenticate", `Basic realm="GitHub"`)
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+			return false
+		}
+		if name != "" && !strings.EqualFold(owner, strings.Split(name, "/")[0]) {
+			notFound(w)
+			return false
+		}
+	}
+	if rp := s.repos[name]; rp != nil {
+		rp.Tokens[token]++
+	}
+	return true
+}
+
+// gitAuth serves git smart HTTP to tokens that reach the repo.
+func (s *server) gitAuth(w http.ResponseWriter, r *http.Request) {
+	token := ""
+	if u, p, ok := r.BasicAuth(); ok && u == "x-access-token" {
+		token = p
+	}
+	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/git/"), "/", 3)
+	if len(parts) < 2 {
+		notFound(w)
+		return
+	}
+	s.mu.Lock()
+	ok := s.reaches(w, token, parts[0]+"/"+strings.TrimSuffix(parts[1], ".git"))
+	s.mu.Unlock()
+	if ok {
+		s.git.ServeHTTP(w, r)
+	}
+}
+
+// userRepos lists the repos the token reaches, like GET /user/repos.
+func (s *server) userRepos(w http.ResponseWriter, token string) {
+	out := []map[string]any{}
+	for name := range s.repos {
+		if owner, all := s.owners[token], len(s.owners) == 0; all || strings.EqualFold(owner, strings.Split(name, "/")[0]) {
+			out = append(out, map[string]any{"full_name": name, "default_branch": "main"})
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// api serves /api/repos/{owner}/{name}/..., /api/user/repos and
+// /api/graphql.
 func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/api")
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if path == "/graphql" {
-		s.graphql(w, r)
+		if s.reaches(w, token, "") {
+			s.graphql(w, r)
+		}
+		return
+	}
+	if path == "/user/repos" {
+		if s.reaches(w, token, "") {
+			s.userRepos(w, token)
+		}
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/repos/"), "/")
@@ -229,8 +304,10 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	}
 	name := parts[0] + "/" + parts[1]
 	rp := s.repos[name]
-	if rp == nil {
-		notFound(w)
+	if rp == nil || !s.reaches(w, token, name) {
+		if rp == nil {
+			notFound(w)
+		}
 		return
 	}
 	rest := parts[2:]
@@ -286,6 +363,9 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 			}
 			if v, ok := body["state"].(string); ok {
 				is.State = v
+			}
+			if v, ok := body["state_reason"].(string); ok {
+				is.StateReason = v
 			}
 			is.UpdatedAt = now
 		}
@@ -362,6 +442,13 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 			}
 			if v, ok := body["title"].(string); ok {
 				p.Title = v
+			}
+			if v, ok := body["state"].(string); ok {
+				if p.Merged {
+					writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "merged pull requests cannot change state"})
+					return
+				}
+				p.State = v
 			}
 			p.UpdatedAt = now
 		}

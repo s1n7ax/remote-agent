@@ -48,7 +48,6 @@ let
       sandboxPaths
       browserMcpServers
       ;
-    githubTokenFile = "${credDir}/github-token";
     claudeBin = lib.getExe cfg.claudePackage;
     piBin = lib.getExe cfg.piPackage;
     bwrapBin = lib.getExe cfg.bubblewrapPackage;
@@ -58,6 +57,9 @@ let
       inherit (s) command args env;
     }) cfg.mcpServers;
     skillsSeedDir = "${cfg.package}/share/remote-agent/skills";
+  }
+  // optionalAttrs (cfg.githubTokenFile != null) {
+    githubTokenFile = "${credDir}/github-token";
   }
   // optionalAttrs (cfg.openrouterKeyFile != null) {
     openrouterKeyFile = "${credDir}/openrouter-key";
@@ -154,12 +156,15 @@ in
     };
 
     githubTokenFile = mkOption {
-      type = types.path;
+      type = types.nullOr types.path;
+      default = null;
       example = "/var/lib/secrets/remote-agent/github-token";
       description = ''
-        File with a fine-grained GitHub PAT. Read by systemd as a credential,
-        so it may be owned by root with mode 0400. The service does not start
-        while the file is missing.
+        Optional file with a fine-grained GitHub token, from before GitHub
+        tokens were added in the app (Settings). Its token is imported into
+        the app once; after that this can be set back to null and the file
+        deleted. Read by systemd as a credential, so it may be owned by root
+        with mode 0400; while set, the service does not start without it.
       '';
     };
 
@@ -369,10 +374,9 @@ in
           StateDirectory = "remote-agent";
           StateDirectoryMode = "0750";
           WorkingDirectory = stateDir;
-          LoadCredential = [
-            "github-token:${cfg.githubTokenFile}"
-          ]
-          ++ lib.optional (cfg.openrouterKeyFile != null) "openrouter-key:${cfg.openrouterKeyFile}";
+          LoadCredential =
+            lib.optional (cfg.githubTokenFile != null) "github-token:${cfg.githubTokenFile}"
+            ++ lib.optional (cfg.openrouterKeyFile != null) "openrouter-key:${cfg.openrouterKeyFile}";
           ExecStartPre = "${pkgs.coreutils}/bin/install -m 0640 ${configFile} ${stateDir}/config.json";
           ExecStart = "${lib.getExe cfg.package} serve --config ${stateDir}/config.json";
           Restart = "on-failure";

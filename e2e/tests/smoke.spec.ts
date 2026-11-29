@@ -33,13 +33,48 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
   expect(page.url()).not.toContain(token); // the pairing token leaves the address bar
 
-  // Add a project through the UI, then the demo project (fake agent) via the API.
-  // With no projects the Projects sheet opens on its own.
+  // GitHub tokens: the githubTokenFile token (owner e2e) was imported on
+  // start; a token GitHub rejects is refused; an organization's token is
+  // added from Settings and shows its owner, repositories and expiry.
+  // With no projects the Projects sheet opens on its own; close it first.
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Close' }).click();
+  await page.goto('/#/settings');
+  const tokens = page.locator('section').filter({ has: page.getByRole('heading', { name: 'GitHub tokens' }) });
+  await expect(tokens.getByText('githubTokenFile')).toBeVisible();
+  await tokens.getByPlaceholder('github_pat_…').fill('revoked-token');
+  await tokens.getByRole('button', { name: 'Add GitHub token' }).click();
+  await expect(page.getByText(/GitHub rejected the token/)).toBeVisible();
+  await tokens.getByPlaceholder('github_pat_…').fill('org-token');
+  await tokens.getByRole('button', { name: 'Add GitHub token' }).click();
+  await expect(tokens.getByText('e2eorg', { exact: true })).toBeVisible();
+  await expect(tokens.getByText('1 repository')).toBeVisible();
+  await expect(tokens.getByText('Never expires')).toHaveCount(2);
+  const listed = await (await request.get('/api/github/tokens', { headers })).json();
+  expect(listed).toHaveLength(2);
+  expect(JSON.stringify(listed)).not.toContain('org-token'); // the secret never comes back
+
+  // Add projects from the list of every token's repositories, grouped by
+  // owner; each uses its own owner's token.
+  await page.goto('/');
   const sheet = page.getByRole('dialog', { name: 'Projects' });
   await sheet.getByRole('button', { name: 'Add project' }).click();
-  await sheet.getByPlaceholder('owner/name').fill('e2e/other');
+  await expect(sheet.getByText('e2eorg', { exact: true })).toBeVisible();
+  await expect(sheet.getByRole('radio', { name: 'other' })).toBeVisible();
+  await sheet.getByPlaceholder('Filter repositories').fill('ap');
+  await expect(sheet.getByRole('radio', { name: 'other' })).toHaveCount(0);
+  await sheet.getByRole('radio', { name: 'app' }).check();
+  await sheet.getByRole('button', { name: 'Add project' }).click();
+  await expect(page.getByRole('banner').getByRole('button', { name: /app/ })).toBeVisible();
+  await page.getByRole('banner').getByRole('button', { name: /app/ }).click();
+  await sheet.getByRole('button', { name: 'Add project' }).click();
+  await sheet.getByRole('radio', { name: 'other' }).check();
   await sheet.getByRole('button', { name: 'Add project' }).click();
   await expect(page.getByRole('banner').getByRole('button', { name: /other/ })).toBeVisible();
+  const state = (await (await request.get(`${GH}/_control/state`)).json()) as Record<string, { tokens: Record<string, number> }>;
+  expect(Object.keys(state['e2eorg/app'].tokens)).toEqual(['org-token']);
+  expect(Object.keys(state['e2e/other'].tokens)).toEqual(['fake-token']);
+
+  // The demo project (fake agent) via the API.
 
   const res = await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } });
   expect(res.ok()).toBeTruthy();
@@ -60,13 +95,19 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await page.getByText('A new file').click();
   await expect(page.getByText('Which file name?')).toBeVisible();
   await page.getByText('Casual').click();
-  expect((await ticket(request, id)).status).toBe('needs_input');
+  const submit = page.getByRole('button', { name: 'Submit', exact: true });
+  await expect(submit).toBeDisabled();
+  // Typed text unlocks Submit before it is saved, and tapping Submit saves it.
   await page.getByRole('textbox', { name: 'Which file name?' }).fill('HELLO.md');
-  await page.getByRole('textbox', { name: 'Which file name?' }).blur();
+  await expect(submit).toBeEnabled();
+  expect((await ticket(request, id)).status).toBe('needs_input');
+  await submit.click();
 
-  // Round 2 (design) arrives once round 1 is answered.
+  // Round 2 (design) arrives once round 1 is submitted.
   await expect(page.getByText('Build it as described?')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Yes, that’s right' }).click();
+  await expect(submit).toBeEnabled();
+  await submit.click();
 
   // The app builds, opens a PR, waits for CI, verifies and marks it ready.
   await expect.poll(async () => (await ticket(request, id)).status, { timeout: 60_000 }).toBe('in_review');
@@ -121,6 +162,48 @@ test('one tap removes a skill and Undo brings it back', async ({ page, request }
   expect(await names()).toContain('todo-comments');
 });
 
+test("won't do closes a ticket and its issue, and Reopen brings it back", async ({ page, request }) => {
+  await page.goto(`/#/login?token=${token}`);
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  let project = projects.find((p) => p.repo === 'e2e/demo');
+  if (!project) project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } })).json();
+  const created = await (await request.post(`/api/projects/${project!.id}/tickets`, { headers, data: { idea: 'Translate the README', agent: 'fake' } })).json();
+  const id: number = created.id;
+  expect(created.issue).toBeGreaterThan(0);
+
+  await page.goto(`/#/p/${project!.id}/t/${id}/requirement`);
+  // Cancelling changes nothing.
+  await page.getByRole('button', { name: "Won't do", exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: "Close as won't do" });
+  await expect(sheet.getByText('Reason (optional)')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Cancel' }).click();
+  expect((await ticket(request, id)).status).toBe('backlog');
+
+  await page.getByRole('button', { name: "Won't do", exact: true }).click();
+  await sheet.getByRole('textbox').fill('Nobody reads translations');
+  await sheet.getByRole('button', { name: "Close as won't do" }).click();
+  await expect.poll(async () => (await ticket(request, id)).status).toBe('done');
+  await expect(page.locator('.badge', { hasText: "won't do" })).toBeVisible();
+  await expect(page.getByText('Nobody reads translations')).toBeVisible();
+  await expect(page.getByRole('button', { name: "Won't do", exact: true })).toHaveCount(0);
+
+  const gh = await github(request);
+  expect(gh.issues[created.issue].state).toBe('closed');
+  expect(gh.issues[created.issue].state_reason).toBe('not_planned');
+  expect(gh.comments.some((c: { issue: number; body: string }) => c.issue === created.issue && c.body.includes('Nobody reads translations'))).toBe(true);
+
+  await page.goto(`/#/p/${project!.id}/board`);
+  await expect(page.getByRole('link', { name: /Translate the README/ }).getByText("won't do")).toBeAttached();
+
+  await page.goto(`/#/p/${project!.id}/t/${id}/requirement`);
+  await page.getByRole('button', { name: 'Reopen', exact: true }).click();
+  await expect.poll(async () => (await ticket(request, id)).status).toBe('backlog');
+  const t = await ticket(request, id);
+  expect(t.stage).toBe('explore');
+  expect(t.wontDoAt).toBeUndefined();
+  expect((await github(request)).issues[created.issue].state).toBe('open');
+});
+
 // Runs after the tests above, which add the e2e/demo project.
 test('images go on a ticket and stay on the board', async ({ page, request }) => {
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
@@ -169,4 +252,122 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
   const body: string = (await github(request)).issues[issueNo].body;
   expect(body).toContain('_2 images attached on the board._');
   expect(body).not.toContain('/api/artifacts');
+});
+
+// Runs after the first test, which leaves the "Add a greeting" ticket in Done.
+test('selected text is read aloud with Alt+O or the tap control', async ({ page, request }) => {
+  // The browser's speech is faked: it records what is spoken and finishes on demand.
+  await page.addInitScript(() => {
+    const queue: SpeechSynthesisUtterance[] = [];
+    const fake = {
+      spoken: [] as string[],
+      cancels: 0,
+      speak(u: SpeechSynthesisUtterance) {
+        fake.spoken.push(u.text);
+        queue.push(u);
+      },
+      cancel() {
+        fake.cancels++;
+        queue.splice(0).forEach((u) => u.onerror?.(new Event('error') as SpeechSynthesisErrorEvent));
+      },
+    };
+    Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
+    (window as unknown as { fakeSpeech: typeof fake }).fakeSpeech = fake;
+  });
+  const speech = () => page.evaluate(() => (window as unknown as { fakeSpeech: { spoken: string[]; cancels: number } }).fakeSpeech);
+  const select = (el: import('@playwright/test').Locator) =>
+    el.evaluate((node) => {
+      const r = document.createRange();
+      r.selectNodeContents(node);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+    });
+  const readBtn = page.getByRole('button', { name: /^Read aloud/ });
+  const stopBtn = page.getByRole('button', { name: 'Stop' });
+
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  const columns = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns as Record<string, { id: number; title: string }[]>;
+  const id = Object.values(columns).flat().find((t) => t.title === 'Add a greeting')!.id;
+
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/t/${id}/requirement`);
+  const heading = page.locator('.md h1', { hasText: 'Add a greeting' });
+  const item = page.locator('.md li', { hasText: 'Add a greeting.' });
+  await expect(heading).toBeVisible();
+
+  // Nothing selected, nothing reading: Alt+O does nothing and no control shows.
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken).toEqual([]);
+  await expect(readBtn).toHaveCount(0);
+
+  // A rendered heading is read as its words, without the markdown "#".
+  await select(heading);
+  await expect(readBtn).toBeVisible();
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken).toEqual(['Add a greeting']);
+  await expect(stopBtn).toBeVisible();
+  // Alt+O again with the same selection stops it.
+  await page.keyboard.press('Alt+KeyO');
+  await expect(readBtn).toBeVisible();
+
+  // The tap control reads, then turns into Stop, which stops it.
+  await readBtn.tap();
+  expect((await speech()).spoken).toEqual(['Add a greeting', 'Add a greeting']);
+  await stopBtn.tap();
+  await expect(stopBtn).toHaveCount(0);
+
+  // Esc stops it.
+  await select(heading);
+  await page.keyboard.press('Alt+KeyO');
+  await expect(stopBtn).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(stopBtn).toHaveCount(0);
+
+  // A different selection replaces the current text; switching tabs and screens keeps reading.
+  await select(heading);
+  await page.keyboard.press('Alt+KeyO');
+  await select(item);
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken.at(-1)).toBe('Add a greeting.');
+  await expect(stopBtn).toBeVisible();
+  const cancels = (await speech()).cancels;
+  await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Log/ }).click();
+  await page.getByRole('navigation', { name: 'Main' }).last().getByRole('link', { name: 'Skills' }).click();
+  await expect(page).toHaveURL(/#\/skills/);
+  await expect(stopBtn).toBeVisible();
+  expect((await speech()).cancels).toBe(cancels);
+  // With nothing selected while reading, Alt+O stops it.
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+  await page.keyboard.press('Alt+KeyO');
+  await expect(stopBtn).toHaveCount(0);
+
+  // Text selected in a field is read, and the key types nothing into it.
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const field = page.getByRole('dialog', { name: 'New ticket' }).getByPlaceholder(/What should change/);
+  await field.fill('Read this field');
+  await field.evaluate((el: HTMLTextAreaElement) => el.select());
+  await page.keyboard.press('Alt+KeyO');
+  expect((await speech()).spoken.at(-1)).toBe('Read this field');
+  await expect(field).toHaveValue('Read this field');
+  // Esc stops the reading and still closes the sheet.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'New ticket' })).toBeHidden();
+  await expect(stopBtn).toHaveCount(0);
+});
+
+test('a browser without speech says it cannot read aloud', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'speechSynthesis', { value: undefined, configurable: true });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: undefined, configurable: true });
+  });
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto('/#/skills');
+  const title = page.getByRole('heading', { name: 'Skills', level: 1 });
+  await title.evaluate((node) => getSelection()!.selectAllChildren(node));
+  await page.keyboard.press('Alt+KeyO');
+  await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
+  await page.getByRole('button', { name: /^Read aloud/ }).tap();
+  await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
 });

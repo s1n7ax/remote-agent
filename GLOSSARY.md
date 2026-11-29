@@ -39,10 +39,14 @@ _Avoid_: blocker, prerequisite, parent
 A two-way link between two tickets of the same project that is only a cross-reference and never holds either back.
 _Avoid_: linked issue, see-also
 
+**Won't do**:
+A ticket the user closed from the board without building it; it sits in Done, labelled won't do, until it is reopened.
+_Avoid_: cancelled, rejected, wontfix, abandoned
+
 ## Questions
 
 **Round**:
-One question tree posted on a ticket at once, with the user's answers; the ticket advances when every visible question is answered.
+One question tree posted on a ticket at once, with the user's answers; it completes, and the ticket advances, only when the user submits it with every visible question answered.
 _Avoid_: question batch, survey
 
 **Question tree**:
@@ -70,6 +74,18 @@ _Avoid_: rate limit (for the subscription quota), throttle
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
 
+**Manager**:
+A project's own agent that the user chats with about that project's board, tickets and environment; it looks and answers, and never changes anything.
+_Avoid_: assistant, chatbot, supervisor
+
+**Conversation**:
+One kept thread of messages between the user and a project's Manager, which the user can reopen and continue.
+_Avoid_: chat, thread, session
+
+**Notice**:
+A problem on the board the Manager found on its own and sent to the user as a push notification, opening in a conversation.
+_Avoid_: alert, warning
+
 **Sandbox**:
 The bubblewrap jail one run executes in, seeing only its project directory.
 _Avoid_: container, VM
@@ -90,3 +106,13 @@ _Avoid_: demo, staging
 
 **Verified SHA**:
 The PR head commit that passed final validation; only that commit may reach in review.
+
+## GitHub
+
+**GitHub token**:
+A fine-grained GitHub personal access token added in the app; it reaches the repositories of one owner, the user or one organization, and the app uses it for every project of that owner.
+_Avoid_: PAT, credential, key
+
+**Owner**:
+The GitHub user or organization a repository belongs to, the part before the slash in `owner/name`; it decides which GitHub token a project uses.
+_Avoid_: org (when it may be the user), account (see Account)

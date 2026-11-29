@@ -119,6 +119,9 @@ func (o *Orchestrator) linkTarget(ctx context.Context, t domain.Ticket, in NewLi
 	if t.Kind == domain.KindJob || other.Kind == domain.KindJob {
 		return other, invalid("jobs (scheduled runs) cannot have links")
 	}
+	if t.Kind == domain.KindManager || other.Kind == domain.KindManager {
+		return other, invalid("Manager conversations cannot have links")
+	}
 	return other, nil
 }
 
@@ -272,6 +275,8 @@ func holdNote(links []domain.TicketLink) string {
 		switch {
 		case l.Deleted:
 			w += " — it was deleted"
+		case l.WontDo:
+			w += " — it was closed as won't do"
 		case l.Status == domain.StatusFailed && strings.Contains(l.StatusNote, "closed without merging"):
 			w += " — its PR was closed without merging"
 		case l.Status == domain.StatusFailed:

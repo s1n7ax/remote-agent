@@ -7,20 +7,25 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
-const projectCols = `id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, created_at`
+const projectCols = `id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks, manager_check_hours, created_at`
 
 func scanProject(r interface{ Scan(...any) error }) (domain.Project, error) {
 	var p domain.Project
-	err := r.Scan(&p.ID, &p.Name, &p.Repo, &p.DefaultBranch, &p.Agent, &p.Model, &p.Effort, &p.RunTimeoutMinutes, &p.CreatedAt)
+	err := r.Scan(&p.ID, &p.Name, &p.Repo, &p.DefaultBranch, &p.Agent, &p.Model, &p.Effort, &p.RunTimeoutMinutes, &p.ManagerChecks, &p.ManagerCheckHours, &p.CreatedAt)
 	return p, err
 }
 
 // CreateProject inserts p and returns it with its id.
 func (s *Store) CreateProject(ctx context.Context, p domain.Project) (domain.Project, error) {
 	p.CreatedAt = now()
+	if p.ManagerCheckHours <= 0 {
+		p.ManagerChecks, p.ManagerCheckHours = true, domain.DefaultManagerCheckHours
+	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects(name, repo, default_branch, agent, model, effort, run_timeout_minutes, created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.CreatedAt)
+		`INSERT INTO projects(name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks,
+		manager_check_hours, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ManagerChecks,
+		p.ManagerCheckHours, p.CreatedAt)
 	if err != nil {
 		return p, fmt.Errorf("create project: %w", err)
 	}
@@ -58,8 +63,10 @@ func (s *Store) Projects(ctx context.Context) ([]domain.Project, error) {
 // UpdateProject writes every mutable field of p.
 func (s *Store) UpdateProject(ctx context.Context, p domain.Project) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE projects SET name=?, repo=?, default_branch=?, agent=?, model=?, effort=?, run_timeout_minutes=? WHERE id=?`,
-		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ID)
+		`UPDATE projects SET name=?, repo=?, default_branch=?, agent=?, model=?, effort=?, run_timeout_minutes=?,
+		manager_checks=?, manager_check_hours=? WHERE id=?`,
+		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ManagerChecks,
+		p.ManagerCheckHours, p.ID)
 	if err != nil {
 		return fmt.Errorf("update project: %w", err)
 	}

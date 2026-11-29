@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS projects (
 	model TEXT NOT NULL DEFAULT '',
 	effort TEXT NOT NULL DEFAULT '',
 	run_timeout_minutes INTEGER NOT NULL DEFAULT 0,
+	manager_checks INTEGER NOT NULL DEFAULT 1,
+	manager_check_hours INTEGER NOT NULL DEFAULT 24,
 	created_at TIMESTAMP NOT NULL
 );
 
@@ -37,6 +39,11 @@ CREATE TABLE IF NOT EXISTS tickets (
 	spend_cap_usd REAL NOT NULL DEFAULT 0,
 	job_prompt TEXT NOT NULL DEFAULT '',
 	prototypes_json TEXT NOT NULL DEFAULT '[]',
+	wont_do_at TIMESTAMP,
+	wont_do_reason TEXT NOT NULL DEFAULT '',
+	wont_do_closed_issue INTEGER NOT NULL DEFAULT 0,
+	wont_do_closed_pr INTEGER NOT NULL DEFAULT 0,
+	notice_key TEXT NOT NULL DEFAULT '',
 	created_at TIMESTAMP NOT NULL,
 	updated_at TIMESTAMP NOT NULL
 );
@@ -113,6 +120,22 @@ CREATE TABLE IF NOT EXISTS accounts (
 	created_at TIMESTAMP NOT NULL
 );
 
+-- GitHub tokens (ADR 0009). token_hash finds a token already stored.
+CREATE TABLE IF NOT EXISTS github_tokens (
+	id INTEGER PRIMARY KEY,
+	label TEXT NOT NULL,
+	token TEXT NOT NULL,
+	token_hash TEXT NOT NULL UNIQUE,
+	owner TEXT NOT NULL DEFAULT '',
+	repos TEXT NOT NULL DEFAULT '[]',
+	expires_at TIMESTAMP,
+	broken INTEGER NOT NULL DEFAULT 0,
+	error TEXT NOT NULL DEFAULT '',
+	checked_at TIMESTAMP,
+	expiry_warned TIMESTAMP,
+	created_at TIMESTAMP NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS schedules (
 	id INTEGER PRIMARY KEY,
 	project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -185,4 +208,19 @@ CREATE TABLE IF NOT EXISTS ticket_images (
 	removed_at TIMESTAMP,
 	created_at TIMESTAMP NOT NULL,
 	PRIMARY KEY (ticket_id, n)
+);
+
+-- Problems the Manager's board checks reported, one row per problem key.
+-- A key a check no longer reports is deleted, so the problem notifies again
+-- if it comes back.
+CREATE TABLE IF NOT EXISTS manager_notices (
+	project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	key TEXT NOT NULL,
+	title TEXT NOT NULL,
+	body TEXT NOT NULL,
+	tickets TEXT NOT NULL DEFAULT '[]',
+	conversation_id INTEGER NOT NULL DEFAULT 0,
+	check_run_id INTEGER NOT NULL DEFAULT 0,
+	created_at TIMESTAMP NOT NULL,
+	PRIMARY KEY (project_id, key)
 );

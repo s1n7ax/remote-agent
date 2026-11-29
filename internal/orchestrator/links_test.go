@@ -286,3 +286,19 @@ func TestHeldNoteWhileSlotsBusy(t *testing.T) {
 		h.waitInactive(r.Info.TicketID)
 	}
 }
+
+func TestWontDoDependencyKeepsWaiting(t *testing.T) {
+	h := newHarness(t)
+	a := h.create("Dependency", NewTicket{})
+	b := h.create("Dependent", NewTicket{DependsOn: []int64{a.ID}, Start: true})
+	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(t.StatusNote, "waiting on #1") })
+
+	// Won't do puts A in done, but its PR was never merged.
+	if _, err := h.o.WontDo(h.ctx, a.ID, "superseded"); err != nil {
+		t.Fatal(err)
+	}
+	h.waitTicket(b.ID, "won't do note", func(t domain.Ticket) bool {
+		return t.StatusNote == "waiting on #1 — it was closed as won't do"
+	})
+	h.noRun(100 * time.Millisecond)
+}
