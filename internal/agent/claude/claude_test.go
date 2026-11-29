@@ -258,3 +258,18 @@ func TestContextCancelStops(t *testing.T) {
 		t.Fatalf("err = %v", done.Err)
 	}
 }
+
+// A run that names its tools gets them through --allowedTools and does not
+// skip permission checks: with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set, the CLI
+// would force the default mode and post a notice if it did.
+func TestArgsWithAllowedTools(t *testing.T) {
+	args := Args(agent.Spec{Model: "opus", AllowedTools: []string{"Bash", "Read", "mcp__remote-agent"}})
+	want := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--allowedTools", "Bash,Read,mcp__remote-agent", "--disallowedTools", "Agent,Task", "--model", "opus"}
+	if !slices.Equal(args, want) {
+		t.Errorf("args = %q", args)
+	}
+	if slices.Contains(args, "--dangerously-skip-permissions") {
+		t.Error("--dangerously-skip-permissions passed with an allowed-tools list")
+	}
+}

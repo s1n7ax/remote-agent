@@ -39,6 +39,12 @@ type Spec struct {
 	// MCPConfig is a path to an MCP config JSON file (claude --mcp-config).
 	MCPConfig string
 
+	// AllowedTools, when set, are the only tools that run without asking
+	// (claude --allowedTools), in place of skipping permission checks. A run
+	// with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set needs it: the CLI refuses to
+	// skip permissions then. Empty skips permission checks.
+	AllowedTools []string
+
 	// Env holds extra environment, e.g. CLAUDE_CODE_OAUTH_TOKEN,
 	// OPENROUTER_API_KEY. Never logged.
 	Env map[string]string
