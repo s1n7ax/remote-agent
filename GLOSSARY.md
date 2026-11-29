@@ -67,8 +67,12 @@ The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
 
 **Manager**:
-A project's own agent that the user chats with about that project's board, tickets and environment; it looks and answers, and never changes anything.
+A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything itself.
 _Avoid_: assistant, chatbot, supervisor
+
+**Ticket draft**:
+A ticket the Manager proposed in a conversation, a title and an idea, that becomes a ticket only when the user taps Create; it cannot be edited, only redone by the Manager.
+_Avoid_: suggestion, proposal, pending ticket
 
 **Conversation**:
 One kept thread of messages between the user and a project's Manager, which the user can reopen and continue.
