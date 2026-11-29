@@ -63,6 +63,10 @@ class Router {
   go(r: Route, replace = false): void {
     const h = href(r);
     if (replace) {
+      // A redirect is worked out from the current route. When the address
+      // has already moved on (a hash change whose event has not run yet),
+      // that navigation is newer: replacing it would land on the wrong page.
+      if (href(parse(location.hash)) !== href(this.route)) return;
       history.replaceState(null, '', h);
       this.route = parse(h);
     } else location.hash = h;

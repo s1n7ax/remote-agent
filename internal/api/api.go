@@ -115,6 +115,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/tickets/{id}/wont-do", s.wontDo)
 	h("POST /api/tickets/{id}/reopen", s.ticketAction("reopen"))
 	h("POST /api/tickets/{id}/message", s.message)
+	h("POST /api/tickets/{id}/links", s.addLink)
+	h("DELETE /api/tickets/{id}/links/{lid}", s.removeLink)
 	h("PUT /api/tickets/{id}/rounds/{n}/answers/{qid}", s.answer)
 	h("POST /api/tickets/{id}/rounds/{n}/submit", s.submitRound)
 	h("GET /api/tickets/{id}/runs", s.runs)
