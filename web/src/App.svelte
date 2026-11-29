@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './components/Icon.svelte';
+  import MoreSheet, { type NavItem } from './components/MoreSheet.svelte';
   import ProjectSwitcher from './components/ProjectSwitcher.svelte';
   import ReadAloud from './components/ReadAloud.svelte';
   import { app } from './lib/app.svelte';
@@ -82,7 +83,11 @@
           { name: 'settings', label: 'Settings', icon: 'settings', link: href({ name: 'settings' }), on: route.name === 'settings' },
         ]
       : [],
-  ) as { name: string; label: string; icon: 'board' | 'chat' | 'github' | 'clock' | 'skills' | 'settings'; link: string; on: boolean }[];
+  ) as NavItem[];
+  // Phones: a floating pill with Board and Manager; the rest sit behind the dots.
+  const primary = $derived(nav.filter((n) => n.name === 'board' || n.name === 'manager'));
+  const secondary = $derived(nav.filter((n) => n.name !== 'board' && n.name !== 'manager'));
+  let more = $state(false);
 </script>
 
 <header class="topbar">
@@ -132,10 +137,16 @@
 </main>
 
 <nav class="bottomnav" aria-label="Main">
-  {#each nav as n (n.name)}
+  {#each primary as n (n.name)}
     <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>
   {/each}
+  {#if secondary.length}
+    {@const cur = secondary.find((n) => n.on)}
+    <button class={['dots', { on: !!cur }]} type="button" onclick={() => (more = true)} aria-haspopup="dialog" aria-label={cur ? `More (${cur.label})` : 'More'}
+      ><Icon name={cur?.icon ?? 'more'} size={22} /></button>
+  {/if}
 </nav>
+<MoreSheet bind:open={more} items={secondary} />
 
 {#if app.state}<ProjectSwitcher bind:open={switching} current={fallback} />{/if}
 
@@ -217,28 +228,49 @@
   }
   .bottomnav {
     position: fixed;
-    inset: auto 0 0;
+    /* centred without a transform, so its box never reaches past the screen's edge */
+    left: 0;
+    right: 0;
+    bottom: calc(10px + var(--safe-b));
+    width: max-content;
+    max-width: calc(100% - 16px);
+    margin: 0 auto;
     z-index: 10;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    height: calc(var(--nav-h) + var(--safe-b));
-    padding-bottom: var(--safe-b);
+    display: flex;
+    gap: 4px;
+    padding: 5px;
+    border-radius: 999px;
     background: var(--surface);
-    border-top: 1px solid var(--line);
+    border: 1px solid var(--line);
+    box-shadow: 0 6px 24px rgb(10 16 26 / 22%);
   }
-  .bottomnav a {
-    display: grid;
-    place-items: center;
-    align-content: center;
-    gap: 2px;
-    color: var(--muted);
+  .bottomnav a,
+  .bottomnav button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 20px;
+    margin: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-2);
     text-decoration: none;
-    font-size: 0.7rem;
+    font: inherit;
+    font-size: 0.9rem; /* ~16px on phones */
     font-weight: 500;
+    cursor: pointer;
   }
-  .bottomnav a.on {
-    color: var(--ink);
+  .bottomnav .dots {
+    width: 48px;
+    padding: 0;
+  }
+  .bottomnav .on {
+    background: var(--primary);
+    color: var(--primary-ink);
+    font-weight: 600;
   }
   .toast {
     position: fixed;

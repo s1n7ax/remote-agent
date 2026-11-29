@@ -1011,6 +1011,11 @@ const conversations: Conversation[] = [
     ...ticket({ id: 502, title: '#104 failed more than a day ago', status: 'done', stage: 'manager', kind: 'manager', noticeKey: 'failed:#104', updatedAt: ago(300) }),
     answering: false,
   },
+  {
+    // Long title, long tool calls and a code block: must still fit a phone's width.
+    ...ticket({ id: 503, title: 'On this project we have a daily security check. When is it configured?', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(600) }),
+    answering: false,
+  },
 ];
 const convEvents: Record<number, RunEvent[]> = {
   501: [
@@ -1032,6 +1037,19 @@ const convEvents: Record<number, RunEvent[]> = {
       kind: 'text',
       text: '**#104 failed more than a day ago**\n\n#104 failed 26 hours ago: the build run ended without opening a pull request. Retry it from the ticket, or ask me why it stopped.',
       createdAt: ago(300),
+    },
+  ],
+  503: [
+    { id: 9201, runId: 953, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(601) },
+    { id: 9202, runId: 953, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(601) },
+    { id: 9203, runId: 953, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(601) },
+    { id: 9204, runId: 953, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(601) },
+    {
+      id: 9205,
+      runId: 953,
+      kind: 'text',
+      text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/remote-agent/projects/2/work/19\n  workflow_dispatch:\n```',
+      createdAt: ago(600),
     },
   ],
 };

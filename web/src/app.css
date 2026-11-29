@@ -47,7 +47,7 @@
   --font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, monospace;
   --topbar-h: 52px;
-  --nav-h: 60px;
+  --nav-h: 72px; /* room for the floating pill */
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
 
@@ -134,6 +134,7 @@
 }
 
 html {
+  font-size: 112.5%; /* phones: 18px root, every rem size grows by an eighth */
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
@@ -143,8 +144,9 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
-  font-size: 15px;
+  font-size: 0.9375rem; /* 15px on desktop, ~17px on phones */
   line-height: 1.45;
+  overflow-wrap: break-word; /* a long unbroken word (title, path) wraps instead of widening the page */
   font-variant-numeric: tabular-nums;
   overscroll-behavior-y: none;
 }
@@ -157,6 +159,7 @@ h4 {
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere; /* a long unbroken title wraps instead of widening the page */
 }
 h1 {
   font-size: 1.25rem;
@@ -202,7 +205,7 @@ textarea {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-m);
   background: var(--raised);
-  font-size: 16px; /* no iOS zoom */
+  font-size: max(16px, 1rem); /* no iOS zoom */
 }
 textarea {
   min-height: 96px;
@@ -301,6 +304,7 @@ label.field {
   margin: 0 auto;
   padding: 16px 16px calc(var(--nav-h) + var(--safe-b) + 24px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the screen, whatever the content */
   gap: 16px;
 }
 
@@ -447,6 +451,9 @@ label.field {
 }
 
 @media (min-width: 900px) {
+  html {
+    font-size: 100%;
+  }
   :root {
     --nav-h: 0px;
   }
