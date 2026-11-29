@@ -10,6 +10,8 @@ import type {
   Conversation,
   ConversationDetail,
   ConversationInput,
+  GitHubRepoGroup,
+  GitHubToken,
   GitHubView,
   ManagerView,
   NotificationPrefs,
@@ -186,6 +188,12 @@ export const api = {
   patchAccount: (id: number, p: { label?: string; priority?: number; clearLimited?: boolean }) =>
     call<Account>('PATCH', `/api/accounts/${id}`, p),
   deleteAccount: (id: number) => call<Done<'deleted'>>('DELETE', `/api/accounts/${id}`),
+
+  // GitHub tokens
+  githubTokens: () => call<GitHubToken[]>('GET', '/api/github/tokens'),
+  addGitHubToken: (token: string, label = '') => call<GitHubToken>('POST', '/api/github/tokens', { token, label }),
+  deleteGitHubToken: (id: number) => call<Done<'deleted'>>('DELETE', `/api/github/tokens/${id}`),
+  githubRepos: () => call<GitHubRepoGroup[]>('GET', '/api/github/repos'),
   settings: () => call<Settings>('GET', '/api/settings'),
   updateSettings: (s: SettingsPatch) => call<Settings>('PUT', '/api/settings', s),
 

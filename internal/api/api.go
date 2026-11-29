@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/skills"
 	"github.com/s1n7ax/remote-agent/internal/store"
@@ -26,11 +27,22 @@ type Push interface {
 	Test(ctx context.Context) error
 }
 
+// GitHubTokens manages the GitHub tokens; secrets never come back out.
+type GitHubTokens interface {
+	List(ctx context.Context) ([]domain.GitHubToken, error)
+	// Add checks the token with GitHub and stores it.
+	Add(ctx context.Context, label, token string) (domain.GitHubToken, error)
+	Remove(ctx context.Context, id int64) error
+	// Repos lists every repository any token reaches, grouped by owner.
+	Repos(ctx context.Context) ([]domain.GitHubRepoGroup, error)
+}
+
 // Server holds the API's dependencies.
 type Server struct {
 	Orch    *orchestrator.Orchestrator
 	Store   *store.Store
 	GitHub  orchestrator.GitHub
+	Tokens  GitHubTokens
 	Skills  *skills.Manager
 	Bench   *skills.Bench
 	Push    Push
@@ -115,6 +127,10 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/accounts", s.createAccount)
 	h("PATCH /api/accounts/{aid}", s.patchAccount)
 	h("DELETE /api/accounts/{aid}", s.deleteAccount)
+	h("GET /api/github/tokens", s.listGitHubTokens)
+	h("POST /api/github/tokens", s.addGitHubToken)
+	h("DELETE /api/github/tokens/{tid}", s.deleteGitHubToken)
+	h("GET /api/github/repos", s.githubRepos)
 	h("GET /api/settings", s.getSettings)
 	h("PUT /api/settings", s.putSettings)
 

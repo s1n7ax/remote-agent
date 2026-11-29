@@ -7,6 +7,8 @@ import { progress } from './questions';
 import type {
   Account,
   Conversation,
+  GitHubRepoGroup,
+  GitHubToken,
   AgentKind,
   Answer,
   AppState,
@@ -80,6 +82,28 @@ const projects: Project[] = [
     managerChecks: false,
     managerCheckHours: 24,
     createdAt: ago(60 * 24 * 30),
+  },
+];
+
+const githubTokens: GitHubToken[] = [
+  {
+    id: 1,
+    label: 's1n7ax',
+    owner: 's1n7ax',
+    repos: ['s1n7ax/remote-agent', 's1n7ax/nixos-config', 's1n7ax/dotfiles'],
+    expiresAt: ahead(60 * 24 * 5),
+    broken: false,
+    checkedAt: ago(60),
+    createdAt: ago(60 * 24 * 80),
+  },
+  {
+    id: 2,
+    label: 'Syntxio',
+    owner: 'Syntxio',
+    repos: ['Syntxio/riya-mandiya', 'Syntxio/website'],
+    broken: false,
+    checkedAt: ago(60),
+    createdAt: ago(60 * 24 * 3),
   },
 ];
 
@@ -538,6 +562,7 @@ const notify: Record<string, boolean> = {
   usage_limited: false,
   job_done: false,
   merged: false,
+  github_token: true,
 };
 
 // ---------- event bus ----------
@@ -623,6 +648,7 @@ on('GET', '/api/state', (): AppState => ({
   version: 'mock',
   projects,
   accounts: [...accounts].sort((a, b) => a.priority - b.priority),
+  githubTokens,
   settings,
   models,
   efforts,
@@ -632,7 +658,7 @@ on('GET', '/api/state', (): AppState => ({
   activeRuns: runs.filter((r) => r.status === 'running').length,
   draining: false,
   statuses: [...STATUSES],
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true },
 }));
 on('GET', '/api/projects', () => projects);
 on('POST', '/api/projects', (_m, b) => {
@@ -877,6 +903,33 @@ on('PATCH', '/api/accounts/(\\d+)', (m, b) => {
 on('DELETE', '/api/accounts/(\\d+)', (m) => {
   accounts.splice(accounts.findIndex((a) => a.id === +m[1]), 1);
   return { deleted: true };
+});
+on('GET', '/api/github/tokens', () => githubTokens);
+on('POST', '/api/github/tokens', (_m, b) => {
+  const tok = String(b.token ?? '').trim();
+  if (!tok.startsWith('github_pat_')) throw new ApiError(400, 'invalid request: GitHub rejected the token: Bad credentials; nothing was stored');
+  const id = Math.max(0, ...githubTokens.map((x) => x.id)) + 1;
+  const owner = `org${id}`;
+  const t: GitHubToken = { id, label: b.label || owner, owner, repos: [`${owner}/app`, `${owner}/api`], broken: false, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
+  githubTokens.push(t);
+  return t;
+});
+on('DELETE', '/api/github/tokens/(\\d+)', (m) => {
+  githubTokens.splice(githubTokens.findIndex((t) => t.id === +m[1]), 1);
+  return { deleted: true };
+});
+on('GET', '/api/github/repos', (): GitHubRepoGroup[] => {
+  const groups = new Map<string, GitHubRepoGroup>();
+  for (const t of githubTokens) {
+    if (t.broken) continue;
+    for (const repo of t.repos) {
+      const owner = repo.split('/')[0];
+      const g = groups.get(owner) ?? { owner, repos: [] };
+      groups.set(owner, g);
+      if (!g.repos.some((r) => r.repo === repo)) g.repos.push({ repo, projectId: projects.find((p) => p.repo === repo)?.id });
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner));
 });
 on('GET', '/api/settings', () => settings);
 on('PUT', '/api/settings', (_m, b) => {

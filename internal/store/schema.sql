@@ -101,6 +101,22 @@ CREATE TABLE IF NOT EXISTS accounts (
 	created_at TIMESTAMP NOT NULL
 );
 
+-- GitHub tokens (ADR 0009). token_hash finds a token already stored.
+CREATE TABLE IF NOT EXISTS github_tokens (
+	id INTEGER PRIMARY KEY,
+	label TEXT NOT NULL,
+	token TEXT NOT NULL,
+	token_hash TEXT NOT NULL UNIQUE,
+	owner TEXT NOT NULL DEFAULT '',
+	repos TEXT NOT NULL DEFAULT '[]',
+	expires_at TIMESTAMP,
+	broken INTEGER NOT NULL DEFAULT 0,
+	error TEXT NOT NULL DEFAULT '',
+	checked_at TIMESTAMP,
+	expiry_warned TIMESTAMP,
+	created_at TIMESTAMP NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS schedules (
 	id INTEGER PRIMARY KEY,
 	project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

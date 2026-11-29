@@ -178,3 +178,38 @@ func TestLatestTicketEvents(t *testing.T) {
 		t.Fatalf("conversations = %+v", cs)
 	}
 }
+
+func TestGitHubTokens(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	exp := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
+	tok, err := s.CreateGitHubToken(ctx, domain.GitHubToken{Label: "org", Owner: "Syntxio", Repos: []string{"Syntxio/a"}, ExpiresAt: &exp}, "secret-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateGitHubToken(ctx, domain.GitHubToken{Label: "again"}, "secret-1"); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("second copy of a token: err = %v, want ErrDuplicate", err)
+	}
+	tok.Broken, tok.Error, tok.ExpiryWarned = true, "Bad credentials", &exp
+	if err := s.UpdateGitHubToken(ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.GitHubTokens(ctx)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("tokens = %+v, err = %v", all, err)
+	}
+	got := all[0]
+	if got.Owner != "Syntxio" || len(got.Repos) != 1 || !got.Broken || got.Error != "Bad credentials" ||
+		got.ExpiresAt == nil || !got.ExpiresAt.Equal(exp) || got.ExpiryWarned == nil {
+		t.Errorf("round trip = %+v", got)
+	}
+	if sec, err := s.GitHubTokenSecret(ctx, tok.ID); err != nil || sec != "secret-1" {
+		t.Errorf("secret = %q, %v", sec, err)
+	}
+	if err := s.DeleteGitHubToken(ctx, tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GitHubToken(ctx, tok.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleted token: err = %v", err)
+	}
+}

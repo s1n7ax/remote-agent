@@ -98,3 +98,13 @@ _Avoid_: demo, staging
 
 **Verified SHA**:
 The PR head commit that passed final validation; only that commit may reach in review.
+
+## GitHub
+
+**GitHub token**:
+A fine-grained GitHub personal access token added in the app; it reaches the repositories of one owner, the user or one organization, and the app uses it for every project of that owner.
+_Avoid_: PAT, credential, key
+
+**Owner**:
+The GitHub user or organization a repository belongs to, the part before the slash in `owner/name`; it decides which GitHub token a project uses.
+_Avoid_: org (when it may be the user), account (see Account)
