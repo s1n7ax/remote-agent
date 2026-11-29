@@ -120,12 +120,23 @@ type Ticket struct {
 	SpendUSD    float64 `json:"spendUsd"`
 	SpendCapUSD float64 `json:"spendCapUsd"`
 	JobPrompt   string  `json:"jobPrompt,omitempty"`
+	// WontDoAt is set while the ticket is closed as won't do: its status is
+	// done and its stage is where it left off, so Reopen can continue.
+	WontDoAt     *time.Time `json:"wontDoAt,omitempty"`
+	WontDoReason string     `json:"wontDoReason,omitempty"`
+	// WontDoClosedIssue and WontDoClosedPR record what won't do closed on
+	// GitHub, so Reopen reopens exactly that.
+	WontDoClosedIssue bool `json:"wontDoClosedIssue,omitempty"`
+	WontDoClosedPR    bool `json:"wontDoClosedPr,omitempty"`
 	// NoticeKey is set on a Manager conversation opened by a notice: the
 	// notice's key.
 	NoticeKey string    `json:"noticeKey,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
+
+// WontDo reports whether the ticket is closed as won't do.
+func (t Ticket) WontDo() bool { return t.WontDoAt != nil }
 
 // QuestionKind is how a question is answered.
 type QuestionKind string
