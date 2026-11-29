@@ -44,6 +44,10 @@ type activeRun struct {
 	// the only one a PASS may mark verified.
 	startSHA string
 
+	// updated lists the dependency links whose merge the run's prompt asks
+	// it to bring in; cleared once the run started.
+	updated []int64
+
 	// Set by MCP tool calls during the run.
 	questions bool
 	prOpened  bool
@@ -175,6 +179,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		releaseBrowser()
 		o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
 		return false, fmt.Errorf("start %s: %w", kind, err)
+	}
+	if err := o.st.ClearLinkUpdates(ctx, ar.updated); err != nil {
+		o.log.Error("clear link updates", "ticket", t.ID, "err", err)
 	}
 	limit := o.runTimeout(p)
 	ar.mu.Lock()

@@ -30,7 +30,9 @@ import type {
   TicketDetail,
   TicketImage,
   TicketInput,
+  TicketLink,
   TicketPatch,
+  LinkKind,
 } from './types';
 
 /** An HTTP error from the API; `message` is the server's `error` field when present. */
@@ -146,6 +148,10 @@ export const api = {
   reopen: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/reopen`),
   answer: (id: number, round: number, qid: string, a: Answer) =>
     call<AnswerResult>('PUT', `/api/tickets/${id}/rounds/${round}/answers/${e(qid)}`, a),
+  addLink: (id: number, to: number, kind: LinkKind) =>
+    call<{ links: TicketLink[] | null }>('POST', `/api/tickets/${id}/links`, { to, kind }),
+  removeLink: (id: number, linkId: number) =>
+    call<{ links: TicketLink[] | null }>('DELETE', `/api/tickets/${id}/links/${linkId}`),
   /** Completes a fully answered round: its answers lock and the next run starts. */
   submitRound: (id: number, round: number) => call<AnswerResult>('POST', `/api/tickets/${id}/rounds/${round}/submit`),
   message: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/tickets/${id}/message`, { text }),

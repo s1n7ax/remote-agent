@@ -93,6 +93,29 @@ export interface Ticket {
   updatedAt: string;
 }
 
+/** How a linked ticket relates to the ticket it is seen from. */
+export type LinkKind = 'depends_on' | 'blocks' | 'related';
+
+export const LINK_LABEL: Record<LinkKind, string> = {
+  depends_on: 'Depends on',
+  blocks: 'Blocks',
+  related: 'Related to',
+};
+
+/** One link as seen from one of its tickets; the fields describe the other ticket. */
+export interface TicketLink {
+  id: number;
+  kind: LinkKind;
+  ticketId: number;
+  title: string;
+  issue?: number;
+  status?: Status; // absent once deleted
+  statusNote?: string;
+  deleted?: boolean;
+  /** The other ticket is closed as won't do (done, but never merged). */
+  wontDo?: boolean;
+}
+
 /** A Manager conversation (a hidden ticket of kind `manager`). */
 export interface Conversation extends Ticket {
   /** A reply is running. */
@@ -440,6 +463,7 @@ export interface TicketDetail {
   rounds: Round[];
   runs: Run[];
   prototypes: Prototype[];
+  links: TicketLink[];
   images: TicketImage[];
   proof?: Proof;
   preview?: PreviewInfo;
@@ -503,6 +527,8 @@ export interface TicketInput {
   prototypes: boolean;
   start?: boolean;
   startAt?: string;
+  dependsOn?: number[];
+  related?: number[];
   /** Upload ids (api.uploadImage), attached as images 1..n. */
   images?: string[];
 }
@@ -531,6 +557,7 @@ export type ServerEvent =
   | { type: 'ticket'; projectId: number; ticketId: number; data: Ticket }
   | { type: 'run_event'; projectId: number; ticketId: number; data: RunEvent }
   | { type: 'board'; projectId: number; ticketId?: number; data?: unknown }
+  | { type: 'links'; projectId: number; ticketId: number }
   /** A Manager conversation changed; no data when it was deleted. */
   | { type: 'conversation'; projectId: number; ticketId: number; data?: Ticket }
   /** A ticket draft of conversation ticketId was added or changed. */
