@@ -310,6 +310,12 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out := map[string]any{"ticket": t, "rounds": rounds, "runs": runs, "prototypes": protos, "images": images}
+	if d, found, err := s.Store.DraftOf(ctx, id); err != nil {
+		return err
+	} else if found {
+		// The Manager conversation the ticket was drafted in.
+		out["fromConversation"] = d.ConversationID
+	}
 	if proof, found, err := s.Store.LatestProof(ctx, id); err != nil {
 		return err
 	} else if found {

@@ -79,7 +79,8 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 			// (screenshots can land outside the ticket checkout).
 			run := mcpserver.Run{ID: ri.RunID, TicketID: ri.TicketID, Stage: ri.Stage, Workdir: ri.Workdir, Root: ri.ProjectDir}
 			if ri.Manager {
-				// Read tools only (ADR 0009); notify for a board check.
+				// Read tools, plus propose_ticket in a conversation or notify in a
+				// board check (ADR 0010).
 				run.Manager, run.Tools = true, mcpserver.ManagerTools
 				if ri.Stage == domain.StageCheck {
 					run.Tools = mcpserver.CheckTools

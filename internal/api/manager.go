@@ -82,9 +82,14 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	drafts, err := s.Store.Drafts(ctx, id)
+	if err != nil {
+		return err
+	}
 	return ok(w, map[string]any{
 		"conversation": conversationView{Ticket: t, Answering: s.Orch.IsActive(id)},
 		"events":       evs,
+		"drafts":       drafts,
 	})
 }
 
@@ -154,4 +159,22 @@ func (s *Server) deleteConversation(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	return ok(w, map[string]bool{"deleted": true})
+}
+
+// createFromDraft creates the ticket a draft describes; tapping it again
+// returns the same ticket.
+func (s *Server) createFromDraft(w http.ResponseWriter, r *http.Request) error {
+	cid, err := pathID(r, "cid")
+	if err != nil {
+		return err
+	}
+	did, err := pathID(r, "did")
+	if err != nil {
+		return err
+	}
+	d, err := s.Orch.CreateFromDraft(r.Context(), cid, did)
+	if err != nil {
+		return err
+	}
+	return ok(w, d)
 }

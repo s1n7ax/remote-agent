@@ -519,8 +519,13 @@ func (h *fakeHost) Notify(_ context.Context, r Run, n Notice) (string, error) {
 	return "notified", h.record(r, ToolNotify, n)
 }
 
-// A Manager run sees exactly the read tools it was registered with, and
-// registering it with a write tool fails.
+func (h *fakeHost) ProposeTicket(_ context.Context, r Run, d TicketDraft) (any, error) {
+	return map[string]int{"draft": 1}, h.record(r, ToolProposeTicket, d)
+}
+
+// A Manager run sees exactly the tools it was registered with: the read
+// tools and propose_ticket, which only drafts. Registering it with a write
+// tool fails, and a board check cannot draft.
 func TestManagerRunIsReadOnly(t *testing.T) {
 	e := newEnv(t)
 	if _, err := e.srv.Register(Run{ID: 1, Workdir: e.dir, Manager: true}); err == nil {
@@ -541,7 +546,7 @@ func TestManagerRunIsReadOnly(t *testing.T) {
 	var names []string
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
-		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+		if tool.Name != ToolProposeTicket && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
 			t.Errorf("Manager tool %q is not marked read-only", tool.Name)
 		}
 	}
@@ -560,6 +565,15 @@ func TestManagerRunIsReadOnly(t *testing.T) {
 	if _, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolComment, Arguments: map[string]any{"body": "x"}}); err == nil {
 		t.Error("a Manager run called comment")
 	}
+	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "Fix flaky e2e", "idea": "It fails 1 in 5.", "start": true}); isErr {
+		t.Error("propose_ticket failed")
+	}
+	if c := e.host.last(t); c.tool != ToolProposeTicket || c.arg != (TicketDraft{Title: "Fix flaky e2e", Idea: "It fails 1 in 5.", Start: true}) {
+		t.Errorf("host call = %+v", c)
+	}
+	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "No idea"}); !isErr {
+		t.Error("propose_ticket without an idea was accepted")
+	}
 	// A stage run never sees the Manager's tools.
 	stage := e.connect(t, e.register(t, Run{ID: 4}))
 	if _, err := stage.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolBoard, Arguments: map[string]any{}}); err == nil {
@@ -568,5 +582,12 @@ func TestManagerRunIsReadOnly(t *testing.T) {
 	check := e.connect(t, e.register(t, Run{ID: 5, Manager: true, Tools: CheckTools}))
 	if _, isErr := callTool(t, check, ToolNotify, map[string]any{"title": "t", "body": "b", "key": "failed:#7", "tickets": []any{7}}); isErr {
 		t.Error("notify failed on a check run")
+	}
+	if slices.Contains(CheckTools, ToolProposeTicket) {
+		t.Error("a board check has propose_ticket")
+	}
+	if _, err := check.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolProposeTicket,
+		Arguments: map[string]any{"title": "t", "idea": "i"}}); err == nil {
+		t.Error("a check run called propose_ticket")
 	}
 }
