@@ -433,4 +433,15 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* Wide screens: the whole ticket page grows, capped and centred. */
+  @media (min-width: 900px) {
+    .page.ticket {
+      max-width: 1440px;
+      padding-inline: 32px;
+    }
+    .tabs {
+      margin: 0 -32px;
+      padding: 0 28px;
+    }
+  }
 </style>

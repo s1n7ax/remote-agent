@@ -115,6 +115,26 @@
     width: 100%;
     height: auto;
   }
+  /* A before/after pair lines up at the top of its row. */
+  .report :global(td:has(.shot, .shot-missing)) {
+    vertical-align: top;
+  }
+  /* Wide screens: a screenshot takes the width it has, up to its own size, and
+     never grows taller than the window. */
+  @media (min-width: 900px) {
+    .report :global(.shot) {
+      width: fit-content;
+      max-width: 100%;
+    }
+    .report :global(.shot img) {
+      width: auto;
+      max-width: 100%;
+      max-height: calc(100vh - var(--topbar-h) - 96px);
+    }
+    .report :global(.shot + .shot) {
+      margin-top: 8px;
+    }
+  }
   .report :global(.shot-missing) {
     display: flex;
     align-items: center;
