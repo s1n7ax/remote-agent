@@ -30,6 +30,7 @@ import type {
   SkillSummary,
   Status,
   Ticket,
+  TicketDraft,
   TicketLink,
 } from './types';
 import { STATUSES } from './types';
@@ -645,6 +646,8 @@ function detail(id: number) {
   };
   if (proofs[id]) out.proof = proofs[id];
   if (preview?.ticketId === id) out.preview = preview;
+  const from = drafts.find((d) => d.ticketId === id);
+  if (from) out.fromConversation = from.conversationId;
   return out;
 }
 
@@ -1062,9 +1065,35 @@ const conversations: Conversation[] = [
     answering: false,
   },
   {
-    // Long title, long tool calls and a code block: must still fit a phone's width.
-    ...ticket({ id: 503, title: 'On this project we have a daily security check. When is it configured?', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(600) }),
+    ...ticket({ id: 503, title: 'Make a ticket to fix the flaky e2e test', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(12) }),
     answering: false,
+  },
+  {
+    // Long title, long tool calls and a code block: must still fit a phone's width.
+    ...ticket({ id: 504, title: 'On this project we have a daily security check. When is it configured?', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(600) }),
+    answering: false,
+  },
+];
+const drafts: TicketDraft[] = [
+  {
+    id: 1,
+    conversationId: 503,
+    title: 'Fix the flaky e2e smoke test',
+    idea: 'The Playwright smoke test fails about one run in five on CI.',
+    start: false,
+    prototypes: false,
+    replacedBy: 2,
+    createdAt: ago(15),
+  },
+  {
+    id: 2,
+    conversationId: 503,
+    title: 'Fix the flaky e2e smoke test',
+    idea: 'The Playwright smoke test fails about one run in five on CI: the board sometimes renders before the fake GitHub answers.\n\n- Make the test wait for the board to load\n- Run it 20 times in a row to prove it',
+    start: true,
+    model: 'sonnet',
+    prototypes: false,
+    createdAt: ago(12),
   },
 ];
 const convEvents: Record<number, RunEvent[]> = {
@@ -1080,6 +1109,14 @@ const convEvents: Record<number, RunEvent[]> = {
       createdAt: ago(35),
     },
   ],
+  503: [
+    { id: 9201, runId: 953, kind: 'user', text: 'Make a ticket to fix the flaky e2e test', createdAt: ago(16) },
+    { id: 9202, runId: 953, kind: 'tool_call', text: 'search: flaky e2e', createdAt: ago(16) },
+    { id: 9203, runId: 953, kind: 'tool_result', text: '[]', createdAt: ago(16) },
+    { id: 9204, runId: 953, kind: 'text', text: 'No ticket on the board covers it. Here is a draft:', createdAt: ago(15) },
+    { id: 9205, runId: 954, kind: 'user', text: 'Start it right away, with sonnet', createdAt: ago(13) },
+    { id: 9206, runId: 954, kind: 'text', text: 'Redone: it now starts right away on sonnet.', createdAt: ago(12) },
+  ],
   502: [
     {
       id: 9101,
@@ -1089,14 +1126,14 @@ const convEvents: Record<number, RunEvent[]> = {
       createdAt: ago(300),
     },
   ],
-  503: [
-    { id: 9201, runId: 953, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(601) },
-    { id: 9202, runId: 953, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(601) },
-    { id: 9203, runId: 953, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(601) },
-    { id: 9204, runId: 953, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(601) },
+  504: [
+    { id: 9301, runId: 955, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(601) },
+    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(601) },
+    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(601) },
+    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(601) },
     {
-      id: 9205,
-      runId: 953,
+      id: 9305,
+      runId: 955,
       kind: 'text',
       text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/remote-agent/projects/2/work/19\n  workflow_dispatch:\n```',
       createdAt: ago(600),
@@ -1141,7 +1178,36 @@ on('POST', '/api/projects/(\\d+)/manager', (m, b) => {
   mockReply(c, b.text);
   return c;
 });
-on('GET', '/api/manager/(\\d+)', (m) => ({ conversation: find(conversations, (c) => c.id === +m[1], 'conversation'), events: convEvents[+m[1]] ?? [] }));
+on('GET', '/api/manager/(\\d+)', (m) => ({
+  conversation: find(conversations, (c) => c.id === +m[1], 'conversation'),
+  events: convEvents[+m[1]] ?? [],
+  drafts: drafts.filter((d) => d.conversationId === +m[1]),
+}));
+on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m) => {
+  const d = find(drafts, (x) => x.id === +m[2] && x.conversationId === +m[1], 'draft');
+  if (d.ticketId) return d;
+  if (d.replacedBy) throw new ApiError(400, 'invalid request: this draft was redone; create the newer one');
+  const c = find(conversations, (x) => x.id === d.conversationId, 'conversation');
+  const p = find(projects, (x) => x.id === c.projectId, 'project');
+  const t = ticket({
+    id: Math.max(...tickets.map((x) => x.id)) + 1,
+    projectId: p.id,
+    title: d.title,
+    idea: d.idea,
+    status: d.start ? 'ready' : 'backlog',
+    stage: 'explore',
+    agent: d.agent || p.agent,
+    model: d.model || p.model,
+    effort: d.effort || p.effort,
+    prototypes: d.prototypes,
+    createdAt: new Date().toISOString(),
+  });
+  tickets.push(t);
+  d.ticketId = t.id;
+  emit({ type: 'board', projectId: t.projectId });
+  emit({ type: 'draft', projectId: t.projectId, ticketId: c.id, data: d });
+  return d;
+});
 on('PATCH', '/api/manager/(\\d+)', (m, b) => Object.assign(find(conversations, (c) => c.id === +m[1], 'conversation'), b));
 on('DELETE', '/api/manager/(\\d+)', (m) => {
   const c = find(conversations, (x) => x.id === +m[1], 'conversation');

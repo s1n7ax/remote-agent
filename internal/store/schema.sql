@@ -224,3 +224,24 @@ CREATE TABLE IF NOT EXISTS manager_notices (
 	created_at TIMESTAMP NOT NULL,
 	PRIMARY KEY (project_id, key)
 );
+
+-- Tickets the Manager drafted in a conversation (ADR 0010). ticket_id is the
+-- ticket the user created from it, which also records where that ticket
+-- came from; replaced_by is the draft the Manager redid it as.
+CREATE TABLE IF NOT EXISTS ticket_drafts (
+	id INTEGER PRIMARY KEY,
+	conversation_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+	title TEXT NOT NULL,
+	idea TEXT NOT NULL,
+	start INTEGER NOT NULL DEFAULT 0,
+	agent TEXT NOT NULL DEFAULT '',
+	model TEXT NOT NULL DEFAULT '',
+	effort TEXT NOT NULL DEFAULT '',
+	prototypes INTEGER NOT NULL DEFAULT 0,
+	ticket_id INTEGER NOT NULL DEFAULT 0,
+	replaced_by INTEGER NOT NULL DEFAULT 0,
+	error TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ticket_drafts_conversation ON ticket_drafts(conversation_id, id);
+CREATE INDEX IF NOT EXISTS ticket_drafts_ticket ON ticket_drafts(ticket_id);

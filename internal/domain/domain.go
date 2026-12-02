@@ -489,3 +489,28 @@ type Notice struct {
 	CheckRunID     int64     `json:"checkRunId"` // the last check that reported it
 	CreatedAt      time.Time `json:"createdAt"`
 }
+
+// TicketDraft is a ticket the Manager wrote in a conversation for the user
+// to create with one tap (ADR 0010). It changes nothing on the board or
+// GitHub until the user creates it. Empty Agent, Model and Effort mean the
+// project's defaults.
+type TicketDraft struct {
+	ID             int64  `json:"id"`
+	ConversationID int64  `json:"conversationId"`
+	Title          string `json:"title"`
+	Idea           string `json:"idea"`
+	// Start puts the created ticket in Ready instead of Backlog.
+	Start      bool      `json:"start"`
+	Agent      AgentKind `json:"agent,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	Effort     string    `json:"effort,omitempty"`
+	Prototypes bool      `json:"prototypes"`
+	// TicketID is the ticket created from the draft; 0 until then.
+	TicketID int64 `json:"ticketId,omitempty"`
+	// ReplacedBy is the draft the Manager redid this one as; a replaced
+	// draft can no longer be created.
+	ReplacedBy int64 `json:"replacedBy,omitempty"`
+	// Error is why the last Create failed.
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+}

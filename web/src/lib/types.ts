@@ -131,6 +131,30 @@ export interface ConversationDetail {
   conversation: Conversation;
   /** Every log line of the conversation's runs, oldest first. */
   events: RunEvent[];
+  /** The tickets the Manager drafted, oldest first. */
+  drafts: TicketDraft[];
+}
+
+/** A ticket the Manager drafted; nothing exists until the user creates it. */
+export interface TicketDraft {
+  id: number;
+  conversationId: number;
+  title: string;
+  idea: string;
+  /** Lands in Ready (starts right away) instead of Backlog. */
+  start: boolean;
+  /** Empty: the project's default. */
+  agent?: AgentKind;
+  model?: string;
+  effort?: string;
+  prototypes: boolean;
+  /** The ticket it became. */
+  ticketId?: number;
+  /** The draft the Manager redid it as; it can no longer be created. */
+  replacedBy?: number;
+  /** Why the last Create failed. */
+  error?: string;
+  createdAt: string;
 }
 
 export interface ConversationInput {
@@ -443,6 +467,8 @@ export interface TicketDetail {
   images: TicketImage[];
   proof?: Proof;
   preview?: PreviewInfo;
+  /** The Manager conversation the ticket was drafted in. */
+  fromConversation?: number;
 }
 
 export interface AnswerResult {
@@ -533,4 +559,6 @@ export type ServerEvent =
   | { type: 'board'; projectId: number; ticketId?: number; data?: unknown }
   | { type: 'links'; projectId: number; ticketId: number }
   /** A Manager conversation changed; no data when it was deleted. */
-  | { type: 'conversation'; projectId: number; ticketId: number; data?: Ticket };
+  | { type: 'conversation'; projectId: number; ticketId: number; data?: Ticket }
+  /** A ticket draft of conversation ticketId was added or changed. */
+  | { type: 'draft'; projectId: number; ticketId: number; data: TicketDraft };

@@ -22,8 +22,8 @@ type Run struct {
 	// Tools limits the tools the run sees; empty means every tool of
 	// ToolNames. Names are the Tool* constants.
 	Tools []string
-	// Manager marks a Manager run: it must list its tools, and only
-	// CheckTools may be among them (ADR 0009).
+	// Manager marks a Manager run: it must list its tools, and only the
+	// read tools, notify and propose_ticket may be among them (ADR 0010).
 	Manager bool
 	// Expires, when set, makes the token invalid afterwards.
 	Expires time.Time
@@ -63,6 +63,20 @@ type Notice struct {
 	Tickets []int64
 	// Key names the problem; the same problem keeps the same key.
 	Key string
+}
+
+// TicketDraft is a ticket the Manager drafts for the user to create.
+// Empty Agent, Model and Effort mean the project's defaults; Replaces is
+// the draft it redoes.
+type TicketDraft struct {
+	Title      string
+	Idea       string
+	Start      bool
+	Agent      domain.AgentKind
+	Model      string
+	Effort     string
+	Prototypes bool
+	Replaces   int64
 }
 
 // Host carries out tool calls; the orchestrator implements it. Inputs are
@@ -120,4 +134,7 @@ type Host interface {
 	Search(ctx context.Context, run Run, query string) (any, error)
 	// Notify reports a problem the board check found.
 	Notify(ctx context.Context, run Run, n Notice) (string, error)
+	// ProposeTicket saves a ticket draft on the run's conversation; it
+	// creates nothing.
+	ProposeTicket(ctx context.Context, run Run, d TicketDraft) (any, error)
 }

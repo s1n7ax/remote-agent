@@ -40,6 +40,9 @@ const (
 	ToolRunLog = "run_log"
 	ToolSearch = "search"
 	ToolNotify = "notify"
+	// ToolProposeTicket drafts a ticket in a Manager conversation; only the
+	// user creates it (ADR 0010).
+	ToolProposeTicket = "propose_ticket"
 )
 
 // ToolNames lists every tool a stage or job run gets. There is no merge
@@ -51,18 +54,27 @@ var ToolNames = []string{
 	ToolGetTicket, ToolCreateIssue, ToolStageDone,
 }
 
-// ManagerTools are the tools of a Manager conversation's run: they read the
-// project's board and GitHub and change nothing (ADR 0009).
-var ManagerTools = []string{
+// managerReadTools read the project's board and GitHub and change nothing.
+var managerReadTools = []string{
 	ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolCIStatus, ToolCILogs, ToolListPulls, ToolGetIssue,
 }
 
-// CheckTools are the tools of a board check's run: the Manager's, plus
-// notify, which tells the user about a problem and changes nothing else.
-var CheckTools = append(append([]string{}, ManagerTools...), ToolNotify)
+// ManagerTools are the tools of a Manager conversation's run: the read
+// tools, plus propose_ticket, which only shows the user a ticket draft
+// (ADR 0010).
+var ManagerTools = append(append([]string{}, managerReadTools...), ToolProposeTicket)
+
+// CheckTools are the tools of a board check's run: the read tools, plus
+// notify, which tells the user about a problem and changes nothing else. A
+// board check cannot draft tickets.
+var CheckTools = append(append([]string{}, managerReadTools...), ToolNotify)
+
+// managerAllowed is every tool a Manager run may be registered with.
+var managerAllowed = append(append([]string{}, managerReadTools...), ToolNotify, ToolProposeTicket)
 
 // knownTools is every tool a run may be registered with.
-var knownTools = append(append([]string{}, ToolNames...), ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolNotify)
+var knownTools = append(append([]string{}, ToolNames...), ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolNotify,
+	ToolProposeTicket)
 
 // tools binds the tool handlers to one run.
 type tools struct {
@@ -168,6 +180,16 @@ type (
 		Body    string  `json:"body"`
 		Tickets []int64 `json:"tickets"`
 		Key     string  `json:"key"`
+	}
+	proposeIn struct {
+		Title      string           `json:"title"`
+		Idea       string           `json:"idea"`
+		Start      bool             `json:"start"`
+		Agent      domain.AgentKind `json:"agent"`
+		Model      string           `json:"model"`
+		Effort     string           `json:"effort"`
+		Prototypes bool             `json:"prototypes"`
+		Replaces   int64            `json:"replaces"`
 	}
 	noIn struct{}
 )
@@ -310,6 +332,12 @@ func (t *tools) defs() []toolDef {
 				return nil, err
 			}
 			return t.host.Notify(ctx, t.run, Notice{Title: in.Title, Body: in.Body, Tickets: in.Tickets, Key: in.Key})
+		}),
+		define(ToolProposeTicket, descProposeTicket, schemaProposeTicket, false, func(ctx context.Context, in proposeIn) (any, error) {
+			if err := errors.Join(required("title", in.Title), required("idea", in.Idea)); err != nil {
+				return nil, err
+			}
+			return t.host.ProposeTicket(ctx, t.run, TicketDraft(in))
 		}),
 	}
 }

@@ -337,3 +337,27 @@ const schemaNotify = `{
     "key": {"type": "string", "description": "Stable id of the problem."}
   }
 }`
+
+const descProposeTicket = `Draft a ticket for the user, only when they asked you for one. The app shows
+the draft in the conversation with a Create button; nothing is created on the board or
+GitHub until the user taps it, so never say the ticket exists. title is one short line;
+idea (markdown) is what the ticket is for, in the user's terms. start: true only when
+the user said to start it (it then goes to Ready instead of Backlog). agent, model,
+effort and prototypes only when the user named them; leave them out for the project's
+defaults. replaces: the id of an earlier draft this one redoes (it can then no longer be
+created). Call once per ticket; several times for several tickets.`
+
+const schemaProposeTicket = `{
+  "type": "object",
+  "required": ["title", "idea"],
+  "properties": {
+    "title": {"type": "string", "minLength": 1},
+    "idea": {"type": "string", "minLength": 1, "description": "Markdown."},
+    "start": {"type": "boolean", "description": "Start it right away (Ready instead of Backlog)."},
+    "agent": {"type": "string", "enum": ["claude", "pi"]},
+    "model": {"type": "string"},
+    "effort": {"type": "string"},
+    "prototypes": {"type": "boolean"},
+    "replaces": {"type": "integer", "description": "Id of the draft this one redoes."}
+  }
+}`

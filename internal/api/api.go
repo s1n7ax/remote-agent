@@ -101,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/manager/{cid}", s.deleteConversation)
 	h("POST /api/manager/{cid}/messages", s.askManager)
 	h("POST /api/manager/{cid}/stop", s.stopManager)
+	h("POST /api/manager/{cid}/drafts/{did}/create", s.createFromDraft)
 
 	h("GET /api/tickets/{id}", s.ticket)
 	h("PATCH /api/tickets/{id}", s.patchTicket)

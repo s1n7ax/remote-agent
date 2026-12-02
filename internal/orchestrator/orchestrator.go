@@ -96,6 +96,9 @@ type Orchestrator struct {
 	tmu sync.Mutex
 	// claimMu serialises job runs claiming a new branch.
 	claimMu sync.Mutex
+	// draftMu serialises creating tickets from drafts, so a double tap
+	// creates one ticket.
+	draftMu sync.Mutex
 	// linkMu serialises adding links, so a loop check sees every link.
 	linkMu sync.Mutex
 

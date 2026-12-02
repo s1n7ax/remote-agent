@@ -190,3 +190,8 @@ func (h *Host) Search(ctx context.Context, run mcpserver.Run, query string) (any
 func (h *Host) Notify(ctx context.Context, run mcpserver.Run, n mcpserver.Notice) (string, error) {
 	return h.O.ToolNotify(ctx, run.ID, n.Title, n.Body, n.Key, n.Tickets)
 }
+
+// ProposeTicket implements mcpserver.Host.
+func (h *Host) ProposeTicket(ctx context.Context, run mcpserver.Run, d mcpserver.TicketDraft) (any, error) {
+	return h.O.ToolProposeTicket(ctx, run.ID, orchestrator.ProposedTicket(d))
+}

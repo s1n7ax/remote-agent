@@ -3,5 +3,7 @@
   {"mcp": {"tool": "search", "args": {"query": "dark mode"}}},
   {"exec": "command -v go git > /dev/null && git rev-parse --abbrev-ref HEAD"},
   {"log": "The board has the tickets listed above; go and git are on PATH."},
+  {"mcp": {"tool": "propose_ticket", "args": {"title": "Fix the flaky e2e test", "idea": "The smoke test fails about one run in five; make it wait for the board to load."}}},
+  {"log": "Here is a draft; tap Create to add it to the board."},
   {"done": "answered"}
 ]
