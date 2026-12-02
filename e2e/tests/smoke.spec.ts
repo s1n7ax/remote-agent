@@ -172,8 +172,12 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
   expect(created.issue).toBeGreaterThan(0);
 
   await page.goto(`/#/p/${project!.id}/t/${id}/requirement`);
+  // Won't do looks like a button: a visible border and an icon, not bare text.
+  const wontDo = page.getByRole('button', { name: "Won't do", exact: true });
+  await expect(wontDo.locator('svg')).toBeVisible();
+  expect(await wontDo.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
   // Cancelling changes nothing.
-  await page.getByRole('button', { name: "Won't do", exact: true }).click();
+  await wontDo.click();
   const sheet = page.getByRole('dialog', { name: "Close as won't do" });
   await expect(sheet.getByText('Reason (optional)')).toBeVisible();
   await sheet.getByRole('button', { name: 'Cancel' }).click();
