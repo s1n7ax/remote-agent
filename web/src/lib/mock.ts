@@ -466,9 +466,9 @@ const proofs: Record<number, Proof> = {
     runId: 930,
     verdict: 'PASS',
     createdAt: ago(40),
-    files: ['shot-board', 'shot-card'],
+    files: ['shot-desk-before', 'shot-desk-after', 'shot-phone-after', 'shot-board', 'shot-card'],
     report:
-      '## Verify report\n\n| Check | Result |\n| --- | --- |\n| Card shows check names | pass |\n| Long names truncate at 2 lines | pass |\n| Dark theme contrast ≥ 4.5:1 | pass |\n\nRan `npm run check`, `npm test`, `go test ./...` — all green.\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-card) |\n| ![screenshot](.ship/ci-names/verify/1/2-before.png) | _No screenshot._ |\n\nScreenshots taken at 390×844 against the fake GitHub.',
+      '## Verify report\n\n**Result: 8 PASS, 0 FAIL, 2 NOT RUN**\n\n| # | Check | Command | Result |\n| --- | --- | --- | --- |\n| 1 | Asking for a ticket shows a draft; nothing is created yet | `playwright: manager-draft.spec.ts --project=desktop,phone` | ✅ PASS |\n| 2 | The draft names a similar ticket when one exists | `playwright: manager-similar.spec.ts` | ✅ PASS |\n| 3 | Create files the ticket in Backlog with the draft\'s title and idea | `go test ./internal/manager/... -run TestCreateFromDraft` | ✅ PASS |\n| 4 | A real model drafts only when asked and names a similar ticket | needs a live model account | ⏸️ NOT RUN |\n\n### 1. Asking for a ticket shows a draft; nothing is created yet (desktop and phone) — ✅ PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply names similar ticket #1 and shows a draft with title, the full idea, \'Goes to Backlog\' and Create\n4. Resize to a 390 px phone screen and check the card still reads well\n\n| Before | After |\n| ------ | ----- |\n| ![before](/api/artifacts/shot-desk-before) | ![after](/api/artifacts/shot-desk-after) ![after on a phone](/api/artifacts/shot-phone-after) |\n\nReply failed: unknown tool \"propose_ticket\" (before).\n\n### 2. Board and card — ✅ PASS\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-card) |\n| ![screenshot](.ship/ci-names/verify/1/2-before.png) | _No screenshot._ |\n\nScreenshots taken at 390×844 against the fake GitHub.',
   },
 };
 
@@ -1259,7 +1259,27 @@ function shot(title: string, hue: number, layout: 'top' | 'dock' | 'board' | 'ca
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+/** A desktop-sized screenshot (1440x900), for proof reports that mix desktop and phone shots. */
+function desktopShot(title: string, hue: number, failed = false): string {
+  const cards = [0, 1, 2, 3]
+    .map(
+      (c) =>
+        `<rect x="${24 + c * 352}" y="96" width="336" height="760" rx="12" fill="hsl(${hue} 20% 95%)"/>` +
+        `<rect x="${40 + c * 352}" y="112" width="120" height="14" rx="7" fill="hsl(${hue} 20% 45%)"/>` +
+        [0, 1, 2]
+          .map((r) => `<rect x="${40 + c * 352}" y="${144 + r * 110}" width="304" height="96" rx="10" fill="#fff" stroke="hsl(${hue} 25% 82%)"/><rect x="${56 + c * 352}" y="${162 + r * 110}" width="${200 - r * 30}" height="10" rx="5" fill="hsl(${hue} 20% 35%)"/>`)
+          .join(''),
+    )
+    .join('');
+  const banner = failed ? `<rect x="460" y="380" width="520" height="80" rx="12" fill="#fde2e2" stroke="#e07070"/><text x="720" y="428" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#a02020">Reply failed: unknown tool</text>` : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="hsl(${hue} 25% 98%)"/><rect width="1440" height="64" fill="hsl(${hue} 40% 22%)"/><text x="24" y="40" font-family="sans-serif" font-size="22" fill="#fff">${title}</text>${cards}${banner}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 const artifacts: Record<string, string> = {
+  'shot-desk-before': desktopShot('Manager — before', 0, true),
+  'shot-desk-after': desktopShot('Manager — after', 222),
+  'shot-phone-after': shot('Manager — phone', 222, 'top'),
   'proto-a': shot('Prototype A — tabs on top', 222, 'top'),
   'proto-b': shot('Prototype B — bottom dock', 160, 'dock'),
   'shot-board': shot('Board — CI names', 222, 'board'),
