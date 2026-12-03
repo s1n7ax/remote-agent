@@ -239,7 +239,7 @@
           <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.retry(ticketId), 'Retrying')}><Icon name="retry" size={16} /> Retry</button>
         {/if}
         {#if t.status !== 'done'}
-          <button class="btn ghost" type="button" disabled={busy} onclick={openWontDo}>Won't do</button>
+          <button class="btn danger" type="button" disabled={busy} onclick={openWontDo}><Icon name="x" size={16} /> Won't do</button>
         {/if}
         {#if t.wontDoAt}
           <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.reopen(ticketId), 'Reopened')}><Icon name="retry" size={16} /> Reopen</button>
