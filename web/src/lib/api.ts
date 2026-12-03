@@ -25,6 +25,7 @@ import type {
   Settings,
   SettingsPatch,
   SkillSummary,
+  SkillsStatus,
   Ticket,
   TicketDraft,
   TicketDetail,
@@ -211,11 +212,7 @@ export const api = {
   // skills
   skills: () => call<SkillSummary[]>('GET', '/api/skills'),
   skillFile: (name: string, path: string) => call<{ content: string }>('GET', `/api/skills/${e(name)}/files/${encPath(path)}`),
-  saveSkillFile: (name: string, path: string, content: string, message: string) =>
-    call<{ commit: string }>('PUT', `/api/skills/${e(name)}/files/${encPath(path)}`, { content, message }),
-  deleteSkill: (name: string) => call<{ commit: string }>('DELETE', `/api/skills/${e(name)}`),
-  restoreSkill: (name: string, commit: string) =>
-    call<{ commit: string }>('POST', `/api/skills/${e(name)}/restore`, { commit }),
+  skillsStatus: () => call<SkillsStatus>('GET', '/api/skills/status'),
   /** Starts a background benchmark; poll benchmarkResults. */
   benchmark: (skills: string[] = []) => call<{ started: string[] }>('POST', '/api/skills/benchmark', { skills }),
   benchmarkResults: () => call<BenchmarkResult[] | null>('GET', '/api/skills/benchmark'),

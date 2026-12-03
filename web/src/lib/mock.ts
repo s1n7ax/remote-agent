@@ -130,6 +130,7 @@ const settings = {
   spentTodayUsd: 1.18,
   openrouterConfigured: true,
   piModels: null as string[] | null,
+  skillsRepo: 's1n7ax/agent-skills',
 };
 
 let preview: PreviewInfo | null = null;
@@ -565,6 +566,7 @@ const notify: Record<string, boolean> = {
   job_done: false,
   merged: false,
   github_token: true,
+  skills_update: true,
 };
 
 // ---------- event bus ----------
@@ -699,7 +701,7 @@ on('GET', '/api/state', (): AppState => ({
   activeRuns: runs.filter((r) => r.status === 'running').length,
   draining: false,
   statuses: [...STATUSES],
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true },
 }));
 on('GET', '/api/projects', () => projects);
 on('POST', '/api/projects', (_m, b) => {
@@ -1012,8 +1014,23 @@ on('PUT', '/api/settings', (_m, b) => {
   if (b.dailyCapUsd !== undefined) settings.dailyCapUsd = b.dailyCapUsd;
   if (b.ticketCapUsd !== undefined) settings.ticketCapUsd = b.ticketCapUsd;
   if (b.piModels !== undefined) settings.piModels = b.piModels;
+  if (b.skillsRepo !== undefined) {
+    if (b.skillsRepo && !/^[\w.-]+\/[\w.-]+$/.test(b.skillsRepo)) throw new ApiError(400, `invalid skill request: "${b.skillsRepo}" is not a GitHub repository; write it as owner/name`);
+    settings.skillsRepo = b.skillsRepo;
+  }
   return settings;
 });
+on('GET', '/api/skills/status', () =>
+  settings.skillsRepo
+    ? {
+        repo: settings.skillsRepo,
+        commit: '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a',
+        fetchedAt: ago(42),
+        checkedAt: ago(3),
+        warning: `Could not update the skills from ${settings.skillsRepo}: dial tcp: i/o timeout. Runs keep using commit 3f9c2a1.`,
+      }
+    : {},
+);
 on('GET', '/api/skills', (): SkillSummary[] =>
   Object.keys(skillFiles).map((name) => ({ name, ...skillMeta[name], files: Object.keys(skillFiles[name]) })),
 );
@@ -1023,12 +1040,6 @@ on('GET', '/api/skills/([^/]+)/files/(.+)', (m) => {
   const content = skillFiles[name]?.[path];
   if (content === undefined) throw new ApiError(404, 'not found');
   return { content };
-});
-on('PUT', '/api/skills/([^/]+)/files/(.+)', (m, b) => {
-  const name = decodeURIComponent(m[1]);
-  const path = m[2].split('/').map(decodeURIComponent).join('/');
-  (skillFiles[name] ??= {})[path] = b.content;
-  return { commit: Math.random().toString(16).slice(2, 12) };
 });
 let bench: BenchmarkResult[] = [];
 const benchDone = (skill: string, w: number, wo: number): BenchmarkResult => ({
@@ -1053,21 +1064,6 @@ on('POST', '/api/skills/benchmark', () => {
   }, 6000);
   return { started };
 });
-const removedSkills: Record<string, Record<string, string>> = {};
-on('DELETE', '/api/skills/([^/]+)', (m) => {
-  const name = decodeURIComponent(m[1]);
-  removedSkills[name] = skillFiles[name];
-  delete skillFiles[name];
-  return { commit: 'f00dfeed' };
-});
-on('POST', '/api/skills/([^/]+)/restore', (m) => {
-  const name = decodeURIComponent(m[1]);
-  if (!removedSkills[name]) throw new ApiError(400, 'invalid: nothing to restore');
-  skillFiles[name] = removedSkills[name];
-  delete removedSkills[name];
-  return { commit: 'feedf00d' };
-});
-
 on('GET', '/api/notifications', () => ({ prefs: notify, vapidPublicKey: MOCK_VAPID }));
 on('PUT', '/api/notifications', (_m, b) => {
   Object.assign(notify, b.prefs);
