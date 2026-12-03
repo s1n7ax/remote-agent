@@ -14,6 +14,7 @@ import (
 
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
+	"github.com/s1n7ax/remote-agent/internal/skills"
 	"github.com/s1n7ax/remote-agent/internal/store"
 )
 
@@ -895,6 +896,9 @@ type Settings struct {
 	SpentTodayUSD        float64  `json:"spentTodayUsd"`
 	OpenRouterConfigured bool     `json:"openrouterConfigured"`
 	PiModels             []string `json:"piModels"`
+	// SkillsRepo is the skills repo ("owner/name"); empty means runs use
+	// the built-in skills.
+	SkillsRepo string `json:"skillsRepo"`
 }
 
 func (s *Server) settings(ctx context.Context) (Settings, error) {
@@ -919,7 +923,8 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 	if v, found, _ := s.Store.Setting(ctx, SettingPiModels); found {
 		st.PiModels = splitList(v)
 	}
-	return st, nil
+	st.SkillsRepo, _, err = s.Store.Setting(ctx, skills.SettingRepo)
+	return st, err
 }
 
 func floatSetting(ctx context.Context, st *store.Store, key string) float64 {
@@ -945,9 +950,16 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		DailyCapUSD  *float64 `json:"dailyCapUsd"`
 		TicketCapUSD *float64 `json:"ticketCapUsd"`
 		PiModels     []string `json:"piModels"`
+		SkillsRepo   *string  `json:"skillsRepo"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
+	}
+	// First, so a skills repo that cannot be used changes nothing.
+	if in.SkillsRepo != nil {
+		if _, err := s.Skills.SetRepo(ctx, *in.SkillsRepo); err != nil {
+			return err
+		}
 	}
 	for key, v := range map[string]*float64{orchestrator.SettingDailyCap: in.DailyCapUSD, orchestrator.SettingTicketCap: in.TicketCapUSD} {
 		if v == nil {
@@ -978,8 +990,16 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, list)
 }
 
+func (s *Server) skillsStatus(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.Skills.Status(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, st)
+}
+
 func (s *Server) readSkillFile(w http.ResponseWriter, r *http.Request) error {
-	content, err := s.Skills.Read(r.PathValue("name"), r.PathValue("file"))
+	content, err := s.Skills.Read(r.Context(), r.PathValue("name"), r.PathValue("file"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return store.ErrNotFound
@@ -989,41 +1009,17 @@ func (s *Server) readSkillFile(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, map[string]string{"content": content})
 }
 
-func (s *Server) writeSkillFile(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Content string `json:"content"`
-		Message string `json:"message"`
-	}
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	sha, err := s.Skills.Write(r.Context(), r.PathValue("name"), r.PathValue("file"), in.Content, in.Message)
+// skillsReadOnly refuses creating, editing, deleting and restoring skills:
+// they change through PRs on the skills repo (ADR 0012).
+func (s *Server) skillsReadOnly(w http.ResponseWriter, r *http.Request) error {
+	repo, err := s.Skills.Repo(r.Context())
 	if err != nil {
 		return err
 	}
-	return ok(w, map[string]string{"commit": sha})
-}
-
-func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) error {
-	sha, err := s.Skills.Delete(r.Context(), r.PathValue("name"), "")
-	if err != nil {
-		return err
+	if repo == "" {
+		return httpError{http.StatusConflict, "the built-in skills ship with the app and cannot be changed here; set a skills repo in Settings to change skills through PRs"}
 	}
-	return ok(w, map[string]string{"commit": sha})
-}
-
-func (s *Server) restoreSkill(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Commit string `json:"commit"`
-	}
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	sha, err := s.Skills.Restore(r.Context(), r.PathValue("name"), in.Commit)
-	if err != nil {
-		return err
-	}
-	return ok(w, map[string]string{"commit": sha})
+	return httpError{http.StatusConflict, fmt.Sprintf("skills come from %s; change them through a PR there", repo)}
 }
 
 func (s *Server) benchResults(w http.ResponseWriter, r *http.Request) error {

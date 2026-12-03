@@ -139,10 +139,11 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/settings", s.putSettings)
 
 	h("GET /api/skills", s.listSkills)
+	h("GET /api/skills/status", s.skillsStatus)
 	h("GET /api/skills/{name}/files/{file...}", s.readSkillFile)
-	h("PUT /api/skills/{name}/files/{file...}", s.writeSkillFile)
-	h("DELETE /api/skills/{name}", s.deleteSkill)
-	h("POST /api/skills/{name}/restore", s.restoreSkill)
+	h("PUT /api/skills/{name}/files/{file...}", s.skillsReadOnly)
+	h("DELETE /api/skills/{name}", s.skillsReadOnly)
+	h("POST /api/skills/{name}/restore", s.skillsReadOnly)
 	h("GET /api/skills/benchmark", s.benchResults)
 	h("POST /api/skills/benchmark", s.startBench)
 
