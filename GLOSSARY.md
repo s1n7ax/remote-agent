@@ -56,6 +56,10 @@ _Avoid_: form, questionnaire
 **Purpose**:
 What a round is for: requirement, design, follow-up or spend cap.
 
+**Rewind**:
+Changing the answers of a round the user already submitted, which takes the ticket back to that round: every later round, and the work built on the old answers, is thrown away. Only possible until the ticket's build starts.
+_Avoid_: reopen (a won't-do ticket is reopened), edit answers, undo
+
 ## Agents
 
 **Run**:

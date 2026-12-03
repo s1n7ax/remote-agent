@@ -116,6 +116,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | `POST /api/tickets/{id}/start`                 | backlog → ready                                       |
 | `PUT /api/tickets/{id}/rounds/{n}/answers/{qid}` | save one answer to an open round; never completes it |
 | `POST /api/tickets/{id}/rounds/{n}/submit` | complete a fully answered round; the ticket moves to `ready` |
+| `POST /api/tickets/{id}/rounds/{n}/rewind` | reopen a submitted round with its answers (until the first build run); later rounds and, for explore/design, the requirement, decisions, prototypes and goal-branch commits are discarded; an active run is stopped |
 | `POST /api/tickets/{id}/message`               | send a message to the active run                      |
 | `POST /api/tickets/{id}/links` / `DELETE …/links/{lid}` | add (`{to, kind: depends_on\|blocks\|related}`) or remove a link; returns the ticket's links |
 | `POST /api/tickets/{id}/pause` / `resume` / `stop` / `retry` | run control                     |

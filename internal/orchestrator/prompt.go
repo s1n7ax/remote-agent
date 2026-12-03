@@ -36,7 +36,8 @@ func goalName(t domain.Ticket) string {
 // it and replaces what was there: a planted symlink is removed, not
 // followed.
 // The ticket's images are copied from artifactPath(id) to images/<n>.<ext>,
-// after removing whatever that directory held, so a removed image is gone.
+// after removing whatever that directory held, so a removed image is gone;
+// rounds/ is rewritten the same way.
 func writeGoalDir(workdir string, tc TicketContext, artifactPath func(id string) string) error {
 	root, err := os.OpenRoot(workdir)
 	if err != nil {
@@ -59,6 +60,11 @@ func writeGoalDir(workdir string, tc TicketContext, artifactPath func(id string)
 		if err := write("decisions/decisions.md", tc.Ticket.Decisions); err != nil {
 			return err
 		}
+	}
+	// Rounds are rewritten from scratch: a round a rewind deleted, or
+	// reopened, must not linger with its old answers.
+	if err := root.RemoveAll(filepath.Join(dir, "rounds")); err != nil {
+		return fmt.Errorf("clear rounds: %w", err)
 	}
 	for _, rd := range tc.Rounds {
 		if rd.CompletedAt == nil || rd.Purpose == domain.PurposeSpendCap {

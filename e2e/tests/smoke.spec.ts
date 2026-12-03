@@ -105,6 +105,21 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
 
   // Round 2 (design) arrives once round 1 is submitted.
   await expect(page.getByText('Build it as described?')).toBeVisible({ timeout: 30_000 });
+
+  // Until the build starts, round 1's answers can change: the sheet names
+  // what goes, round 2 goes, and the design stage runs again.
+  await page.reload();
+  await page.locator('details.past', { hasText: 'Round 1' }).locator('summary').click();
+  await page.getByRole('button', { name: 'Change answers' }).click();
+  const rewind = page.getByRole('dialog', { name: 'Change round 1?' });
+  await expect(rewind.getByText('Round 2 · Confirm')).toBeVisible();
+  await expect(rewind.getByText('The requirement draft')).toBeVisible();
+  await rewind.getByRole('button', { name: 'Change round 1' }).click();
+  await expect(page.getByRole('textbox', { name: 'Which file name?' })).toHaveValue('HELLO.md');
+  await expect(page.getByText('Build it as described?')).toHaveCount(0);
+  expect((await ticket(request, id)).status).toBe('needs_input');
+  await submit.click();
+  await expect(page.getByText('Build it as described?')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Yes, that’s right' }).click();
   await expect(submit).toBeEnabled();
   await submit.click();

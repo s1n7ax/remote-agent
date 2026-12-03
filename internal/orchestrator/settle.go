@@ -38,6 +38,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	// row under tmu: the user may have answered the run's round (or a tool
 	// call saved the ticket) since the run started.
 	var verify verifyResult
+	askCap := false
 	switch {
 	case shutdown:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, interruptedPrefix+"a shutdown")
@@ -49,10 +50,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
 	case capped != "":
 		o.finishRunRecord(ctx, ar, domain.RunCapped, capped)
-		if err := o.askSpendCap(ctx, ar.ticket, capped); err != nil {
-			o.log.Error("ask spend cap", "err", err)
-		}
-		return
+		askCap = true
 	case final.Err != nil:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, final.Err.Error())
 	case missing != "":
@@ -62,6 +60,15 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		if !questions && ar.run.Stage == domain.StageVerify && proof != nil && proof.Verdict == "PASS" {
 			verify = o.checkVerified(ctx, ar)
 		}
+	}
+	if askCap && !o.rewoundDuring(ctx, ar) {
+		ar.mu.Lock()
+		ar.settled = true
+		ar.mu.Unlock()
+		if err := o.askSpendCap(ctx, ar.ticket, capped); err != nil {
+			o.log.Error("ask spend cap", "err", err)
+		}
+		return
 	}
 
 	var outbox []func()
@@ -75,6 +82,11 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	}()
 	o.tmu.Lock()
 	defer o.tmu.Unlock()
+	defer func() {
+		ar.mu.Lock()
+		ar.settled = true
+		ar.mu.Unlock()
+	}()
 	t, err := o.st.Ticket(ctx, ar.ticket.ID)
 	if err != nil {
 		o.log.Error("settle: load ticket", "err", err)
@@ -87,6 +99,22 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 			o.log.Error("settle: cancel rounds of a won't-do ticket", "err", err)
 		}
 		o.bus.Publish(Message{Type: "ticket", ProjectID: t.ProjectID, TicketID: t.ID, Data: t})
+		return
+	}
+	if t.Status == domain.StatusNeedsInput {
+		// Only RewindRound puts a ticket with a run in needs_input: it stays
+		// on the reopened round, and the run's work goes once it has exited.
+		discard, err := o.settleRewound(ctx, &t)
+		if err != nil {
+			o.log.Error("settle: rewound ticket", "err", err)
+		}
+		if discard {
+			rewound := t
+			outbox = append(outbox, func() { o.discardWork(ctx, rewound) })
+		}
+		if err := o.save(ctx, &t); err != nil {
+			o.log.Error("settle: save ticket", "err", err)
+		}
 		return
 	}
 	switch {
@@ -126,6 +154,13 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	if err := o.save(ctx, &t); err != nil {
 		o.log.Error("settle: save ticket", "err", err)
 	}
+}
+
+// rewoundDuring reports whether the ticket of a run that is ending was
+// rewound to a round while it worked.
+func (o *Orchestrator) rewoundDuring(ctx context.Context, ar *activeRun) bool {
+	t, err := o.st.Ticket(ctx, ar.ticket.ID)
+	return err == nil && !t.WontDo() && t.Status == domain.StatusNeedsInput
 }
 
 // afterLimit re-queues a limited ticket on another account, or parks it until

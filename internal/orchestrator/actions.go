@@ -401,7 +401,7 @@ func (o *Orchestrator) postRoundSummary(ctx context.Context, t domain.Ticket, rd
 	if err != nil {
 		return
 	}
-	marker := fmt.Sprintf("<!-- remote-agent:round:%d -->", rd.N)
+	marker := roundMarker(rd.N)
 	if err := o.gh.UpsertComment(ctx, p.Repo, t.Issue, marker, marker+"\n"+questions.Summary(rd)); err != nil {
 		o.log.Warn("post round summary", "ticket", t.ID, "err", err)
 	}

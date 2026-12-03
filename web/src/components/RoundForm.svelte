@@ -102,7 +102,13 @@
         {submitting ? 'Submitting…' : 'Submit'}
       </button>
       <p class="muted small">
-        {prog.complete ? 'Submitting is final: the answers lock and the next run starts.' : 'Answer every question to submit.'}
+        {#if !prog.complete}
+          Answer every question to submit.
+        {:else if round.purpose === 'spend_cap'}
+          Submitting is final: the answers lock and the next run starts.
+        {:else}
+          Submitting starts the next run. Until the build starts, you can still change these answers.
+        {/if}
       </p>
     </div>
   {/if}
