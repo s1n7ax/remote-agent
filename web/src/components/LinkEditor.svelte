@@ -78,7 +78,7 @@
                 <span class="target"><span class="ref">{ticketRef(l)}</span> <span class="title">{l.title}</span></span>
                 <span class="badge">deleted</span>
               {:else}
-                <a class="target" href={href({ name: 'ticket', projectId, ticketId: l.ticketId, tab: 'log' })}>
+                <a class="target" href={href({ name: 'ticket', projectId, ticketId: l.ticketId, tab: '' })}>
                   <span class="ref">{ticketRef(l)}</span> <span class="title">{l.title}</span>
                 </a>
                 <span class="badge status"><span class="lamp"></span>{l.wontDo ? "Won't do" : l.status ? STATUS_LABEL[l.status] : ''}</span>

@@ -16,7 +16,7 @@
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { confirmStart } from '../lib/images';
   import { progress } from '../lib/questions';
-  import { href, router } from '../lib/router.svelte';
+  import { defaultTab, href, router } from '../lib/router.svelte';
   import { STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
 
   let { project, ticketId, tab }: { project: Project; ticketId: number; tab: string } = $props();
@@ -124,8 +124,11 @@
     if (ok) router.go({ name: 'board', projectId: project.id });
   }
 
+  // A link without a tab opens the ticket's default tab, once its status is known.
   $effect(() => {
-    if (!tabs.some((x) => x.id === tab)) router.go({ name: 'ticket', projectId: project.id, ticketId, tab: 'questions' }, true);
+    if (tab === '') {
+      if (t) router.go({ name: 'ticket', projectId: project.id, ticketId, tab: defaultTab(t.status) }, true);
+    } else if (!tabs.some((x) => x.id === tab)) router.go({ name: 'ticket', projectId: project.id, ticketId, tab: 'questions' }, true);
   });
 
   async function act(fn: () => Promise<Ticket>, ok: string) {
