@@ -28,6 +28,7 @@
 
   /** Every ticket on the project's board, jobs included. */
   let board = $state<Ticket[]>([]);
+  let boardLoaded = $state(false);
   // svelte-ignore state_referenced_locally
   let kind = $state<LinkKind>(kinds[0]);
   let to = $state('');
@@ -39,6 +40,7 @@
     try {
       const b = await api.board(projectId);
       board = STATUSES.flatMap((s) => b.columns[s] ?? []);
+      boardLoaded = true;
     } catch {
       board = [];
     }
@@ -46,7 +48,9 @@
 
   const candidates = $derived(board.filter((t) => t.kind !== 'job' && t.id !== selfId).sort((a, b) => (b.issue ?? b.id) - (a.issue ?? a.id)));
   const offered = $derived(candidates.filter((t) => !links.some((l) => !l.deleted && l.ticketId === t.id && l.kind === kind)));
-  const typed = $derived(resolveLinkTarget(idText, board, links, kind, selfId));
+  const typed = $derived(
+    !idText.trim() || boardLoaded ? resolveLinkTarget(idText, board, links, kind, selfId) : { error: 'The board could not be loaded yet; try again in a moment.' },
+  );
   const pick = $derived(typed ? ('ticket' in typed ? typed.ticket : undefined) : candidates.find((c) => c.id === +to));
 
   async function add() {
