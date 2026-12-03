@@ -97,10 +97,8 @@ type Manager struct {
 	cloneDir string // the app's own clone of the skills repo, never bound into a sandbox
 	snapDir  string // read-only exports, one per commit
 
-	// Remote fetches the skills repo; nil means no repo can be set.
-	Remote Remote
-	// Settings keeps the skills repo and its status.
-	Settings Settings
+	remote   Remote   // fetches the skills repo
+	settings Settings // keeps the skills repo and its status
 	// Notify, when set, tells the user once when updates start failing.
 	Notify func(ctx context.Context, title, body string)
 	// Now is the clock; nil means time.Now.
@@ -113,7 +111,7 @@ type Manager struct {
 // New returns a manager using the built-in skills in builtin, cloning the
 // skills repo into cloneDir and exporting snapshots under snapDir.
 func New(builtin, cloneDir, snapDir string, remote Remote, settings Settings) *Manager {
-	return &Manager{builtin: builtin, cloneDir: cloneDir, snapDir: snapDir, Remote: remote, Settings: settings}
+	return &Manager{builtin: builtin, cloneDir: cloneDir, snapDir: snapDir, remote: remote, settings: settings}
 }
 
 func (m *Manager) now() time.Time {
@@ -136,10 +134,7 @@ func git(ctx context.Context, dir string, stdin io.Reader, args ...string) (stri
 
 // Repo returns the skills repo, or "" when runs use the built-in skills.
 func (m *Manager) Repo(ctx context.Context) (string, error) {
-	if m.Settings == nil {
-		return "", nil
-	}
-	repo, _, err := m.Settings.Setting(ctx, SettingRepo)
+	repo, _, err := m.settings.Setting(ctx, SettingRepo)
 	return repo, err
 }
 
@@ -153,7 +148,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 }
 
 func (m *Manager) loadState(ctx context.Context, repo string) (Status, error) {
-	raw, found, err := m.Settings.Setting(ctx, settingState)
+	raw, found, err := m.settings.Setting(ctx, settingState)
 	if err != nil {
 		return Status{}, err
 	}
@@ -175,7 +170,7 @@ func (m *Manager) saveState(ctx context.Context, st Status) error {
 	if err != nil {
 		return err
 	}
-	return m.Settings.SetSetting(ctx, settingState, string(raw))
+	return m.settings.SetSetting(ctx, settingState, string(raw))
 }
 
 // SetRepo sets the skills repo ("owner/name") after fetching it and
@@ -187,19 +182,16 @@ func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
 	m.fetchMu.Lock()
 	defer m.fetchMu.Unlock()
 	if repo == "" {
-		if err := m.Settings.SetSetting(ctx, SettingRepo, ""); err != nil {
+		if err := m.settings.SetSetting(ctx, SettingRepo, ""); err != nil {
 			return Status{}, err
 		}
-		if err := m.Settings.SetSetting(ctx, settingState, ""); err != nil {
+		if err := m.settings.SetSetting(ctx, settingState, ""); err != nil {
 			return Status{}, err
 		}
 		return Status{}, os.RemoveAll(m.cloneDir)
 	}
 	if !validRepo.MatchString(repo) {
 		return Status{}, fmt.Errorf("%w: %q is not a GitHub repository; write it as owner/name", ErrInvalid, repo)
-	}
-	if m.Remote == nil {
-		return Status{}, fmt.Errorf("%w: this server cannot reach GitHub", ErrInvalid)
 	}
 	tmp := m.cloneDir + ".new"
 	_ = os.RemoveAll(tmp)
@@ -229,7 +221,7 @@ func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
 	if err := m.saveState(ctx, st); err != nil {
 		return Status{}, err
 	}
-	return st, m.Settings.SetSetting(ctx, SettingRepo, repo)
+	return st, m.settings.SetSetting(ctx, SettingRepo, repo)
 }
 
 // Snapshot looks for a new commit on the skills repo's default branch and
@@ -331,11 +323,11 @@ func (m *Manager) fetch(ctx context.Context, repo, dir string) (string, error) {
 			return "", err
 		}
 	}
-	branch, err := m.Remote.DefaultBranch(ctx, repo)
+	branch, err := m.remote.DefaultBranch(ctx, repo)
 	if err != nil {
 		return "", err
 	}
-	if err := m.Remote.Fetch(ctx, repo, dir); err != nil {
+	if err := m.remote.Fetch(ctx, repo, dir); err != nil {
 		return "", err
 	}
 	commit, err := git(ctx, dir, nil, "rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/"+branch+"^{commit}")
