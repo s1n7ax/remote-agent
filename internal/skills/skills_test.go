@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func seed(t *testing.T) string {
@@ -214,7 +215,7 @@ func TestCommitMissingAStageSkillIsNotUsed(t *testing.T) {
 	if err != nil || filepath.Base(dir) != good {
 		t.Fatalf("snapshot = %q %v", dir, err)
 	}
-	if !strings.Contains(warn, "commit "+bad[:7]+" of me/skills is missing the verify skill") || !strings.Contains(warn, good[:7]) {
+	if !strings.Contains(warn, "Commit "+bad[:7]+" of me/skills is missing the verify skill") || !strings.Contains(warn, good[:7]) {
 		t.Fatalf("warning %q", warn)
 	}
 	if _, w, _ := m.Snapshot(ctx); w != warn || notes != 1 {
@@ -414,5 +415,34 @@ func TestReadResultRefusesEscapesAndFIFOs(t *testing.T) {
 	}
 	if raw, err := readResult(work, "ok.json"); err != nil || string(raw) != "{}" {
 		t.Fatalf("regular file: %q %v", raw, err)
+	}
+}
+
+// A snapshot a run may still use is never pruned, however many newer
+// commits arrive; old unused ones go.
+func TestPruneKeepsSnapshotsRunsMayUse(t *testing.T) {
+	m, _, _ := newManager(t, "")
+	mk := func(name string, age time.Duration) {
+		dir := filepath.Join(m.snapDir, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(dir, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		mk(name, time.Duration(i)*time.Hour) // all handed out within a day
+	}
+	mk("stale", 9*24*time.Hour)
+	m.prune("new")
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		if _, err := os.Stat(filepath.Join(m.snapDir, name)); err != nil {
+			t.Fatalf("pruned %s, which a run may still use", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(m.snapDir, "stale")); err == nil {
+		t.Fatal("kept a snapshot unused for 9 days")
 	}
 }

@@ -307,7 +307,7 @@ func missingText(repo, commit string, missing []string) string {
 	if len(missing) > 1 {
 		s = "s"
 	}
-	return fmt.Sprintf("commit %s of %s is missing the %s skill%s the /ship flow needs, so it is not used",
+	return fmt.Sprintf("Commit %s of %s is missing the %s skill%s the /ship flow needs, so it is not used",
 		short(commit), repo, strings.Join(missing, ", "), s)
 }
 
@@ -520,6 +520,9 @@ func (m *Manager) export(ctx context.Context, commit string) (string, error) {
 	defer m.mu.Unlock()
 	dst := filepath.Join(m.snapDir, commit)
 	if _, err := os.Stat(dst); err == nil {
+		// Its time is when it was last handed out, which prune goes by.
+		now := time.Now()
+		_ = os.Chtimes(dst, now, now)
 		return dst, nil
 	}
 	tmp := dst + ".tmp"
@@ -552,7 +555,13 @@ func (m *Manager) export(ctx context.Context, commit string) (string, error) {
 	return dst, nil
 }
 
-// prune keeps the newest few snapshots; running agents hold theirs open by path.
+// snapshotKeep is how long a snapshot stays after it was last handed out:
+// longer than the longest run time limit (7 days), so a running agent,
+// which holds its snapshot by path, never loses its files.
+const snapshotKeep = 8 * 24 * time.Hour
+
+// prune removes snapshots beyond the newest few that no run has been given
+// for snapshotKeep.
 func (m *Manager) prune(keep string) {
 	entries, err := os.ReadDir(m.snapDir)
 	if err != nil {
@@ -569,8 +578,9 @@ func (m *Manager) prune(keep string) {
 		}
 	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].mod > snaps[j].mod })
+	old := time.Now().Add(-snapshotKeep).UnixNano()
 	for i, s := range snaps {
-		if i >= 4 {
+		if i >= 4 && s.mod < old {
 			_ = os.RemoveAll(filepath.Join(m.snapDir, s.name))
 		}
 	}
