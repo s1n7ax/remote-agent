@@ -50,7 +50,8 @@ func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 		t.Fatalf("issues = %d; a conversation must not open one", len(h.gh.issues))
 	}
 	if r.Spec.Prompt != "what's on the board?" || !strings.Contains(r.Spec.SystemPrompt, "acme/demo") ||
-		!strings.Contains(r.Spec.SystemPrompt, "never change anything") {
+		!strings.Contains(r.Spec.SystemPrompt, "never change anything") ||
+		!strings.Contains(r.Spec.SystemPrompt, "bare number the user gives you") {
 		t.Fatalf("prompt = %q\nsystem = %q", r.Spec.Prompt, r.Spec.SystemPrompt)
 	}
 	if want := h.o.workDir(c); r.Spec.Workdir != want {
