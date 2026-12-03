@@ -898,7 +898,8 @@ on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/rewind', (m) => {
     delete prototypes[t.id];
   }
   t.status = 'needs_input';
-  t.stage = r.stage;
+  // The stage that asked the round, as the server does.
+  t.stage = r.purpose === 'requirement' ? 'explore' : r.purpose === 'design' ? 'design' : r.stage;
   t.statusNote = `changing round ${r.n}`;
   touch(t);
   return { round: r, completed: false, ticket: t };

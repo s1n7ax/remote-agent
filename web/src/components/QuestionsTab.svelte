@@ -15,9 +15,10 @@
     onrewound,
   }: { rounds: Round[]; detail: TicketDetail; onsaved: (r: Round, t: Ticket, completed: boolean) => void; onrewound: () => void } = $props();
 
-  // Rounds completed while this tab is open keep their form, showing the success state.
+  // Rounds completed while this tab is open keep their form, showing the success state, until a later round
+  // arrives; then they join the past rounds, where their answers can be changed.
   let justCompleted = $state<number[]>([]);
-  const isOpen = (r: Round) => !r.completedAt || justCompleted.includes(r.n);
+  const isOpen = (r: Round) => !r.completedAt || (justCompleted.includes(r.n) && !rounds.some((x) => x.n > r.n));
   const open = $derived(rounds.filter(isOpen));
   const past = $derived([...rounds.filter((r) => !isOpen(r))].reverse());
   const building = $derived(buildStarted(detail));
