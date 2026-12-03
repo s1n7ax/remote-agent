@@ -16,6 +16,7 @@
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { confirmStart } from '../lib/images';
   import { progress } from '../lib/questions';
+  import { copyText } from '../lib/ticketId';
   import { defaultTab, href, router } from '../lib/router.svelte';
   import { STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
 
@@ -118,6 +119,21 @@
     if (tab === 'pr' && detail?.ticket.pr) loadPr();
   });
 
+  // The ID badge says "Copied" for a moment after a copy.
+  let copied = $state(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  async function copyId(id: number) {
+    try {
+      await navigator.clipboard.writeText(copyText(id));
+    } catch {
+      app.notify(`Could not copy the ticket ID. It is ${copyText(id)}: copy it by hand.`, 'error');
+      return;
+    }
+    copied = true;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copied = false), 1500);
+  }
+
   async function remove() {
     if (!confirm('Delete this ticket? Its run stops and its worktree is removed; the GitHub issue and branch stay.')) return;
     const ok = await app.attempt(() => api.deleteTicket(ticketId), 'Ticket deleted');
@@ -201,6 +217,9 @@
         <span class="pill"><span class="lamp"></span>{STATUS_LABEL[t.status]}</span>
         {#if t.wontDoAt}<span class="badge wontdo">won't do</span>{/if}
         <span class="badge">{t.kind === 'job' ? 'job' : `stage: ${t.stage}`}</span>
+        <button class="badge copy-id" type="button" aria-label={copied ? 'Copied' : `Copy ticket ID ${copyText(t.id)}`} onclick={() => copyId(t.id)}>
+          <Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : `ID ${t.id}`}
+        </button>
         {#if t.issue}<a class="badge" href="https://github.com/{project.repo}/issues/{t.issue}" target="_blank" rel="noopener noreferrer">issue #{t.issue}</a>{/if}
         {#if t.agent === 'pi'}<span class="badge">{usd(t.spendUsd)}{t.spendCapUsd > 0 ? ` of ${usd(t.spendCapUsd)}` : ' spent'}</span>{/if}
       </div>
@@ -358,6 +377,12 @@
   }
   a.badge {
     text-decoration: none;
+  }
+  .copy-id {
+    border: 0;
+    font: inherit;
+    font-size: 0.76rem;
+    cursor: pointer;
   }
   .note {
     font-size: 0.9rem;
