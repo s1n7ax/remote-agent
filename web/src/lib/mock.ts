@@ -881,6 +881,28 @@ on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/submit', (m) => {
   touch(t);
   return { round: r, completed: true, ticket: t };
 });
+on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/rewind', (m) => {
+  const t = find(tickets, (x) => x.id === +m[1], 'ticket');
+  if (t.wontDoAt) throw new ApiError(400, "invalid request: the ticket is closed as won't do; reopen it first");
+  if (runs.some((r) => r.ticketId === t.id && r.stage === 'build')) throw new ApiError(400, 'invalid request: building has started; rounds can no longer be changed');
+  const r = find(rounds, (x) => x.ticketId === t.id && x.n === +m[2], 'round');
+  if (r.purpose === 'spend_cap') throw new ApiError(400, 'invalid request: a spend-cap round cannot be changed');
+  if (!r.completedAt) throw new ApiError(400, `invalid request: round ${r.n} is still open`);
+  const run = activeRun(t.id);
+  if (run) run.status = 'stopped';
+  for (let i = rounds.length - 1; i >= 0; i--) if (rounds[i].ticketId === t.id && rounds[i].n > r.n) rounds.splice(i, 1);
+  delete r.completedAt;
+  if (r.stage === 'explore' || r.stage === 'design') {
+    delete t.requirement;
+    delete t.decisions;
+    delete prototypes[t.id];
+  }
+  t.status = 'needs_input';
+  t.stage = r.stage;
+  t.statusNote = `changing round ${r.n}`;
+  touch(t);
+  return { round: r, completed: false, ticket: t };
+});
 on('POST', '/api/tickets/(\\d+)/message', (m, b) => {
   const run = activeRun(+m[1]);
   if (!run) throw new ApiError(409, 'no active run');

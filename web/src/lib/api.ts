@@ -152,6 +152,8 @@ export const api = {
     call<{ links: TicketLink[] | null }>('POST', `/api/tickets/${id}/links`, { to, kind }),
   removeLink: (id: number, linkId: number) =>
     call<{ links: TicketLink[] | null }>('DELETE', `/api/tickets/${id}/links/${linkId}`),
+  /** Rewinds the ticket to a submitted round: it reopens with its answers, later rounds and their work are discarded. */
+  rewindRound: (id: number, round: number) => call<AnswerResult>('POST', `/api/tickets/${id}/rounds/${round}/rewind`),
   /** Completes a fully answered round: its answers lock and the next run starts. */
   submitRound: (id: number, round: number) => call<AnswerResult>('POST', `/api/tickets/${id}/rounds/${round}/submit`),
   message: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/tickets/${id}/message`, { text }),

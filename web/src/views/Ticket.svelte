@@ -267,7 +267,7 @@
       {#if detail.prototypes?.length}
         <Prototypes {ticketId} prototypes={detail.prototypes} preview={detail.preview} onchange={load} />
       {/if}
-      <QuestionsTab rounds={detail.rounds} {onsaved} />
+      <QuestionsTab rounds={detail.rounds} {detail} {onsaved} onrewound={load} />
     {:else if tab === 'log'}
       <LogTab {ticketId} runs={detail.runs} />
     {:else if tab === 'proof'}
