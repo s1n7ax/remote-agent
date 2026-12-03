@@ -410,6 +410,11 @@ label.field {
   padding: 1px 5px;
   border-radius: 4px;
 }
+.md pre,
+.md table {
+  /* A wide block scrolls inside itself; it never widens the page. */
+  contain: inline-size;
+}
 .md pre {
   background: var(--sunken);
   padding: 10px 12px;
