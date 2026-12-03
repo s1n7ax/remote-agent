@@ -35,7 +35,7 @@
     {#each settings as s (s)}<span class="badge">{s}</span>{/each}
   </div>
   {#if draft.ticketId}
-    <p class="done">Created <a href={href({ name: 'ticket', projectId: project.id, ticketId: draft.ticketId, tab: 'questions' })}>#{draft.ticketId}</a></p>
+    <p class="done">Created <a href={href({ name: 'ticket', projectId: project.id, ticketId: draft.ticketId, tab: '' })}>#{draft.ticketId}</a></p>
   {:else if draft.replacedBy}
     <p class="muted small">Replaced by a newer draft below; this one can no longer be created.</p>
   {:else}
