@@ -1,14 +1,14 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import { clock, relative } from '../lib/format';
-  import { href } from '../lib/router.svelte';
+  import { defaultTab, href } from '../lib/router.svelte';
   import type { Ticket } from '../lib/types';
 
   let { t }: { t: Ticket } = $props();
   const attention = $derived(t.status === 'needs_input');
 </script>
 
-<a class={['card', { attention }]} href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: attention ? 'questions' : 'log' })}>
+<a class={['card', { attention }]} href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })}>
   {#if attention}
     <div class="ask">
       <span>Waiting for your answers</span>

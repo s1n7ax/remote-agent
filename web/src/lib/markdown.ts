@@ -30,6 +30,6 @@ export function renderMarkdown(src: string | undefined): string {
 export function linkTickets(md: string, projectId: number): string {
   return md
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/(^|[^[\w/&#])#(\d+)\b(?!\])/g, `$1[#$2](#/p/${projectId}/t/$2/questions)`)))
+    .map((part, i) => (i % 2 ? part : part.replace(/(^|[^[\w/&#])#(\d+)\b(?!\])/g, `$1[#$2](#/p/${projectId}/t/$2)`)))
     .join('');
 }
