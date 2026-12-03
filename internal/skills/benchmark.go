@@ -93,7 +93,13 @@ func (b *Bench) Start(ctx context.Context, names []string) ([]string, error) {
 	b.running = true
 	b.mu.Unlock()
 
-	list, err := b.m.List(ctx)
+	// The version runs use now, without looking for a newer one.
+	snap, err := b.m.current(ctx)
+	if err != nil {
+		b.done()
+		return nil, err
+	}
+	all, err := list(snap)
 	if err != nil {
 		b.done()
 		return nil, err
@@ -103,7 +109,7 @@ func (b *Bench) Start(ctx context.Context, names []string) ([]string, error) {
 		want[n] = true
 	}
 	var targets []string
-	for _, s := range list {
+	for _, s := range all {
 		if s.HasEvals && (len(want) == 0 || want[s.Name]) {
 			targets = append(targets, s.Name)
 		}
@@ -111,11 +117,6 @@ func (b *Bench) Start(ctx context.Context, names []string) ([]string, error) {
 	if len(targets) == 0 {
 		b.done()
 		return nil, fmt.Errorf("%w: no skill with evals matches", ErrInvalid)
-	}
-	snap, err := b.m.Snapshot(ctx)
-	if err != nil {
-		b.done()
-		return nil, err
 	}
 	env, err := b.Env(ctx)
 	if err != nil {

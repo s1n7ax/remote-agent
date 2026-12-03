@@ -137,6 +137,8 @@ describe('routes', () => {
     await api.deleteSchedule(3);
     await api.patchAccount(2, { priority: 0 });
     await api.updateSettings({ dailyCapUsd: 5 });
+    await api.updateSettings({ skillsRepo: 'me/skills' });
+    await api.skillsStatus();
     await api.setNotifications({ pr_ready: false });
     await api.merge(1, 52);
     await api.startPreview(101, 'A');
@@ -146,6 +148,8 @@ describe('routes', () => {
       'DELETE /api/schedules/3 ',
       'PATCH /api/accounts/2 {"priority":0}',
       'PUT /api/settings {"dailyCapUsd":5}',
+      'PUT /api/settings {"skillsRepo":"me/skills"}',
+      'GET /api/skills/status ',
       'PUT /api/notifications {"prefs":{"pr_ready":false}}',
       'POST /api/projects/1/pulls/52/merge {}',
       'POST /api/tickets/101/preview {"prototype":"A"}',

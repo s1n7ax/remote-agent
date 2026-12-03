@@ -3,31 +3,30 @@
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
-  import { errorText } from '../lib/format';
-  import { href, router } from '../lib/router.svelte';
-  import type { BenchmarkResult, SkillSummary } from '../lib/types';
+  import { errorText, relative } from '../lib/format';
+  import { href } from '../lib/router.svelte';
+  import type { BenchmarkResult, SkillSummary, SkillsStatus } from '../lib/types';
 
   let { skill, file }: { skill?: string; file?: string } = $props();
 
   let skills = $state<SkillSummary[] | null>(null);
+  let status = $state<SkillsStatus>({});
   let error = $state<string | null>(null);
   let bench = $state<BenchmarkResult[]>([]);
   let poll: ReturnType<typeof setTimeout> | undefined;
   let benching = $state(false);
 
   let content = $state('');
-  let original = $state('');
-  let message = $state('');
   let loadingFile = $state(false);
-  let saving = $state(false);
 
   const current = $derived(skills?.find((s) => s.name === skill));
   const path = $derived(file ?? (current?.files.includes('SKILL.md') ? 'SKILL.md' : current?.files[0]));
-  const dirty = $derived(content !== original);
 
+  // Skills are read-only here: they come from the skills repo (changed
+  // through PRs on it) or are the built-in skills of this app version.
   async function load() {
     try {
-      skills = (await api.skills()) ?? [];
+      [skills, status] = await Promise.all([api.skills().then((l) => l ?? []), api.skillsStatus()]);
       error = null;
     } catch (e) {
       error = errorText(e);
@@ -45,25 +44,10 @@
     loadingFile = true;
     api
       .skillFile(name, p)
-      .then((f) => {
-        content = original = f.content;
-        message = `skills(${name}): update ${p}`;
-      })
+      .then((f) => (content = f.content))
       .catch((e) => app.notify(errorText(e), 'error'))
       .finally(() => (loadingFile = false));
   });
-
-  async function save() {
-    if (!skill || !path) return;
-    saving = true;
-    const res = await app.attempt(() => api.saveSkillFile(skill!, path!, content, message.trim()));
-    saving = false;
-    if (res) {
-      original = content;
-      app.notify(`Committed ${res.commit.slice(0, 7)} — the next run uses it`);
-      load();
-    }
-  }
 
   const running = $derived(bench.some((r) => r.status === 'running'));
 
@@ -92,24 +76,30 @@
     }
   }
 
-  // One tap removes (a commit in the skills repo); the toast offers Undo,
-  // which restores the skill from the commit before the removal.
-  async function remove(name: string) {
-    const res = await app.attempt(() => api.deleteSkill(name));
-    if (!res) return;
-    await load();
-    if (skill === name) router.go({ name: 'skills' });
-    app.notify(`Removed ${name}`, 'ok', {
-      label: 'Undo',
-      run: async () => {
-        if (await app.attempt(() => api.restoreSkill(name, res.commit), `Restored ${name}`)) await load();
-      },
-    });
-  }
-
   const pct = (n: number) => `${Math.round(n * 100)}%`;
   const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(Math.round(n * 100))}`;
 </script>
+
+{#snippet source()}
+  <section class="panel source" aria-label="Where the skills come from">
+    {#if status.repo && status.commit}
+      <p class="small">
+        From <a href="https://github.com/{status.repo}" target="_blank" rel="noreferrer"><strong>{status.repo}</strong></a> at
+        <a class="mono" href="https://github.com/{status.repo}/commit/{status.commit}" target="_blank" rel="noreferrer">{status.commit.slice(0, 7)}</a>,
+        fetched <time datetime={status.fetchedAt} title={status.fetchedAt}>{relative(status.fetchedAt)}</time>.
+      </p>
+      <p class="muted small">Read-only. Change skills through a ticket or PR on {status.repo}; every run that starts after a merge gets it.</p>
+    {:else if status.repo}
+      <p class="small">From <strong>{status.repo}</strong>, but no working commit was fetched yet, so runs use the built-in skills.</p>
+    {:else}
+      <p class="small">The built-in skills of this app version.</p>
+      <p class="muted small">Read-only. To change skills through PRs, set a skills repo in <a href={href({ name: 'settings' })}>Settings</a>.</p>
+    {/if}
+    {#if status.warning}
+      <p class="warning small" role="alert">{status.warning}</p>
+    {/if}
+  </section>
+{/snippet}
 
 <div class="page">
   {#if error}
@@ -118,20 +108,13 @@
     <p class="muted">Loading…</p>
   {:else if skill && current}
     <a class="back" href={href({ name: 'skills' })}><Icon name="back" size={18} /> Skills</a>
-    <div class="row spread">
-      <h1>{current.name}</h1>
-      <button class="btn small danger" type="button" onclick={() => current && remove(current.name)}>Remove</button>
-    </div>
+    <h1>{current.name}</h1>
     <nav class="files" aria-label="Files">
       {#each current.files as f (f)}
         <a class={['mono', { on: f === path }]} href={href({ name: 'skills', skill: current.name, file: f })}>{f}</a>
       {/each}
     </nav>
-    <textarea class="editor mono" bind:value={content} spellcheck="false" autocapitalize="off" disabled={loadingFile} aria-label="Contents of {path}"></textarea>
-    <div class="commit">
-      <label class="field grow">Commit message <input type="text" bind:value={message} /></label>
-      <button class="btn primary" type="button" disabled={!dirty || saving || !message.trim()} onclick={save}>{saving ? 'Committing…' : 'Save & commit'}</button>
-    </div>
+    <pre class="viewer mono" aria-label="Contents of {path}" aria-busy={loadingFile}>{content}</pre>
   {:else if skill}
     <div class="empty"><p>No skill named “{skill}”.</p><a class="btn" href={href({ name: 'skills' })}>All skills</a></div>
   {:else}
@@ -139,6 +122,7 @@
       <h1>Skills</h1>
       <button class="btn small" type="button" disabled={benching || running} onclick={runBench}>{running ? 'Benchmark running…' : 'Run benchmark'}</button>
     </div>
+    {@render source()}
     {#if bench.length}
       <section class="panel">
         <h2>With vs. without skill</h2>
@@ -173,10 +157,9 @@
             <span class="muted small">{s.description}</span>
           </a>
           {#if s.hasEvals}<span class="badge">evals</span>{/if}
-          <button class="icon-btn" type="button" aria-label="Remove {s.name}" onclick={() => remove(s.name)}><Icon name="trash" size={18} /></button>
         </li>
       {:else}
-        <li class="muted">No skills in the repo.</li>
+        <li class="muted">No skills in this version.</li>
       {/each}
     </ul>
   {/if}
@@ -211,23 +194,33 @@
     border-color: var(--ink);
     color: var(--ink);
   }
-  .editor {
+  .viewer {
+    margin: 0;
     min-height: 52dvh;
+    padding: 12px;
     font-size: 14px;
     line-height: 1.5;
     tab-size: 2;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-m);
     /* Skills are prose; wrap so nothing runs off a phone screen. */
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .commit {
-    display: flex;
-    gap: 8px;
-    align-items: flex-end;
-    flex-wrap: wrap;
+  .source {
+    display: grid;
+    gap: 6px;
   }
-  .commit .field {
-    min-width: 220px;
+  .source p {
+    margin: 0;
+  }
+  .warning {
+    padding: 8px 10px;
+    border-radius: var(--r-s);
+    background: var(--bad-soft);
+    color: var(--bad);
+    overflow-wrap: anywhere;
   }
   table {
     width: 100%;
@@ -269,7 +262,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 6px 6px 14px;
+    padding: 6px 14px;
     border-bottom: 1px solid var(--line);
   }
   .list li:last-child {

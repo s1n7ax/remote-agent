@@ -346,7 +346,8 @@ export type NotifyEvent =
   | 'job_done'
   | 'merged'
   | 'manager_notice'
-  | 'github_token';
+  | 'github_token'
+  | 'skills_update';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -358,6 +359,7 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   merged: 'PR merged',
   manager_notice: 'Manager notices a problem',
   github_token: 'GitHub token problems',
+  skills_update: 'Skills could not be updated',
 };
 
 // ---- API envelopes (internal/api/handlers.go) ----
@@ -372,6 +374,8 @@ export interface Settings {
   spentTodayUsd: number;
   openrouterConfigured: boolean;
   piModels: string[] | null;
+  /** The skills repo ("owner/name"); empty when runs use the built-in skills. */
+  skillsRepo: string;
 }
 
 /** The running live prototype preview (one at a time). */
@@ -485,6 +489,17 @@ export interface SkillSummary {
   agents?: boolean;
 }
 
+/** GET /api/skills/status (skills.Status): the version runs use. Empty when they use the built-in skills. */
+export interface SkillsStatus {
+  repo?: string;
+  /** The working commit runs use; absent means the built-in skills. */
+  commit?: string;
+  fetchedAt?: string;
+  checkedAt?: string;
+  /** Why runs do not use the latest commit. */
+  warning?: string;
+}
+
 /** One skill's latest ablation benchmark (skills.Result). */
 export interface BenchmarkResult {
   skill: string;
@@ -550,6 +565,8 @@ export interface SettingsPatch {
   dailyCapUsd?: number;
   ticketCapUsd?: number;
   piModels?: string[];
+  /** Sets the skills repo; "" goes back to the built-in skills. */
+  skillsRepo?: string;
 }
 
 /** Server-sent events on /api/events: `event: <type>`, data = orchestrator.Message. */

@@ -43,6 +43,9 @@ type activeRun struct {
 	// checkout was put at before the run started: the commit it tests, and
 	// the only one a PASS may mark verified.
 	startSHA string
+	// skillsWarning says why the run's skills are not the latest commit of
+	// the skills repo; written at the top of its log.
+	skillsWarning string
 
 	// updated lists the dependency links whose merge the run's prompt asks
 	// it to bring in; cleared once the run started.
@@ -232,6 +235,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	} else {
 		o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
 	}
+	if ar.skillsWarning != "" {
+		o.event(ctx, ar, domain.EventSystem, "skills not updated: "+ar.skillsWarning)
+	}
 
 	o.wg.Add(1)
 	go func() {
@@ -372,11 +378,11 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 
 	var skillsDir string
 	if o.skills != nil {
-		dir, err := o.skills.Snapshot(ctx)
+		dir, warning, err := o.skills.Snapshot(ctx)
 		if err != nil {
 			return agent.Spec{}, fmt.Errorf("skills snapshot: %w", err)
 		}
-		skillsDir = dir
+		skillsDir, ar.skillsWarning = dir, warning
 		links := map[string]string{
 			filepath.Join(cfgRel, "skills"):         dir,
 			filepath.Join(cfgRel, "agents"):         filepath.Join(dir, "agents"),

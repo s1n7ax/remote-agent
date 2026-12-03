@@ -19,6 +19,8 @@
   let ghBusy = $state(false);
   let dailyCap = $derived(s.settings.dailyCapUsd);
   let ticketCap = $derived(s.settings.ticketCapUsd);
+  let skillsRepo = $derived(s.settings.skillsRepo ?? '');
+  let skillsBusy = $state(false);
   let testing = $state(false);
   let prefs = $state<NotificationPrefs | null>(null);
   let device = $state<'unknown' | 'on' | 'off' | 'unsupported'>('unknown');
@@ -111,6 +113,23 @@
       'Limits saved',
     );
     if (res && app.state) app.state.settings = res;
+  }
+
+  // Saving checks the repo right away (a token reaches it, its latest
+  // commit holds the stage skills); a refusal says why and changes nothing.
+  async function saveSkillsRepo(repo: string) {
+    skillsBusy = true;
+    const res = await app.attempt(
+      () => api.updateSettings({ skillsRepo: repo }),
+      repo ? `Runs now use the skills from ${repo}` : 'Runs now use the built-in skills',
+    );
+    skillsBusy = false;
+    if (res && app.state) app.state.settings = res;
+  }
+
+  function submitSkillsRepo(e: SubmitEvent) {
+    e.preventDefault();
+    saveSkillsRepo(skillsRepo.trim());
   }
 
   async function saveTimeout(e: SubmitEvent, p: Project) {
@@ -227,6 +246,24 @@
       <button class="btn" type="submit" disabled={ghBusy || !ghToken.trim()}>Add GitHub token</button>
     </form>
   </section>
+
+  <form class="panel" onsubmit={submitSkillsRepo}>
+    <h2>Skills repo</h2>
+    <p class="muted small">
+      Every run takes its skills and subagents from the latest commit on this GitHub repository’s default branch, fetched with the token that reaches its owner.
+      {#if s.settings.skillsRepo}Runs now use <strong>{s.settings.skillsRepo}</strong>.{:else}None is set, so runs use the built-in skills of this app version.{/if}
+    </p>
+    <label class="field">
+      Repository
+      <input type="text" bind:value={skillsRepo} placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+    </label>
+    <div class="row wrap">
+      <button class="btn" type="submit" disabled={skillsBusy || !skillsRepo.trim() || skillsRepo.trim() === s.settings.skillsRepo}>{skillsBusy ? 'Checking…' : 'Save'}</button>
+      {#if s.settings.skillsRepo}
+        <button class="btn" type="button" disabled={skillsBusy} onclick={() => saveSkillsRepo('')}>Use the built-in skills</button>
+      {/if}
+    </div>
+  </form>
 
   <section class="panel">
     <h2>OpenRouter (Pi)</h2>

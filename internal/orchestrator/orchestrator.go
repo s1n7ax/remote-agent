@@ -23,9 +23,10 @@ type Notifier interface {
 
 // Skills provides the skills snapshot a run mounts.
 type Skills interface {
-	// Snapshot returns a directory holding the current skills (one
-	// subdirectory per skill, plus agents/).
-	Snapshot(ctx context.Context) (string, error)
+	// Snapshot returns a directory holding the skills a starting run uses
+	// (one subdirectory per skill, plus agents/), which never changes, and
+	// a warning when they are not the latest version.
+	Snapshot(ctx context.Context) (dir, warning string, err error)
 }
 
 // Options wires an orchestrator.

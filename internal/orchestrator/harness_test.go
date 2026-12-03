@@ -90,9 +90,9 @@ func (n *recNotifier) count(ev domain.NotifyEvent) int {
 
 // ---------------------------------------------------------------- skills
 
-type skillsStub struct{ dir string }
+type skillsStub struct{ dir, warning string }
 
-func (s skillsStub) Snapshot(context.Context) (string, error) { return s.dir, nil }
+func (s skillsStub) Snapshot(context.Context) (string, string, error) { return s.dir, s.warning, nil }
 
 // ---------------------------------------------------------------- GitHub
 
@@ -537,7 +537,7 @@ func newHarness(t *testing.T, opts ...harnessOpt) *harness {
 	o := Options{
 		Config: cfg, Store: st, GitHub: h.gh,
 		Runners:  map[domain.AgentKind]agent.Runner{domain.AgentClaude: h.runner, domain.AgentPi: h.runner, domain.AgentFake: h.runner},
-		Notifier: h.notes, Skills: skillsStub{skills},
+		Notifier: h.notes, Skills: skillsStub{dir: skills},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now: h.clock.Now,
 		Register: func(ri RunInfo) (string, error) {

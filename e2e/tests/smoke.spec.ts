@@ -162,19 +162,23 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect.poll(async () => (await ticket(request, id)).status).toBe('done');
 });
 
-test('one tap removes a skill and Undo brings it back', async ({ page, request }) => {
+test('the Skills tab shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
   await page.goto(`/#/login?token=${token}`);
   await page.goto('/#/skills');
-  const remove = page.getByRole('button', { name: 'Remove todo-comments' });
-  await expect(remove).toBeVisible();
-  await remove.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Removed todo-comments' })).toBeVisible();
-  await expect(remove).toHaveCount(0);
-  const names = async () => ((await (await request.get('/api/skills', { headers })).json()) as { name: string }[]).map((s) => s.name);
-  expect(await names()).not.toContain('todo-comments');
-  await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(remove).toBeVisible();
-  expect(await names()).toContain('todo-comments');
+  await expect(page.getByText('The built-in skills of this app version.')).toBeVisible();
+  const skill = page.getByRole('link', { name: /todo-comments/ });
+  await expect(skill).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  await skill.click();
+  await expect(page.getByLabel('Contents of SKILL.md')).toContainText('name: todo-comments');
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /commit/i })).toHaveCount(0);
+  const del = await request.delete('/api/skills/todo-comments', { headers });
+  expect(del.status()).toBe(409);
+  const put = await request.put('/api/skills/todo-comments/files/SKILL.md', { headers, data: { content: 'x' } });
+  expect(put.status()).toBe(409);
+  const names = ((await (await request.get('/api/skills', { headers })).json()) as { name: string }[]).map((s) => s.name);
+  expect(names).toContain('todo-comments');
 });
 
 test("won't do closes a ticket and its issue, and Reopen brings it back", async ({ page, request }) => {
