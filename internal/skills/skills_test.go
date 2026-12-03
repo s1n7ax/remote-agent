@@ -26,81 +26,353 @@ func seed(t *testing.T) string {
 	return dir
 }
 
-func TestEditCommitSnapshotDelete(t *testing.T) {
+// fakeRemote serves repositories from local bare repos under root, as
+// owner/name.git; down makes every call fail like an unreachable GitHub.
+type fakeRemote struct {
+	root   string
+	branch string
+	down   bool
+	calls  int
+}
+
+func (f *fakeRemote) DefaultBranch(_ context.Context, repo string) (string, error) {
+	f.calls++
+	if f.down {
+		return "", errors.New("dial tcp: github.com: no route to host")
+	}
+	if _, err := os.Stat(filepath.Join(f.root, repo+".git")); err != nil {
+		return "", errors.New("no GitHub token reaches " + strings.Split(repo, "/")[0] + " — add one in Settings")
+	}
+	return f.branch, nil
+}
+
+func (f *fakeRemote) Fetch(ctx context.Context, repo, dir string) error {
+	if f.down {
+		return errors.New("dial tcp: github.com: no route to host")
+	}
+	_, err := git(ctx, dir, nil, "fetch", "-q", "--prune", "--", filepath.Join(f.root, repo+".git"), "+refs/heads/*:refs/remotes/origin/*")
+	return err
+}
+
+type memSettings map[string]string
+
+func (s memSettings) Setting(_ context.Context, key string) (string, bool, error) {
+	v, ok := s[key]
+	return v, ok, nil
+}
+
+func (s memSettings) SetSetting(_ context.Context, key, value string) error {
+	s[key] = value
+	return nil
+}
+
+// skillsRepo is a work tree pushing to a bare repo the fakeRemote serves.
+type skillsRepo struct {
+	t    *testing.T
+	work string
+}
+
+func newSkillsRepo(t *testing.T, f *fakeRemote, repo string) *skillsRepo {
+	t.Helper()
 	ctx := context.Background()
-	root := t.TempDir()
-	m := New(filepath.Join(root, "repo"), filepath.Join(root, "snaps"), seed(t))
-	if err := m.Init(ctx); err != nil {
+	bare := filepath.Join(f.root, repo+".git")
+	if err := os.MkdirAll(bare, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	r := &skillsRepo{t: t, work: t.TempDir()}
+	for _, c := range [][]string{{bare, "init", "-q", "--bare", "-b", f.branch}, {r.work, "init", "-q", "-b", f.branch}, {r.work, "remote", "add", "origin", bare}} {
+		if _, err := git(ctx, c[0], nil, c[1:]...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range Required {
+		r.write(name+"/SKILL.md", "---\nname: "+name+"\ndescription: The "+name+" skill\n---\n")
+	}
+	r.write("agents/worker.md", "---\nname: worker\n---\n")
+	r.write("questions/evals/case1/prompt.md", "x")
+	r.commit("seed")
+	return r
+}
+
+func (r *skillsRepo) write(file, content string) {
+	p := filepath.Join(r.work, file)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// commit commits everything and pushes; it returns the commit.
+func (r *skillsRepo) commit(msg string) string {
+	ctx := context.Background()
+	for _, args := range [][]string{{"add", "-A"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", msg},
+		{"push", "-q", "origin", "HEAD"}} {
+		if _, err := git(ctx, r.work, nil, args...); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	sha, err := git(ctx, r.work, nil, "rev-parse", "HEAD")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return sha
+}
+
+func newManager(t *testing.T, builtin string) (*Manager, *fakeRemote, memSettings) {
+	t.Helper()
+	root := t.TempDir()
+	f := &fakeRemote{root: t.TempDir(), branch: "trunk"}
+	st := memSettings{}
+	return New(builtin, filepath.Join(root, "clone"), filepath.Join(root, "snaps"), f, st), f, st
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// With no skills repo, runs and the Skills tab use the built-in skills.
+func TestBuiltinWithoutRepo(t *testing.T) {
+	ctx := context.Background()
+	builtin := seed(t)
+	m, f, _ := newManager(t, builtin)
+	dir, warn, err := m.Snapshot(ctx)
+	if err != nil || dir != builtin || warn != "" || f.calls != 0 {
+		t.Fatalf("snapshot = %q %q %v, %d GitHub calls", dir, warn, err, f.calls)
 	}
 	list, err := m.List(ctx)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
-	var q Skill
-	for _, s := range list {
-		if s.Name == "questions" {
-			q = s
+	if got, err := m.Read(ctx, "questions", "SKILL.md"); err != nil || !strings.Contains(got, "Ask good questions") {
+		t.Fatalf("read = %q %v", got, err)
+	}
+}
+
+// Every run start looks for a new commit; a run keeps the files it started with.
+func TestRunsFollowTheDefaultBranch(t *testing.T) {
+	ctx := context.Background()
+	m, f, _ := newManager(t, seed(t))
+	r := newSkillsRepo(t, f, "me/skills")
+	first := r.commit("one more")
+	st, err := m.SetRepo(ctx, "me/skills")
+	if err != nil || st.Commit != first || st.Repo != "me/skills" || st.FetchedAt == nil {
+		t.Fatalf("set = %+v, %v", st, err)
+	}
+	dir1, warn, err := m.Snapshot(ctx)
+	if err != nil || warn != "" || filepath.Base(dir1) != first {
+		t.Fatalf("snapshot = %q %q %v", dir1, warn, err)
+	}
+	if got := read(t, filepath.Join(dir1, "agents", "worker.md")); got != "---\nname: worker\n---\n" {
+		t.Fatalf("agents = %q", got)
+	}
+
+	r.write("ship/SKILL.md", "---\nname: ship\ndescription: v2\n---\n")
+	second := r.commit("ship v2")
+	dir2, warn, err := m.Snapshot(ctx)
+	if err != nil || warn != "" || filepath.Base(dir2) != second {
+		t.Fatalf("after a new commit: %q %q %v", dir2, warn, err)
+	}
+	if got := read(t, filepath.Join(dir2, "ship", "SKILL.md")); !strings.Contains(got, "v2") {
+		t.Fatalf("new snapshot %q", got)
+	}
+	if got := read(t, filepath.Join(dir1, "ship", "SKILL.md")); strings.Contains(got, "v2") {
+		t.Fatal("the running version changed")
+	}
+	if got, _ := m.Read(ctx, "ship", "SKILL.md"); !strings.Contains(got, "v2") {
+		t.Fatalf("the Skills tab shows %q", got)
+	}
+	if st, _ := m.Status(ctx); st.Commit != second || st.Warning != "" {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+// A commit missing a stage skill is not used: runs keep the last working one,
+// and the warning names the skill and the commit.
+func TestCommitMissingAStageSkillIsNotUsed(t *testing.T) {
+	ctx := context.Background()
+	m, f, _ := newManager(t, seed(t))
+	r := newSkillsRepo(t, f, "me/skills")
+	good := r.commit("good")
+	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
+		t.Fatal(err)
+	}
+	notes := 0
+	m.Notify = func(context.Context, string, string) { notes++ }
+	if err := os.RemoveAll(filepath.Join(r.work, "verify")); err != nil {
+		t.Fatal(err)
+	}
+	bad := r.commit("drop verify")
+	dir, warn, err := m.Snapshot(ctx)
+	if err != nil || filepath.Base(dir) != good {
+		t.Fatalf("snapshot = %q %v", dir, err)
+	}
+	if !strings.Contains(warn, "commit "+bad[:7]+" of me/skills is missing the verify skill") || !strings.Contains(warn, good[:7]) {
+		t.Fatalf("warning %q", warn)
+	}
+	if _, w, _ := m.Snapshot(ctx); w != warn || notes != 1 {
+		t.Fatalf("second run: warning %q, %d notifications", w, notes)
+	}
+	if st, _ := m.Status(ctx); st.Warning != warn || st.Commit != good {
+		t.Fatalf("status %+v", st)
+	}
+	r.write("verify/SKILL.md", "---\nname: verify\n---\n")
+	fixed := r.commit("bring verify back")
+	if dir, warn, _ := m.Snapshot(ctx); filepath.Base(dir) != fixed || warn != "" {
+		t.Fatalf("after the fix: %q %q", dir, warn)
+	}
+}
+
+// With GitHub unreachable a run starts with the last fetched version and a
+// warning; the user is notified once, not per run.
+func TestGitHubDownKeepsTheLastVersion(t *testing.T) {
+	ctx := context.Background()
+	m, f, st := newManager(t, seed(t))
+	r := newSkillsRepo(t, f, "me/skills")
+	good := r.commit("good")
+	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	m.Notify = func(_ context.Context, title, body string) { notes = append(notes, title+": "+body) }
+	f.down = true
+	for range 2 {
+		dir, warn, err := m.Snapshot(ctx)
+		if err != nil || filepath.Base(dir) != good {
+			t.Fatalf("snapshot = %q %v", dir, err)
+		}
+		if !strings.Contains(warn, "Could not update the skills from me/skills") || !strings.Contains(warn, "Runs keep using commit "+good[:7]) {
+			t.Fatalf("warning %q", warn)
 		}
 	}
-	if q.Description != "Ask good questions" || !q.HasEvals {
-		t.Fatalf("questions = %+v", q)
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "Skills could not be updated: ") {
+		t.Fatalf("notifications %q", notes)
 	}
-	snap1, err := m.Snapshot(ctx)
-	if err != nil {
+	// A restart keeps the last working version.
+	m2 := New(m.builtin, m.cloneDir, m.snapDir, f, st)
+	if dir, _, err := m2.Snapshot(ctx); err != nil || filepath.Base(dir) != good {
+		t.Fatalf("after restart %q %v", dir, err)
+	}
+	f.down = false
+	if _, warn, _ := m.Snapshot(ctx); warn != "" {
+		t.Fatalf("warning stays after GitHub is back: %q", warn)
+	}
+}
+
+// With no working version yet, runs use the built-in skills and are told so.
+func TestNoWorkingVersionYetUsesBuiltin(t *testing.T) {
+	ctx := context.Background()
+	builtin := seed(t)
+	m, f, st := newManager(t, builtin)
+	st[SettingRepo] = "me/skills" // set, but never fetched
+	f.down = true
+	dir, warn, err := m.Snapshot(ctx)
+	if err != nil || dir != builtin || !strings.Contains(warn, "built-in skills") {
+		t.Fatalf("snapshot = %q %q %v", dir, warn, err)
+	}
+}
+
+// Saving a skills repo checks it right away; a refused save changes nothing.
+func TestSetRepoRefusals(t *testing.T) {
+	ctx := context.Background()
+	m, f, st := newManager(t, seed(t))
+	r := newSkillsRepo(t, f, "me/skills")
+	good := r.commit("good")
+	if _, err := m.SetRepo(ctx, "https://example.com/x"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "owner/name") {
+		t.Fatalf("bad name: %v", err)
+	}
+	if _, err := m.SetRepo(ctx, "someone/skills"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "no GitHub token reaches someone") {
+		t.Fatalf("no token: %v", err)
+	}
+	other := newSkillsRepo(t, f, "me/broken")
+	if err := os.RemoveAll(filepath.Join(other.work, "ship")); err != nil {
 		t.Fatal(err)
 	}
-	sha, err := m.Write(ctx, "questions", "SKILL.md", "---\nname: questions\ndescription: v2\n---\n", "")
-	if err != nil || sha == "" {
-		t.Fatalf("write: %v", err)
+	other.commit("no ship")
+	if _, err := m.SetRepo(ctx, "me/broken"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "missing the ship skill") {
+		t.Fatalf("invalid repo: %v", err)
 	}
-	snap2, _ := m.Snapshot(ctx)
-	if snap1 == snap2 {
-		t.Fatal("snapshot did not change after an edit")
+	if st[SettingRepo] != "" {
+		t.Fatalf("a refused save was stored: %q", st[SettingRepo])
 	}
-	got, _ := os.ReadFile(filepath.Join(snap2, "questions", "SKILL.md"))
-	if string(got) != "---\nname: questions\ndescription: v2\n---\n" {
-		t.Fatalf("snapshot content %q", got)
-	}
-	old, _ := os.ReadFile(filepath.Join(snap1, "questions", "SKILL.md"))
-	if string(old) == string(got) {
-		t.Fatal("old snapshot was modified")
-	}
-	if _, err := m.Delete(ctx, "questions", ""); err != nil {
+	if _, err := m.SetRepo(ctx, "me/skills.git"); err != nil {
 		t.Fatal(err)
 	}
-	list, _ = m.List(ctx)
-	if len(list) != 1 {
-		t.Fatalf("after delete %+v", list)
+	if _, err := m.SetRepo(ctx, "me/broken"); err == nil {
+		t.Fatal("broken repo accepted")
 	}
-	removed, _ := m.git(ctx, "rev-parse", "HEAD")
-	if _, err := m.Restore(ctx, "questions", removed); err != nil {
+	if s, _ := m.Status(ctx); s.Repo != "me/skills" || s.Commit != good {
+		t.Fatalf("a refused change replaced the repo: %+v", s)
+	}
+	if dir, _, err := m.Snapshot(ctx); err != nil || filepath.Base(dir) != good {
+		t.Fatalf("after a refused change %q %v", dir, err)
+	}
+	// Clearing goes back to the built-in skills.
+	if _, err := m.SetRepo(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ = m.List(ctx); len(list) != 2 {
-		t.Fatalf("after restore %+v", list)
+	if dir, _, _ := m.Snapshot(ctx); dir != m.builtin {
+		t.Fatalf("after clearing %q", dir)
 	}
-	if _, err := m.Restore(ctx, "questions", "HEAD; rm -rf /"); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("bad commit accepted: %v", err)
-	}
-	if _, err := m.Delete(ctx, "questions", ""); err != nil {
+}
+
+// A force push that drops the working commit from GitHub does not take it
+// from runs: the clone pins it.
+func TestWorkingCommitSurvivesAForcePush(t *testing.T) {
+	ctx := context.Background()
+	m, f, _ := newManager(t, seed(t))
+	r := newSkillsRepo(t, f, "me/skills")
+	good := r.commit("good")
+	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
 		t.Fatal(err)
 	}
-	log, _ := m.git(ctx, "log", "--oneline")
-	if n := len(strings.Split(log, "\n")); n != 5 {
-		t.Fatalf("want 5 commits, got %d:\n%s", n, log)
+	// Rewrite the branch with an unrelated commit that lacks ship/.
+	for _, args := range [][]string{{"checkout", "-q", "--orphan", "rewrite"}, {"rm", "-rq", "--cached", "ship"}} {
+		if _, err := git(ctx, r.work, nil, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(r.work, "ship")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "rewrite"},
+		{"push", "-q", "-f", "origin", "HEAD:trunk"}} {
+		if _, err := git(ctx, r.work, nil, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first run after the rewrite fetches it; then git collects what
+	// nothing references, and the next run must still get the working commit.
+	if _, _, err := m.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(m.snapDir, good)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(ctx, m.cloneDir, nil, "gc", "-q", "--prune=now"); err != nil {
+		t.Fatal(err)
+	}
+	if dir, _, err := m.Snapshot(ctx); err != nil || filepath.Base(dir) != good {
+		t.Fatalf("snapshot %q %v", dir, err)
 	}
 }
 
 func TestPathEscapesRejected(t *testing.T) {
-	m := New(t.TempDir(), t.TempDir(), "")
+	root := t.TempDir()
 	for _, c := range []struct{ name, file string }{{"../x", "SKILL.md"}, {"ok", ".git/config"}, {"ok", ""}} {
-		if _, err := m.path(c.name, c.file); !errors.Is(err, ErrInvalid) {
+		if _, err := path(root, c.name, c.file); !errors.Is(err, ErrInvalid) {
 			t.Errorf("path(%q,%q) = %v, want ErrInvalid", c.name, c.file, err)
 		}
 	}
-	p, err := m.path("ok", "../../etc/passwd")
-	if err != nil || !strings.HasPrefix(p, filepath.Join(m.dir, "ok")+"/") {
+	p, err := path(root, "ok", "../../etc/passwd")
+	if err != nil || !strings.HasPrefix(p, filepath.Join(root, "ok")+"/") {
 		t.Fatalf("traversal not contained: %s %v", p, err)
 	}
 }

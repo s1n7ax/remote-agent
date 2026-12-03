@@ -1,12 +1,15 @@
-// Package skills keeps the agents' skills in a git repository on the server:
-// listing, editing (every save is a commit), removing, snapshotting the
-// current HEAD for runs, and benchmarking skills with ablation evals.
+// Package skills provides the skills and subagent definitions runs use: the
+// latest working commit of the skills repo on GitHub when one is set (ADR
+// 0012), otherwise the built-in skills shipped with the app. It lists and
+// reads them for the Skills tab, read-only, and benchmarks them with
+// ablation evals.
 package skills
 
 import (
 	"archive/tar"
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,12 +21,35 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
-// ErrInvalid is returned for a bad skill name or path.
+// ErrInvalid is returned for a bad skill name or path, or a skills repo
+// that cannot be used.
 var ErrInvalid = errors.New("invalid skill request")
 
-var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+// Required are the stage skills the /ship flow needs. A commit of the
+// skills repo missing any of them is not used.
+var Required = []string{"ship", "requirement", "implement", "verify", "questions"}
+
+// SettingRepo is the settings key of the skills repo ("owner/name").
+const SettingRepo = "skills_repo"
+
+// settingState keeps the skills repo's Status across restarts.
+const settingState = "skills_repo_state"
+
+// goodRef pins the last working commit in the clone, so a force push on
+// GitHub cannot let git collect it while runs still use it.
+const goodRef = "refs/remote-agent/good"
+
+// fetchTimeout bounds one fetch, so a hung GitHub holds a run start for
+// half a minute at most.
+const fetchTimeout = 30 * time.Second
+
+var (
+	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	validRepo = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
+)
 
 // Skill is one skill directory (or the agents/ directory).
 type Skill struct {
@@ -34,64 +60,353 @@ type Skill struct {
 	Agents      bool     `json:"agents,omitempty"` // the agents/ directory
 }
 
-// Manager owns the skills repository.
+// Remote reaches the skills repo on GitHub with the token of its owner;
+// the token never leaves it (ADR 0002, 0009).
+type Remote interface {
+	// DefaultBranch returns the name of repo's default branch.
+	DefaultBranch(ctx context.Context, repo string) (string, error)
+	// Fetch fetches every branch of repo into refs/remotes/origin/* of the
+	// clone in dir.
+	Fetch(ctx context.Context, repo, dir string) error
+}
+
+// Settings stores the skills repo and its status.
+type Settings interface {
+	Setting(ctx context.Context, key string) (string, bool, error)
+	SetSetting(ctx context.Context, key, value string) error
+}
+
+// Status is the version runs use and how it was found.
+type Status struct {
+	// Repo is the skills repo; empty means runs use the built-in skills.
+	Repo string `json:"repo,omitempty"`
+	// Commit is the working commit runs use; empty means the built-in
+	// skills (no working commit was fetched yet).
+	Commit string `json:"commit,omitempty"`
+	// FetchedAt is when Commit was last fetched as the latest commit.
+	FetchedAt *time.Time `json:"fetchedAt,omitempty"`
+	// CheckedAt is when the app last looked for new commits.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// Warning says why runs do not use the latest commit; empty when they do.
+	Warning string `json:"warning,omitempty"`
+}
+
+// Manager provides the skills runs use.
 type Manager struct {
-	dir     string // the git repository
-	snapDir string // snapshots of HEAD, one per commit
-	seed    string // default skills to start from
+	builtin  string // the built-in skills shipped with the app
+	cloneDir string // the app's own clone of the skills repo, never bound into a sandbox
+	snapDir  string // read-only exports, one per commit
 
-	mu sync.Mutex
+	// Remote fetches the skills repo; nil means no repo can be set.
+	Remote Remote
+	// Settings keeps the skills repo and its status.
+	Settings Settings
+	// Notify, when set, tells the user once when updates start failing.
+	Notify func(ctx context.Context, title, body string)
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+
+	fetchMu sync.Mutex // one fetch, and one change of the repo, at a time
+	mu      sync.Mutex // snapshot directories
 }
 
-// New returns a manager for the repository at dir, seeded from seed on first
-// use, with snapshots under snapDir.
-func New(dir, snapDir, seed string) *Manager {
-	return &Manager{dir: dir, snapDir: snapDir, seed: seed}
+// New returns a manager using the built-in skills in builtin, cloning the
+// skills repo into cloneDir and exporting snapshots under snapDir.
+func New(builtin, cloneDir, snapDir string, remote Remote, settings Settings) *Manager {
+	return &Manager{builtin: builtin, cloneDir: cloneDir, snapDir: snapDir, Remote: remote, Settings: settings}
 }
 
-// Dir returns the repository path.
-func (m *Manager) Dir() string { return m.dir }
+func (m *Manager) now() time.Time {
+	if m.Now != nil {
+		return m.Now().UTC()
+	}
+	return time.Now().UTC()
+}
 
-func (m *Manager) git(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", m.dir}, args...)...)
-	cmd.Env = append(os.Environ(),
-		"GIT_AUTHOR_NAME=remote-agent", "GIT_AUTHOR_EMAIL=remote-agent@localhost",
-		"GIT_COMMITTER_NAME=remote-agent", "GIT_COMMITTER_EMAIL=remote-agent@localhost")
-	out, err := cmd.CombinedOutput()
+func git(ctx context.Context, dir string, stdin io.Reader, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd.Stdin = stdin
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+// Repo returns the skills repo, or "" when runs use the built-in skills.
+func (m *Manager) Repo(ctx context.Context) (string, error) {
+	if m.Settings == nil {
+		return "", nil
+	}
+	repo, _, err := m.Settings.Setting(ctx, SettingRepo)
+	return repo, err
+}
+
+// Status returns the version runs use, without looking for new commits.
+func (m *Manager) Status(ctx context.Context) (Status, error) {
+	repo, err := m.Repo(ctx)
+	if err != nil || repo == "" {
+		return Status{}, err
+	}
+	return m.loadState(ctx, repo)
+}
+
+func (m *Manager) loadState(ctx context.Context, repo string) (Status, error) {
+	raw, found, err := m.Settings.Setting(ctx, settingState)
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return Status{}, err
 	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// Init creates the repository from the seed skills when it does not exist.
-func (m *Manager) Init(ctx context.Context) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, err := os.Stat(filepath.Join(m.dir, ".git")); err == nil {
-		return nil
-	}
-	if err := os.MkdirAll(m.dir, 0o755); err != nil {
-		return fmt.Errorf("create skills dir: %w", err)
-	}
-	if m.seed != "" {
-		if err := copyTree(m.seed, m.dir); err != nil {
-			return fmt.Errorf("seed skills: %w", err)
+	var st Status
+	if found && raw != "" {
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			return Status{}, fmt.Errorf("read skills status: %w", err)
 		}
 	}
-	if _, err := m.git(ctx, "init", "-q", "-b", "main"); err != nil {
-		return err
+	if st.Repo != repo {
+		st = Status{} // a status of a repo set before
 	}
-	if _, err := m.git(ctx, "add", "-A"); err != nil {
-		return err
-	}
-	_, err := m.git(ctx, "commit", "-q", "--allow-empty", "-m", "chore: seed default skills")
-	return err
+	st.Repo = repo
+	return st, nil
 }
 
-// List returns every skill, plus the agents directory when present.
+func (m *Manager) saveState(ctx context.Context, st Status) error {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return m.Settings.SetSetting(ctx, settingState, string(raw))
+}
+
+// SetRepo sets the skills repo ("owner/name") after fetching it and
+// checking its latest commit holds the Required skills; an error wrapping
+// ErrInvalid says why it cannot be used, and nothing changes. An empty repo
+// goes back to the built-in skills.
+func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
+	repo = strings.TrimSuffix(strings.TrimSpace(repo), ".git")
+	m.fetchMu.Lock()
+	defer m.fetchMu.Unlock()
+	if repo == "" {
+		if err := m.Settings.SetSetting(ctx, SettingRepo, ""); err != nil {
+			return Status{}, err
+		}
+		if err := m.Settings.SetSetting(ctx, settingState, ""); err != nil {
+			return Status{}, err
+		}
+		return Status{}, os.RemoveAll(m.cloneDir)
+	}
+	if !validRepo.MatchString(repo) {
+		return Status{}, fmt.Errorf("%w: %q is not a GitHub repository; write it as owner/name", ErrInvalid, repo)
+	}
+	if m.Remote == nil {
+		return Status{}, fmt.Errorf("%w: this server cannot reach GitHub", ErrInvalid)
+	}
+	tmp := m.cloneDir + ".new"
+	_ = os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp)
+	commit, err := m.fetch(ctx, repo, tmp)
+	if err != nil {
+		return Status{}, fmt.Errorf("%w: cannot fetch %s: %v", ErrInvalid, repo, err)
+	}
+	missing, err := m.missing(ctx, tmp, commit)
+	if err != nil {
+		return Status{}, err
+	}
+	if len(missing) > 0 {
+		return Status{}, fmt.Errorf("%w: %s", ErrInvalid, missingText(repo, commit, missing))
+	}
+	if err := os.RemoveAll(m.cloneDir); err != nil {
+		return Status{}, err
+	}
+	if err := os.Rename(tmp, m.cloneDir); err != nil {
+		return Status{}, err
+	}
+	if _, err := git(ctx, m.cloneDir, nil, "update-ref", goodRef, commit); err != nil {
+		return Status{}, err
+	}
+	now := m.now()
+	st := Status{Repo: repo, Commit: commit, FetchedAt: &now, CheckedAt: &now}
+	if err := m.saveState(ctx, st); err != nil {
+		return Status{}, err
+	}
+	return st, m.Settings.SetSetting(ctx, SettingRepo, repo)
+}
+
+// Snapshot looks for a new commit on the skills repo's default branch and
+// returns a read-only directory holding the version this run uses (one
+// subdirectory per skill, plus agents/), and a warning when that is not
+// the latest commit. The directory never changes, so a run keeps the
+// version it started with.
+func (m *Manager) Snapshot(ctx context.Context) (dir, warning string, err error) {
+	m.fetchMu.Lock()
+	defer m.fetchMu.Unlock()
+	repo, err := m.Repo(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if repo == "" {
+		dir, err := m.builtinDir()
+		return dir, "", err
+	}
+	st, err := m.loadState(ctx, repo)
+	if err != nil {
+		return "", "", err
+	}
+	was := st.Warning
+	st = m.update(ctx, st)
+	if err := m.saveState(ctx, st); err != nil {
+		return "", "", err
+	}
+	if st.Warning != "" && was == "" && m.Notify != nil {
+		m.Notify(ctx, "Skills could not be updated", st.Warning)
+	}
+	dir, err = m.dirFor(ctx, st)
+	return dir, st.Warning, err
+}
+
+// update fetches the skills repo and moves st to its latest commit when
+// that commit holds the Required skills; otherwise st keeps its commit and
+// gets a warning saying why.
+func (m *Manager) update(ctx context.Context, st Status) Status {
+	now := m.now()
+	st.CheckedAt = &now
+	commit, err := m.fetch(ctx, st.Repo, m.cloneDir)
+	if err != nil {
+		st.Warning = fmt.Sprintf("Could not update the skills from %s: %v. %s", st.Repo, err, using(st))
+		return st
+	}
+	if commit == st.Commit {
+		st.FetchedAt, st.Warning = &now, ""
+		return st
+	}
+	missing, err := m.missing(ctx, m.cloneDir, commit)
+	if err == nil && len(missing) > 0 {
+		err = errors.New(missingText(st.Repo, commit, missing))
+	}
+	if err == nil {
+		_, err = git(ctx, m.cloneDir, nil, "update-ref", goodRef, commit)
+	}
+	if err != nil {
+		st.Warning = fmt.Sprintf("%v. %s", err, using(st))
+		return st
+	}
+	st.Commit, st.FetchedAt, st.Warning = commit, &now, ""
+	return st
+}
+
+// using says which version runs use while the latest cannot be.
+func using(st Status) string {
+	if st.Commit == "" {
+		return "Runs use the built-in skills until a working commit is fetched."
+	}
+	return fmt.Sprintf("Runs keep using commit %s, fetched %s.", short(st.Commit), st.FetchedAt.Format("2006-01-02 15:04 UTC"))
+}
+
+func missingText(repo, commit string, missing []string) string {
+	s := ""
+	if len(missing) > 1 {
+		s = "s"
+	}
+	return fmt.Sprintf("commit %s of %s is missing the %s skill%s the /ship flow needs, so it is not used",
+		short(commit), repo, strings.Join(missing, ", "), s)
+}
+
+func short(commit string) string {
+	if len(commit) > 7 {
+		return commit[:7]
+	}
+	return commit
+}
+
+// fetch brings the clone in dir (created bare when missing) up to date with
+// repo and returns the commit at the tip of repo's default branch.
+func (m *Manager) fetch(ctx context.Context, repo, dir string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+		if _, err := git(ctx, dir, nil, "init", "-q", "--bare"); err != nil {
+			return "", err
+		}
+	}
+	branch, err := m.Remote.DefaultBranch(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	if err := m.Remote.Fetch(ctx, repo, dir); err != nil {
+		return "", err
+	}
+	commit, err := git(ctx, dir, nil, "rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/"+branch+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("default branch %q has no commit: %w", branch, err)
+	}
+	return commit, nil
+}
+
+// missing lists the Required skills commit has no SKILL.md for.
+func (m *Manager) missing(ctx context.Context, dir, commit string) ([]string, error) {
+	var in strings.Builder
+	for _, name := range Required {
+		fmt.Fprintf(&in, "%s:%s/SKILL.md\n", commit, name)
+	}
+	out, err := git(ctx, dir, strings.NewReader(in.String()), "cat-file", "--batch-check=%(objecttype)")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(out, "\n")
+	var missing []string
+	for i, name := range Required {
+		if i >= len(lines) || lines[i] != "blob" {
+			missing = append(missing, name)
+		}
+	}
+	return missing, nil
+}
+
+// dirFor returns the directory holding st's version: the snapshot of its
+// commit, or the built-in skills when it has none.
+func (m *Manager) dirFor(ctx context.Context, st Status) (string, error) {
+	if st.Commit == "" {
+		return m.builtinDir()
+	}
+	return m.export(ctx, st.Commit)
+}
+
+// current returns the directory of the version runs use now, without
+// looking for new commits.
+func (m *Manager) current(ctx context.Context) (string, error) {
+	st, err := m.Status(ctx)
+	if err != nil {
+		return "", err
+	}
+	return m.dirFor(ctx, st)
+}
+
+// builtinDir returns the built-in skills, or an empty skills directory when
+// the app was configured without them.
+func (m *Manager) builtinDir() (string, error) {
+	if m.builtin != "" {
+		return m.builtin, nil
+	}
+	dir := filepath.Join(m.snapDir, "none")
+	return dir, os.MkdirAll(filepath.Join(dir, "agents"), 0o755)
+}
+
+// List returns every skill of the version runs use, plus its agents
+// directory when present.
 func (m *Manager) List(ctx context.Context) ([]Skill, error) {
-	entries, err := os.ReadDir(m.dir)
+	root, err := m.current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return list(root)
+}
+
+// list returns the skills in root, plus its agents directory when present.
+func list(root string) ([]Skill, error) {
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, fmt.Errorf("list skills: %w", err)
 	}
@@ -100,10 +415,13 @@ func (m *Manager) List(ctx context.Context) ([]Skill, error) {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		dir := filepath.Join(m.dir, e.Name())
+		dir := filepath.Join(root, e.Name())
 		files, err := listFiles(dir)
 		if err != nil {
 			return nil, err
+		}
+		if len(files) == 0 {
+			continue // the agents/ directory a snapshot always has
 		}
 		s := Skill{Name: e.Name(), Files: files}
 		if e.Name() == "agents" {
@@ -166,8 +484,8 @@ func description(path string) string {
 	return ""
 }
 
-// path resolves name/file inside the repository, refusing escapes.
-func (m *Manager) path(name, file string) (string, error) {
+// path resolves name/file inside root, refusing escapes.
+func path(root, name, file string) (string, error) {
 	if !validName.MatchString(name) {
 		return "", fmt.Errorf("%w: bad skill name %q", ErrInvalid, name)
 	}
@@ -175,12 +493,16 @@ func (m *Manager) path(name, file string) (string, error) {
 	if clean == "" || strings.HasPrefix(clean, ".git") {
 		return "", fmt.Errorf("%w: bad file %q", ErrInvalid, file)
 	}
-	return filepath.Join(m.dir, name, clean), nil
+	return filepath.Join(root, name, clean), nil
 }
 
-// Read returns one file of a skill.
-func (m *Manager) Read(name, file string) (string, error) {
-	p, err := m.path(name, file)
+// Read returns one file of a skill of the version runs use.
+func (m *Manager) Read(ctx context.Context, name, file string) (string, error) {
+	root, err := m.current(ctx)
+	if err != nil {
+		return "", err
+	}
+	p, err := path(root, name, file)
 	if err != nil {
 		return "", err
 	}
@@ -191,88 +513,12 @@ func (m *Manager) Read(name, file string) (string, error) {
 	return string(raw), nil
 }
 
-// Write saves one file of a skill (creating the skill if new) and commits.
-func (m *Manager) Write(ctx context.Context, name, file, content, message string) (string, error) {
-	p, err := m.path(name, file)
-	if err != nil {
-		return "", err
-	}
+// export writes commit of the clone to a read-only directory, reused per
+// commit, so a run sees one version until it ends.
+func (m *Manager) export(ctx context.Context, commit string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return "", fmt.Errorf("create skill dir: %w", err)
-	}
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		return "", fmt.Errorf("write %s/%s: %w", name, file, err)
-	}
-	if message == "" {
-		message = fmt.Sprintf("docs(%s): edit %s", name, file)
-	}
-	return m.commit(ctx, message, filepath.Join(name, filepath.Clean("/" + file)[1:]))
-}
-
-// Delete removes a skill and commits.
-func (m *Manager) Delete(ctx context.Context, name, message string) (string, error) {
-	p, err := m.path(name, "SKILL.md")
-	if err != nil {
-		return "", err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, err := os.Stat(filepath.Dir(p)); err != nil {
-		return "", fmt.Errorf("%w: no skill %q", ErrInvalid, name)
-	}
-	if err := os.RemoveAll(filepath.Dir(p)); err != nil {
-		return "", fmt.Errorf("remove skill: %w", err)
-	}
-	if message == "" {
-		message = fmt.Sprintf("chore(%s): remove skill", name)
-	}
-	return m.commit(ctx, message, name)
-}
-
-var commitID = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
-
-// Restore brings back a skill as it was before commit (the commit that
-// removed it) and commits that.
-func (m *Manager) Restore(ctx context.Context, name, commit string) (string, error) {
-	if _, err := m.path(name, "SKILL.md"); err != nil {
-		return "", err
-	}
-	if !commitID.MatchString(commit) {
-		return "", fmt.Errorf("%w: bad commit %q", ErrInvalid, commit)
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, err := m.git(ctx, "checkout", commit+"^", "--", name); err != nil {
-		return "", fmt.Errorf("%w: cannot restore %s from %s: %v", ErrInvalid, name, commit, err)
-	}
-	return m.commit(ctx, fmt.Sprintf("chore(%s): restore skill", name), name)
-}
-
-func (m *Manager) commit(ctx context.Context, message, path string) (string, error) {
-	if _, err := m.git(ctx, "add", "-A", "--", path); err != nil {
-		return "", err
-	}
-	if out, _ := m.git(ctx, "status", "--porcelain"); out == "" {
-		return m.git(ctx, "rev-parse", "HEAD")
-	}
-	if _, err := m.git(ctx, "commit", "-q", "-m", message); err != nil {
-		return "", err
-	}
-	return m.git(ctx, "rev-parse", "HEAD")
-}
-
-// Snapshot exports HEAD to a read-only directory (reused per commit) so a
-// run sees one consistent version even if a skill is edited mid-run.
-func (m *Manager) Snapshot(ctx context.Context) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	head, err := m.git(ctx, "rev-parse", "HEAD")
-	if err != nil {
-		return "", err
-	}
-	dst := filepath.Join(m.snapDir, head)
+	dst := filepath.Join(m.snapDir, commit)
 	if _, err := os.Stat(dst); err == nil {
 		return dst, nil
 	}
@@ -281,7 +527,7 @@ func (m *Manager) Snapshot(ctx context.Context) (string, error) {
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", m.dir, "archive", "--format=tar", head)
+	cmd := exec.CommandContext(ctx, "git", "-C", m.cloneDir, "archive", "--format=tar", commit)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", err
@@ -302,7 +548,7 @@ func (m *Manager) Snapshot(ctx context.Context) (string, error) {
 	if err := os.Rename(tmp, dst); err != nil {
 		return "", err
 	}
-	m.prune(head)
+	m.prune(commit)
 	return dst, nil
 }
 

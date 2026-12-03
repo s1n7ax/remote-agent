@@ -58,6 +58,7 @@ type Config struct {
 	// holding one take the browser slot.
 	BrowserMCPServers []string `json:"browserMcpServers"`
 
+	// SkillsSeedDir holds the built-in skills, used when no skills repo is set.
 	SkillsSeedDir string `json:"skillsSeedDir"`
 	PublicURL     string `json:"publicURL"`
 	PreviewURL    string `json:"previewURL"`

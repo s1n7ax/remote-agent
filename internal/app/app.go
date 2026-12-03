@@ -38,14 +38,6 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	}
 	defer st.Close()
 
-	sk := skills.New(cfg.Path("skills"), cfg.Path("skills-snapshots"), cfg.SkillsSeedDir)
-	if err := sk.Init(ctx); err != nil {
-		return fmt.Errorf("skills: %w", err)
-	}
-	bench := skills.NewBench(sk, cfg.ClaudeBin, cfg.Path("benchmarks"), func(ctx context.Context) ([]string, error) {
-		return benchEnv(ctx, st)
-	})
-
 	subject := cfg.PublicURL
 	if subject == "" {
 		subject = "https://github.com/s1n7ax/remote-agent"
@@ -59,6 +51,16 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 		return fmt.Errorf("githubTokenFile: %w", err)
 	}
 	go gh.Run(ctx)
+
+	// Skills come from the skills repo when one is set (ADR 0012); the old
+	// server-local repo at cfg.Path("skills") is left on disk, unused.
+	sk := skills.New(cfg.SkillsSeedDir, cfg.Path("skills-remote"), cfg.Path("skills-snapshots"), gh, st)
+	sk.Notify = func(ctx context.Context, title, body string) {
+		notifier.Notify(ctx, domain.NotifySkills, title, body, "/#/skills")
+	}
+	bench := skills.NewBench(sk, cfg.ClaudeBin, cfg.Path("benchmarks"), func(ctx context.Context) ([]string, error) {
+		return benchEnv(ctx, st)
+	})
 
 	runners := map[domain.AgentKind]agent.Runner{
 		domain.AgentClaude: &claude.Runner{Bin: cfg.ClaudeBin},

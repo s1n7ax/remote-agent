@@ -462,6 +462,7 @@ const (
 	NotifyMerged    NotifyEvent = "merged"
 	NotifyNotice    NotifyEvent = "manager_notice"
 	NotifyToken     NotifyEvent = "github_token"
+	NotifySkills    NotifyEvent = "skills_update"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -475,6 +476,7 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyMerged:    false,
 	NotifyNotice:    true,
 	NotifyToken:     true,
+	NotifySkills:    true,
 }
 
 // Notice is a problem a board check reported. Key identifies the problem
