@@ -406,11 +406,20 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
       data: { idea: 'A_very_long_unbreakable_ticket_title_that_would_push_the_page_wider_than_any_phone_screen_ever_is', agent: 'fake' },
     })
   ).json();
+  // The first test leaves "Add a greeting" in Done; its requirement holds a wide code block and table.
+  const columns = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns as Record<string, { id: number; title: string }[]>;
+  const greeting = Object.values(columns).flat().find((t) => t.title === 'Add a greeting')!.id;
+  // Started, the fake agent posts round 1, whose intro, question text and option preview each hold a wide code block.
+  await request.post(`/api/tickets/${created.id}/start`, { headers });
   await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/t/${created.id}/questions`);
+  await expect(page.getByText('Where should the greeting go?')).toBeVisible({ timeout: 30_000 });
 
   const screens = [
     `/#/p/${project.id}/board`,
     `/#/p/${project.id}/t/${created.id}/requirement`,
+    `/#/p/${project.id}/t/${created.id}/questions`,
+    `/#/p/${project.id}/t/${greeting}/requirement`,
     `/#/p/${project.id}/manager`,
     `/#/p/${project.id}/github`,
     `/#/p/${project.id}/schedules`,
@@ -430,6 +439,28 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
       }));
       expect(m, `${screen} at ${width}px`).toEqual({ scroll: width, header: width, inner: width });
     }
+    // Each wide block stays inside its card and scrolls sideways to the end of its line.
+    for (const screen of [`/#/p/${project.id}/t/${created.id}/questions`, `/#/p/${project.id}/t/${greeting}/requirement`]) {
+      await page.goto(screen);
+      const blocks = page.locator('.md pre, .md table');
+      await expect(blocks.first()).toBeVisible();
+      const all = await blocks.evaluateAll((els) =>
+        els.map((el) => {
+          el.scrollLeft = el.scrollWidth;
+          const r = el.getBoundingClientRect();
+          const card = el.closest('fieldset, section')!.getBoundingClientRect();
+          return { inCard: r.left >= card.left && r.right <= card.right, wide: el.scrollWidth > el.clientWidth, scrolled: el.scrollLeft > 0 };
+        }),
+      );
+      expect(all.length, screen).toBeGreaterThanOrEqual(screen.endsWith('questions') ? 3 : 2);
+      for (const b of all) expect(b, `${screen} at ${width}px`).toEqual({ inCard: true, wide: true, scrolled: true });
+    }
+    // A preview with markdown and no screenshot spans the option's full width.
+    await page.goto(`/#/p/${project.id}/t/${created.id}/questions`);
+    const preview = page.locator('.preview').first();
+    const [box, side] = await Promise.all([preview.boundingBox(), preview.locator('.pv-side').boundingBox()]);
+    expect(side!.x).toBeCloseTo(box!.x, 0);
+    expect(side!.width).toBeCloseTo(box!.width, 0);
   }
 
   // Bigger text, and a pill of at most three items with big labels.

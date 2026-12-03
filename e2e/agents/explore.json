@@ -3,9 +3,12 @@
   {"sleep_ms": 300},
   {"mcp": {"tool": "submit_questions", "args": {"purpose": "requirement", "tree": {
     "title": "Greeting requirement",
+    "intro": "A wide code block must not widen the page:\n\n```\n\"artist_name_en\": \"Ajith Bandara & Shihan Mihiranga\", \"artists\": [ { \"name_si\": \"x\", \"name_en\": \"Ajith Bandara\" } ]\n```",
     "questions": [
       {"id": "where", "kind": "single", "title": "Where should the greeting go?",
-       "options": [{"id": "readme", "label": "README", "recommended": true}, {"id": "file", "label": "A new file"}]},
+       "context": "Today the README starts with:\n\n```\n\"artist_name_en\": \"Ajith Bandara & Shihan Mihiranga\", \"artists\": [ { \"name_si\": \"x\", \"name_en\": \"Ajith Bandara\" } ]\n```",
+       "options": [{"id": "readme", "label": "README", "recommended": true,
+         "preview": {"markdown": "The README becomes:\n\n```\n\"artist_name_en\": \"Ajith Bandara & Shihan Mihiranga\", \"artists\": [ { \"name_si\": \"x\", \"name_en\": \"Ajith Bandara\" } ]\n```"}}, {"id": "file", "label": "A new file"}]},
       {"id": "filename", "kind": "text", "title": "Which file name?", "showIf": {"question": "where", "anyOf": ["file"]}},
       {"id": "tone", "kind": "single", "title": "Tone?",
        "options": [{"id": "formal", "label": "Formal"}, {"id": "casual", "label": "Casual", "recommended": true}]}

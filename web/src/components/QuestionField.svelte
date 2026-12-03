@@ -240,6 +240,14 @@
     display: grid;
     gap: 8px;
     justify-items: start;
+    min-width: 0;
+  }
+  .pv-side:only-child {
+    grid-column: 1 / -1;
+  }
+  .pv-side > .small {
+    justify-self: stretch;
+    min-width: 0;
   }
   .other {
     justify-self: start;
