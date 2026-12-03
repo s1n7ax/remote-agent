@@ -94,6 +94,14 @@ _Avoid_: chat, thread, session
 A problem on the board the Manager found on its own and sent to the user as a push notification, opening in a conversation.
 _Avoid_: alert, warning
 
+**Skills repo**:
+The one GitHub repository, set in Settings, whose default branch holds the skills and subagent definitions every run uses.
+_Avoid_: skills project (the board entry for it), skills source, skills remote
+
+**Built-in skills**:
+The skills that ship with the app in this repository's `skills/` folder; runs use them when no skills repo is set.
+_Avoid_: seed skills, default skills, local skills
+
 **Sandbox**:
 The bubblewrap jail one run executes in, seeing only its project directory.
 _Avoid_: container, VM
