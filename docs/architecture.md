@@ -24,11 +24,11 @@ remote-agent is one Go binary (`remote-agent`) with an embedded Svelte SPA and a
 | `internal/agent`        | `Runner` interface; `claude`, `pi` and `fake` implementations                         |
 | `internal/orchestrator` | ticket state machine, run queue, concurrency + browser semaphore, accounts, spend, CI |
 | `internal/mcpserver`    | the app MCP server exposing stage tools to runs                                       |
-| `internal/skills`       | skills git repo, edit/commit, benchmark runner                                        |
+| `internal/skills`       | skills runs use (skills repo or built-in), read-only listing, benchmark runner        |
 | `internal/push`         | Web Push (VAPID) delivery and per-event preferences                                   |
 | `internal/api`          | HTTP JSON API, SSE event stream, static SPA                                           |
 | `web/`                  | Svelte 5 SPA (mobile-first PWA, service worker for push)                              |
-| `skills/`               | default skills and agent definitions, refactored for the asynchronous flow            |
+| `skills/`               | built-in skills and agent definitions, used when no skills repo is set                |
 | `nix/`                  | package, NixOS module, VM test, DigitalOcean image, example host                      |
 | `e2e/`                  | Playwright smoke test against the real binary with fake GitHub and fake agents        |
 
@@ -129,7 +129,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | `POST /api/projects/{id}/pulls/{n}/merge`      | merge (user only; method from repo settings)          |
 | `GET/POST/PATCH/DELETE /api/projects/{id}/schedules` | cron jobs                                       |
 | `GET/POST/DELETE /api/accounts`                | Claude accounts (token), OpenRouter key, priority     |
-| `GET/PUT /api/skills/...`, `POST /api/skills/benchmark`, `DELETE /api/skills/{name}` | skills editor + benchmarks |
+| `GET /api/skills`, `GET /api/skills/status`, `GET /api/skills/{name}/files/...`, `POST /api/skills/benchmark` | skills viewer (read-only: writes answer 409) + benchmarks |
 | `GET/PUT /api/notifications`, `POST /api/push/subscribe` | push prefs + subscription                   |
 | `GET /api/artifacts/{id}`                      | screenshots / reports                                 |
 | `GET /api/events` (SSE)                        | live updates: `ticket`, `run_event`, `board`, `conversation` |
@@ -158,6 +158,7 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
 - Fetch from GitHub uses the project's stored `owner/name`, never a remote URL read from a clone.
 - File operations the app does under `home/` or a clone (skill symlinks, config dirs, `mcp.json`, copying a transcript to another account on resume, reading an artifact) go through an `os.Root` at that directory, so a planted symlink cannot lead outside it (absolute symlinks are refused). Files are created exclusively after removing what was there; artifacts are opened once and read from that handle, and must lie in the run's clone or `home/`.
 - Skill benchmarks (`claude plugin eval`, which uses tools) run in the same sandbox with only their temporary work dir writable.
+- Skills ([ADR 0012](adr/0012-skills-come-from-one-github-repo.md)): with a skills repo set in Settings, the app keeps its own bare clone at `<dataDir>/skills-remote/` (never bound into a sandbox) and fetches it with the token of the repo's owner at every run start (30-second limit, one fetch at a time). A commit whose `ship`, `requirement`, `implement`, `verify` or `questions` lacks a `SKILL.md` is not used. The last working commit is pinned in the clone (`refs/remote-agent/good`) and stored in the `settings` table, and exported once per commit to `<dataDir>/skills-snapshots/<commit>/`, which the run binds read-only. When the fetch fails or the commit is not usable, runs keep the last working commit (or the built-in skills when there is none) and the warning shows on the Skills tab and in the run's log. Without a skills repo, runs bind the built-in `skills/` folder of the installed app. The old server-local repo at `<dataDir>/skills/` is no longer used.
 - The workspace layout is versioned in the `workspace_layout` setting. Project directories from before version 2, when the whole project directory was writable from the sandbox, are moved aside once to `projects/<id>.legacy-<time>` and rebuilt from GitHub; unpushed work there is left for the operator.
 
 ## App MCP tools (per run)

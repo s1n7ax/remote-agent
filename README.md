@@ -27,8 +27,9 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Per-ticket and daily spend caps.
 - **Live runs:** stream the log, send a message, pause, resume, stop.
 - **Skills:**
-  - A git repo seeded from [`skills/`](skills/).
-  - Edit skills in the app.
+  - Taken from one GitHub repo you set in Settings (the skills repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).
+  - Change them through tickets and PRs on that repo; the Skills tab shows the version runs use, read-only.
+  - Without a skills repo, runs use the built-in [`skills/`](skills/).
   - Run with/without benchmarks via `claude plugin eval`.
 - **MCP servers:**
   - Configured in the NixOS module, including Playwright.
