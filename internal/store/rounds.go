@@ -86,3 +86,23 @@ func (s *Store) SaveRound(ctx context.Context, rd domain.Round) error {
 	}
 	return nil
 }
+
+// ReopenRound opens a completed round again, keeping its answers, and
+// deletes every later round of the ticket, in one transaction.
+func (s *Store) ReopenRound(ctx context.Context, ticketID int64, n int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("reopen round: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM rounds WHERE ticket_id = ? AND n > ?`, ticketID, n); err != nil {
+		return fmt.Errorf("reopen round: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE rounds SET completed_at = NULL WHERE ticket_id = ? AND n = ?`, ticketID, n); err != nil {
+		return fmt.Errorf("reopen round: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("reopen round: %w", err)
+	}
+	return nil
+}

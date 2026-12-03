@@ -66,6 +66,10 @@ type activeRun struct {
 	deadline      time.Time     // when the timeout fires, while running
 	left          time.Duration // time left on the timeout, while paused
 	timedOut      time.Duration // the limit, when the run timed out
+
+	// settled is set, under tmu, once settle has decided the ticket's next
+	// state: a rewind after that finds no run to stop.
+	settled bool
 }
 
 // usesBrowser reports whether a stage may drive a browser (and so takes the
@@ -196,10 +200,10 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	_ = o.st.UpdateRun(ctx, ar.run)
 	// The agent is already running and may have saved the ticket through a
 	// tool call, so update the current row rather than our copy. A ticket
-	// closed as won't do while the run was starting stays done, and the
-	// run is stopped.
+	// closed as won't do, or rewound to a round (RewindRound), while the
+	// run was starting stays where that put it, and the run is stopped.
 	cur, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
-		if c.WontDo() {
+		if c.WontDo() || (c.Kind == domain.KindTicket && c.Status == domain.StatusNeedsInput) {
 			return errUnchanged
 		}
 		c.Status = domain.StatusWorking
