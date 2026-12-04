@@ -11,7 +11,7 @@
   <span class={['waiting', { compact }]}>
     {#each shown as s (s)}
       <span class="pill" style:--lamp="var(--lamp-{s})" style:--on="var(--on-lamp-{s}, var(--on-lamp))" title="{counts[s]} {STATUS_LABEL[s]}">
-        <span class="n">{counts[s]}</span>{#if compact}<span class="sr">{STATUS_LABEL[s]}</span>{:else}<span class="l">{STATUS_LABEL[s]}</span>{/if}
+        <span class="n">{counts[s]}</span><span class={{ sr: compact }}>{STATUS_LABEL[s]}</span>
       </span>
     {/each}
   </span>
