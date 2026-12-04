@@ -285,14 +285,36 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
   const board = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns.backlog as { id: number; title: string }[];
   const id = board.find((t) => t.title.startsWith('The logo is blurry'))!.id;
   await page.goto(`/#/p/${project.id}/t/${id}/requirement`);
+  // The pickers, Links and Images are tucked away; a summary line says what's set.
   const panel = page.getByRole('region', { name: 'Images' });
-  await expect(panel.getByRole('img')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /2 images/ })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Linked tickets' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible();
+
+  // Pasting an image adds it while Images is hidden.
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, png.toString('base64'));
+  await expect(page.getByRole('button', { name: /3 images/ })).toBeVisible();
+
+  await page.getByRole('button', { name: /3 images/ }).click();
+  await expect(panel.getByRole('img')).toHaveCount(3);
   await panel.locator('input[type=file]').setInputFiles(file('c.png'));
-  await expect(panel.getByRole('img', { name: 'Image 3' })).toBeVisible();
+  await expect(panel.getByRole('img', { name: 'Image 4' })).toBeVisible();
   page.once('dialog', (d) => d.accept());
   await panel.getByRole('button', { name: 'Remove image 2' }).click();
-  await expect(panel.getByRole('img')).toHaveCount(2);
-  await expect(panel.getByRole('img', { name: 'Image 3' })).toBeVisible();
+  await expect(panel.getByRole('img')).toHaveCount(3);
+  await expect(panel.getByRole('img', { name: 'Image 4' })).toBeVisible();
+
+  // Opening the ticket again shows them hidden again.
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.goto(`/#/p/${project.id}/t/${id}/requirement`);
+  await expect(page.getByRole('button', { name: /3 images/ })).toBeVisible();
+  await expect(panel).toHaveCount(0);
 
   // Over the API the server enforces the type itself.
   const pdf = await request.post(`/api/tickets/${id}/images`, {
@@ -304,8 +326,8 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
 
   // The issue only counts the images.
   const issueNo = (await ticket(request, id)).issue;
+  await expect.poll(async () => (await github(request)).issues[issueNo].body as string).toContain('_3 images attached on the board._');
   const body: string = (await github(request)).issues[issueNo].body;
-  expect(body).toContain('_2 images attached on the board._');
   expect(body).not.toContain('/api/artifacts');
 });
 
