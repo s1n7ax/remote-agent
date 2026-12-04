@@ -1,9 +1,9 @@
 <script lang="ts">
   import { STATUS_LABEL, WAITING_STATUSES } from '../lib/types';
-  import type { WaitingCounts } from '../lib/waiting';
+  import type { StatusCounts } from '../lib/waiting';
 
   /** compact: number only (label kept for screen readers and the tooltip). */
-  let { counts, compact = false }: { counts: WaitingCounts; compact?: boolean } = $props();
+  let { counts, compact = false }: { counts: StatusCounts; compact?: boolean } = $props();
   const shown = $derived(WAITING_STATUSES.filter((s) => (counts[s] ?? 0) > 0));
 </script>
 
