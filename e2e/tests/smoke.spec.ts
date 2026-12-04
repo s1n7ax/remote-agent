@@ -88,6 +88,12 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   const id = Number(/\/t\/(\d+)\//.exec(page.url())![1]);
   expect((await ticket(request, id)).issue).toBeGreaterThan(0);
 
+  // The header's ID badge copies the ticket ID, not the issue number.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: `Copy ticket ID #${id}` }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`#${id}`);
+
   // Round 1: picking "A new file" reveals a follow-up question.
   await page.getByRole('link', { name: /Questions/ }).click();
   await expect(page.getByText('Where should the greeting go?')).toBeVisible({ timeout: 30_000 });

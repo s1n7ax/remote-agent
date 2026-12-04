@@ -3,11 +3,13 @@
   import { api } from '../lib/api';
   import { ticketRef } from '../lib/format';
   import { href } from '../lib/router.svelte';
+  import { resolveLinkTarget } from '../lib/ticketId';
   import { LINK_LABEL, STATUSES, STATUS_LABEL, type LinkKind, type Ticket, type TicketLink } from '../lib/types';
   import Icon from './Icon.svelte';
 
   // Lists a ticket's links and adds or removes them. Candidates are the
-  // project's other tickets (jobs excluded); the server refuses loops.
+  // project's other tickets (jobs excluded), picked from the drop-down or
+  // by typing a ticket ID; the server refuses loops.
   let {
     projectId,
     selfId,
@@ -24,32 +26,41 @@
     onremove: (l: TicketLink) => Promise<void> | void;
   } = $props();
 
-  let candidates = $state<Ticket[]>([]);
+  /** Every ticket on the project's board, jobs included. */
+  let board = $state<Ticket[]>([]);
+  let boardLoaded = $state(false);
   // svelte-ignore state_referenced_locally
   let kind = $state<LinkKind>(kinds[0]);
   let to = $state('');
+  /** A typed or pasted ticket ID; it takes over from the drop-down. */
+  let idText = $state('');
   let busy = $state(false);
 
   onMount(async () => {
     try {
       const b = await api.board(projectId);
-      candidates = STATUSES.flatMap((s) => b.columns[s] ?? [])
-        .filter((t) => t.kind !== 'job' && t.id !== selfId)
-        .sort((a, b) => (b.issue ?? b.id) - (a.issue ?? a.id));
+      board = STATUSES.flatMap((s) => b.columns[s] ?? []);
+      boardLoaded = true;
     } catch {
-      candidates = [];
+      board = [];
     }
   });
 
+  const candidates = $derived(board.filter((t) => t.kind !== 'job' && t.id !== selfId).sort((a, b) => (b.issue ?? b.id) - (a.issue ?? a.id)));
   const offered = $derived(candidates.filter((t) => !links.some((l) => !l.deleted && l.ticketId === t.id && l.kind === kind)));
+  const typed = $derived(
+    !idText.trim() || boardLoaded ? resolveLinkTarget(idText, board, links, kind, selfId) : { error: 'The board could not be loaded yet; try again in a moment.' },
+  );
+  const pick = $derived(typed ? ('ticket' in typed ? typed.ticket : undefined) : candidates.find((c) => c.id === +to));
 
   async function add() {
-    const t = candidates.find((c) => c.id === +to);
+    const t = pick;
     if (!t) return;
     busy = true;
     try {
       await onadd(t, kind);
       to = '';
+      idText = '';
     } finally {
       busy = false;
     }
@@ -97,11 +108,17 @@
     <select bind:value={kind} aria-label="Link kind">
       {#each kinds as k (k)}<option value={k}>{LINK_LABEL[k]}</option>{/each}
     </select>
-    <select bind:value={to} aria-label="Ticket to link">
+    <select bind:value={to} aria-label="Ticket to link" onchange={() => (idText = '')}>
       <option value="">Pick a ticket…</option>
       {#each offered as t (t.id)}<option value={String(t.id)}>{ticketRef(t)} {t.title} ({STATUS_LABEL[t.status]})</option>{/each}
     </select>
-    <button class="btn" type="button" disabled={busy || !to} onclick={add}>Add</button>
+    <button class="btn" type="button" disabled={busy || !pick} onclick={add}>Add</button>
+    <input class="by-id" type="text" inputmode="numeric" autocomplete="off" placeholder="…or a ticket ID, like #112" aria-label="Ticket ID to link" bind:value={idText} oninput={() => (to = '')} />
+    {#if typed}
+      <p class={['resolved', 'small', { bad: 'error' in typed }]} role="status">
+        {#if 'ticket' in typed}{ticketRef(typed.ticket)} {typed.ticket.title} ({STATUS_LABEL[typed.ticket.status]}){:else}{typed.error}{/if}
+      </p>
+    {/if}
   </div>
 </div>
 
@@ -168,5 +185,17 @@
     display: grid;
     grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) auto;
     gap: 8px;
+  }
+  .by-id,
+  .resolved {
+    grid-column: 2 / -1;
+  }
+  .resolved {
+    margin: 0;
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .resolved.bad {
+    color: var(--bad);
   }
 </style>
