@@ -179,6 +179,50 @@ func TestLatestTicketEvents(t *testing.T) {
 	}
 }
 
+func TestLastMessages(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "p", Repo: "o/p"})
+	conv := func(stage domain.Stage) domain.Ticket {
+		c, err := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindManager, Title: "c", Status: domain.StatusDone, Stage: stage, Agent: domain.AgentFake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	add := func(c domain.Ticket, kinds ...domain.EventKind) domain.RunEvent {
+		r, err := s.CreateRun(ctx, domain.Run{TicketID: c.ID, Stage: c.Stage, Agent: domain.AgentFake, Status: domain.RunSucceeded})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var last domain.RunEvent
+		for _, k := range kinds {
+			ev, err := s.AddEvent(ctx, domain.RunEvent{RunID: r.ID, Kind: k, Text: string(k)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if k == domain.EventUser || k == domain.EventText {
+				last = ev
+			}
+		}
+		return last
+	}
+	chat, notice, silent, check := conv(domain.StageManager), conv(domain.StageManager), conv(domain.StageManager), conv(domain.StageCheck)
+	add(chat, domain.EventUser, domain.EventText)
+	want := add(chat, domain.EventUser, domain.EventToolCall, domain.EventToolResult, domain.EventText, domain.EventThinking, domain.EventSystem, domain.EventError)
+	noticeAt := add(notice, domain.EventText)
+	add(silent, domain.EventSystem)
+	add(check, domain.EventText)
+
+	got, err := s.LastMessages(ctx, p.ID, domain.StageManager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got[chat.ID].Equal(want.CreatedAt) || !got[notice.ID].Equal(noticeAt.CreatedAt) {
+		t.Fatalf("last messages = %v, want %d at %v and %d at %v", got, chat.ID, want.CreatedAt, notice.ID, noticeAt.CreatedAt)
+	}
+}
+
 func TestGitHubTokens(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
