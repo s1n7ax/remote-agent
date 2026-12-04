@@ -5,6 +5,7 @@
   import type { AgentKind, GitHubRepoGroup, Project } from '../lib/types';
   import AgentPickers from './AgentPickers.svelte';
   import Sheet from './Sheet.svelte';
+  import WaitingCounts from './WaitingCounts.svelte';
 
   let { open = $bindable(false), current }: { open?: boolean; current: Project | undefined } = $props();
 
@@ -54,7 +55,7 @@
     {#each app.state?.projects ?? [] as p (p.id)}
       <li>
         <a class={{ on: p.id === current?.id }} href={href({ name: 'board', projectId: p.id })} onclick={() => (open = false)}>
-          <strong>{p.name}</strong>
+          <span class="head"><strong>{p.name}</strong><WaitingCounts counts={app.waiting(p.id)} /></span>
           <span class="muted small">{[p.repo, p.model && app.modelLabel(p.agent, p.model), p.effort].filter(Boolean).join(' · ')}</span>
         </a>
       </li>
@@ -113,6 +114,13 @@
     border: 1px solid var(--line);
     color: var(--ink);
     text-decoration: none;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
   }
   .list a.on {
     border-color: var(--primary);

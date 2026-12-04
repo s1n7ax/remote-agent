@@ -1,9 +1,10 @@
 // Global app state loaded from /api/state.
 
-import { api, onUnauthorized } from './api';
+import { api, onUnauthorized, subscribe } from './api';
 import { dropPairing } from './pairing';
 import { errorText } from './format';
 import type { AgentKind, AppState, Project } from './types';
+import type { StatusCounts } from './waiting';
 
 /** One agent harness the user can pick, with its models and effort levels. */
 export interface AgentInfo {
@@ -47,12 +48,56 @@ class App {
       st.accounts ??= [];
       st.models ??= {};
       st.efforts ??= {};
+      st.waiting ??= {};
       this.state = st;
       this.error = null;
       dropPairing(); // signed in already: a pairing token is not needed
+      // Only once signed in: a stream opened before is refused, and the
+      // shared connection waits seconds to retry, losing the events between.
+      this.watch();
     } catch (e) {
       if (!this.needsLogin) this.error = errorText(e);
     }
+  }
+
+  #watching = false;
+  #reload: ReturnType<typeof setTimeout> | undefined;
+  #refreshes = 0;
+  /**
+   * Keeps the waiting counts live: refetches them when any board changes, and
+   * when the app comes back to the screen (events sent while a phone slept
+   * are lost). Only the counts are replaced, so forms derived from the rest of
+   * the state (Settings) keep what the user is typing.
+   */
+  watch(): void {
+    if (this.#watching) return;
+    this.#watching = true;
+    const soon = () => {
+      clearTimeout(this.#reload);
+      this.#reload = setTimeout(() => void this.#refreshWaiting(), 400);
+    };
+    subscribe((ev) => {
+      if (ev.type === 'board' || ev.type === 'ticket') soon();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') soon();
+    });
+  }
+
+  async #refreshWaiting(): Promise<void> {
+    const n = ++this.#refreshes;
+    try {
+      const st = await api.state();
+      // A later refresh started meanwhile: its answer is the newer one.
+      if (n === this.#refreshes && this.state) this.state.waiting = st.waiting ?? {};
+    } catch {
+      // The next change or load tries again; the counts stay as they were.
+    }
+  }
+
+  /** A project's waiting-on-you counts. */
+  waiting(projectId: number): StatusCounts {
+    return this.state?.waiting[projectId] ?? {};
   }
 
   project(id: number): Project | undefined {

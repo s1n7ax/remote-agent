@@ -28,6 +28,9 @@
   --lamp-in_review: #138a73;
   --lamp-done: #3c8a3f;
   --lamp-failed: #cc3a2e;
+  /* Text on a solid lamp: white, but dark on the light amber. */
+  --on-lamp: #ffffff;
+  --on-lamp-needs_input: #2a1d00;
 
   --attention: #e09b00;
   --attention-soft: #fff3d1;
@@ -76,6 +79,8 @@
     --lamp-in_review: #3cc4a6;
     --lamp-done: #6cc070;
     --lamp-failed: #ff6b5e;
+  --on-lamp: #0f1318;
+  --on-lamp-needs_input: #0f1318;
     --attention: #f4b42a;
     --attention-soft: #3a2c0a;
     --attention-ink: #ffd987;
@@ -114,6 +119,8 @@
   --lamp-in_review: #3cc4a6;
   --lamp-done: #6cc070;
   --lamp-failed: #ff6b5e;
+  --on-lamp: #0f1318;
+  --on-lamp-needs_input: #0f1318;
   --attention: #f4b42a;
   --attention-soft: #3a2c0a;
   --attention-ink: #ffd987;

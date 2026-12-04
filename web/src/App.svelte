@@ -4,6 +4,8 @@
   import MoreSheet, { type NavItem } from './components/MoreSheet.svelte';
   import ProjectSwitcher from './components/ProjectSwitcher.svelte';
   import ReadAloud from './components/ReadAloud.svelte';
+  import WaitingCounts from './components/WaitingCounts.svelte';
+  import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
   import { href, router } from './lib/router.svelte';
   import Board from './views/Board.svelte';
@@ -88,6 +90,9 @@
   const primary = $derived(nav.filter((n) => n.name === 'board' || n.name === 'manager'));
   const secondary = $derived(nav.filter((n) => n.name !== 'board' && n.name !== 'manager'));
   let more = $state(false);
+
+  // Waiting on you in every project but the one on screen: its board shows its own.
+  const elsewhere = $derived(waitingElsewhere(app.state, fallback?.id));
 </script>
 
 <header class="topbar">
@@ -95,6 +100,7 @@
     <span class="mark" aria-hidden="true"></span>
     <span class="pname">{fallback?.name ?? 'remote-agent'}</span>
     <Icon name="chevron" size={16} />
+    <span class="elsewhere" title="Waiting on you in other projects"><WaitingCounts counts={elsewhere} compact /></span>
   </button>
   <nav class="topnav" aria-label="Main">
     {#each nav as n (n.name)}
@@ -195,6 +201,10 @@
     font-size: 1rem;
     cursor: pointer;
     min-width: 0;
+  }
+  .elsewhere {
+    display: inline-flex;
+    margin-left: 2px;
   }
   .pname {
     overflow: hidden;

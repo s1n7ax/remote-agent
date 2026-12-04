@@ -85,6 +85,19 @@ const projects: Project[] = [
     managerCheckHours: 24,
     createdAt: ago(60 * 24 * 30),
   },
+  {
+    id: 3,
+    name: 'dotfiles',
+    repo: 's1n7ax/dotfiles',
+    defaultBranch: 'main',
+    agent: 'claude',
+    model: 'sonnet',
+    effort: 'medium',
+    runTimeoutMinutes: 0,
+    managerChecks: false,
+    managerCheckHours: 24,
+    createdAt: ago(60 * 24 * 40),
+  },
 ];
 
 const githubTokens: GitHubToken[] = [
@@ -250,6 +263,10 @@ const tickets: Ticket[] = [
     spendUsd: 1.52,
     spendCapUsd: 1.5,
   }),
+  ticket({ id: 202, projectId: 2, title: 'Enable zram swap on the laptop', status: 'needs_input', stage: 'explore', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium' }),
+  ticket({ id: 203, projectId: 2, title: 'Pin the kernel to 6.18 LTS', status: 'needs_input', stage: 'design', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium' }),
+  ticket({ id: 204, projectId: 2, title: 'Nightly flake update', kind: 'job', status: 'failed', stage: 'job', statusNote: 'run timed out' }),
+  ticket({ id: 301, projectId: 3, title: 'Switch the terminal font to Iosevka', status: 'in_review', stage: 'merged', pr: 12 }),
   ticket({
     id: 201,
     projectId: 2,
@@ -701,6 +718,13 @@ on('GET', '/api/state', (): AppState => ({
   activeRuns: runs.filter((r) => r.status === 'running').length,
   draining: false,
   statuses: [...STATUSES],
+  waiting: tickets.reduce<AppState['waiting']>((w, t) => {
+    if (t.status === 'needs_input' || t.status === 'in_review' || t.status === 'failed') {
+      const c = (w[t.projectId] ??= {});
+      c[t.status] = (c[t.status] ?? 0) + 1;
+    }
+    return w;
+  }, {}),
   notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true },
 }));
 on('GET', '/api/projects', () => projects);
