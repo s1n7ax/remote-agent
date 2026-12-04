@@ -65,8 +65,8 @@
     }
   });
 
-  // New screen starts at the top; switching tabs inside a ticket keeps the scroll position.
-  const screenKey = $derived(route.name === 'ticket' ? `ticket/${route.ticketId}` : JSON.stringify(route));
+  // New screen starts at the top; switching tabs inside a ticket or Settings keeps the scroll position.
+  const screenKey = $derived(route.name === 'ticket' ? `ticket/${route.ticketId}` : route.name === 'settings' ? 'settings' : JSON.stringify(route));
   $effect(() => {
     void screenKey;
     window.scrollTo(0, 0);
@@ -116,7 +116,7 @@
   {:else if !app.state}
     <div class="page"><p class="muted">Loading…</p></div>
   {:else if route.name === 'settings'}
-    <Settings />
+    <Settings tab={route.tab ?? ''} />
   {:else if route.name === 'skills'}
     <Skills skill={route.skill} file={route.file} />
   {:else if 'projectId' in route && !project}

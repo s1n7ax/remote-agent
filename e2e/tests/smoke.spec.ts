@@ -53,6 +53,32 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(listed).toHaveLength(2);
   expect(JSON.stringify(listed)).not.toContain('org-token'); // the secret never comes back
 
+  // Settings shows one tab at a time; each tab has its own link.
+  const settingsTabs = page.getByRole('navigation', { name: 'Settings sections' });
+  await expect(page).toHaveURL(/#\/settings\/accounts$/); // plain #/settings opens Accounts
+  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Notifications', 'Appearance']);
+  await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
+  const headings = page.locator('main h2');
+  await expect(headings).toHaveText(['Claude accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
+  await expect(settingsTabs.getByRole('img')).toHaveCount(0); // no token or account has a problem
+  await page.getByPlaceholder('Max — personal').fill('Unsaved label');
+  await settingsTabs.getByRole('link', { name: 'Runs' }).click();
+  await expect(page).toHaveURL(/#\/settings\/runs$/);
+  await expect(headings).toHaveText(['Skills repo', 'Limits', 'Run time limit']);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/settings\/accounts$/);
+  await expect(page.getByPlaceholder('Max — personal')).toHaveValue('Unsaved label');
+  await settingsTabs.getByRole('link', { name: 'Appearance' }).click();
+  await expect(headings).toHaveText(['Appearance']);
+  await settingsTabs.getByRole('link', { name: 'Accounts' }).click();
+  await expect(page.getByPlaceholder('Max — personal')).toHaveValue('Unsaved label');
+  await page.goto('/#/settings/notifications');
+  await page.reload();
+  await expect(headings).toHaveText(['Notifications']);
+  await page.goto('/#/settings/nonsense');
+  await expect(page).toHaveURL(/#\/settings\/accounts$/);
+  await expect(headings).toHaveText(['Claude accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
+
   // Add projects from the list of every token's repositories, grouped by
   // owner; each uses its own owner's token.
   await page.goto('/');
@@ -431,6 +457,9 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
     `/#/p/${project.id}/schedules`,
     '/#/skills',
     '/#/settings',
+    '/#/settings/runs',
+    '/#/settings/notifications',
+    '/#/settings/appearance',
   ];
   for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 800 });
