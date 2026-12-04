@@ -253,6 +253,9 @@ func TestDeleteNoticeConversation(t *testing.T) {
 	if report() || h.notes.count(domain.NotifyNotice) != 1 {
 		t.Fatal("an unchanged problem notified again after its conversation was deleted")
 	}
+	if n, _, _ := h.st.Notice(h.ctx, h.project.ID, notice.Key); n.ConversationID != 0 {
+		t.Fatalf("the remembered notice still names deleted conversation %d, whose id a new ticket may reuse", n.ConversationID)
+	}
 	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 0 {
 		t.Fatalf("conversations = %+v, want none", cs)
 	}

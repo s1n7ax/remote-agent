@@ -287,7 +287,7 @@ func (o *Orchestrator) deleteConversation(ctx context.Context, t domain.Ticket, 
 	if forgetNotice {
 		return o.st.ForgetNoticeOf(ctx, t.ProjectID, t.ID)
 	}
-	return nil
+	return o.st.ReleaseNoticeOf(ctx, t.ProjectID, t.ID)
 }
 
 // ticketLink is the in-app URL that opens a ticket.

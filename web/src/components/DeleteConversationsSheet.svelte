@@ -27,7 +27,7 @@
   let deleting = $state(false);
 
   const notices = $derived(conversations.filter((c) => c.holdsNotice).length);
-  const answering = $derived(conversations.some((c) => c.answering));
+  const answering = $derived(conversations.some((c) => c.answering || c.status === 'working'));
 
   // Unticked every time it opens.
   $effect(() => {
@@ -35,19 +35,12 @@
   });
 
   async function remove() {
+    const ids = conversations.map((c) => c.id);
     deleting = true;
-    const ok =
-      !all && conversations.length === 1
-        ? await app.attempt(() => api.deleteConversation(conversations[0].id, forget), 'Conversation deleted')
-        : await app.attempt(
-            () =>
-              api.deleteConversations(
-                projectId,
-                conversations.map((c) => c.id),
-                forget,
-              ),
-            'Conversations deleted',
-          );
+    const ok = await app.attempt(
+      () => (!all && ids.length === 1 ? api.deleteConversation(ids[0], forget) : api.deleteConversations(projectId, ids, forget)),
+      ids.length === 1 ? 'Conversation deleted' : 'Conversations deleted',
+    );
     deleting = false;
     open = false;
     if (ok) ondeleted?.();

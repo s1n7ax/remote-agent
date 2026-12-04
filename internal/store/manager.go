@@ -107,6 +107,17 @@ func (s *Store) ForgetNoticeOf(ctx context.Context, projectID, conversationID in
 	return nil
 }
 
+// ReleaseNoticeOf keeps the project's notice held by Manager conversation
+// conversationID remembered but held by no conversation, so a later ticket
+// that reuses the id is not taken for its holder.
+func (s *Store) ReleaseNoticeOf(ctx context.Context, projectID, conversationID int64) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE manager_notices SET conversation_id = 0 WHERE project_id = ? AND conversation_id = ?`,
+		projectID, conversationID); err != nil {
+		return fmt.Errorf("release notice: %w", err)
+	}
+	return nil
+}
+
 // TicketEvents returns up to limit log lines of every run of a ticket, in
 // order, with id greater than after.
 func (s *Store) TicketEvents(ctx context.Context, ticketID, after int64, limit int) ([]domain.RunEvent, error) {

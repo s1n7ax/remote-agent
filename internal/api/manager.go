@@ -29,7 +29,9 @@ func (s *Server) noticeHolders(ctx context.Context, projectID int64) (map[int64]
 	}
 	out := make(map[int64]bool, len(ns))
 	for _, n := range ns {
-		out[n.ConversationID] = true
+		if n.ConversationID != 0 {
+			out[n.ConversationID] = true
+		}
 	}
 	return out, nil
 }

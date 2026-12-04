@@ -112,7 +112,6 @@
     await app.attempt(() => api.stopManager(id));
   }
 
-
   async function setAgent(v: { agent: Conversation['agent']; model: string; effort: string }) {
     const res = await app.attempt(() => api.patchConversation(id, v));
     if (res && conv) Object.assign(conv, { agent: res.agent, model: res.model, effort: res.effort });
