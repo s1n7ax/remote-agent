@@ -428,6 +428,18 @@ test('a browser without speech says it cannot read aloud', async ({ page }) => {
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
 });
 
+// A stream opened before the pairing link signs in is refused, and its retry
+// waits seconds: events in between (a ticket's first round) never arrive.
+test('live updates start only once a pairing link has signed in', async ({ page }) => {
+  const codes: number[] = [];
+  page.on('response', (r) => {
+    if (r.url().endsWith('/api/events')) codes.push(r.status());
+  });
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto('/#/skills');
+  await expect.poll(() => codes).toEqual([200]);
+});
+
 // Runs after the tests above, which add the e2e/demo project and its tickets.
 test('on a phone every screen fits the width, and the pill reaches every tab', async ({ page, request }) => {
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];

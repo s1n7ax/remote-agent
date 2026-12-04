@@ -52,6 +52,9 @@ class App {
       this.state = st;
       this.error = null;
       dropPairing(); // signed in already: a pairing token is not needed
+      // Only once signed in: a stream opened before is refused, and the
+      // shared connection waits seconds to retry, losing the events between.
+      this.watch();
     } catch (e) {
       if (!this.needsLogin) this.error = errorText(e);
     }

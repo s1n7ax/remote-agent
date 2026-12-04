@@ -55,7 +55,6 @@
 
   onMount(() => {
     app.load();
-    app.watch();
   });
 
   // A project added elsewhere (another device, the API) is not in the loaded
