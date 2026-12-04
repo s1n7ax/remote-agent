@@ -33,15 +33,20 @@
     pick = { agent: project.agent, model: project.model, effort: project.effort };
   });
 
+  // Reloads can overlap (each new message starts one); only the newest one's
+  // answer is shown.
+  let loads = 0;
   async function load() {
+    const n = ++loads;
     try {
       const v = await api.manager(project.id);
+      if (n !== loads) return;
       v.conversations ??= [];
       view = v;
       hours = v.checks.hours;
       error = null;
     } catch (e) {
-      error = errorText(e);
+      if (n === loads) error = errorText(e);
     }
   }
 
