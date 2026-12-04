@@ -20,10 +20,12 @@ export function canMerge(pr: PullRequest): boolean {
   return isOpen(pr) && !pr.draft && pr.mergeableState !== 'dirty';
 }
 
-/**
- * Whether the Proof tab offers Merge: the proof did not fail, and the
- * ticket's own PR is loaded and still open.
- */
+/** Whether a proof lets its ticket merge: there is one and it did not fail. */
+export function proofAllowsMerge(proof: Proof | null | undefined): boolean {
+  return !!proof && proof.verdict !== 'FAIL';
+}
+
+/** Whether the Proof tab offers Merge: the proof allows it, and the ticket's own PR is loaded and still open. */
 export function proofOffersMerge(proof: Proof | null | undefined, prNumber: number | undefined, pr: PullRequest | null): boolean {
-  return !!proof && proof.verdict !== 'FAIL' && !!prNumber && pr?.number === prNumber && isOpen(pr);
+  return proofAllowsMerge(proof) && !!prNumber && pr?.number === prNumber && isOpen(pr);
 }

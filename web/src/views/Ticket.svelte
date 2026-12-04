@@ -17,7 +17,7 @@
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { confirmStart } from '../lib/images';
-  import { proofOffersMerge } from '../lib/merge';
+  import { proofAllowsMerge, proofOffersMerge } from '../lib/merge';
   import { progress } from '../lib/questions';
   import { copyText } from '../lib/ticketId';
   import { defaultTab, href, router } from '../lib/router.svelte';
@@ -119,9 +119,8 @@
     }
   }
   // The Proof tab offers Merge… too, so it needs the PR unless the proof failed.
-  const proofMayMerge = $derived(!!detail?.proof && detail.proof.verdict !== 'FAIL');
   $effect(() => {
-    if ((tab === 'pr' || (tab === 'proof' && proofMayMerge)) && detail?.ticket.pr) loadPr();
+    if ((tab === 'pr' || (tab === 'proof' && proofAllowsMerge(detail?.proof))) && detail?.ticket.pr) loadPr();
   });
   const proofMerge = $derived(proofOffersMerge(detail?.proof, detail?.ticket.pr, pr));
   const onmerged = () => (load(), loadPr());
