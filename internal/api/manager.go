@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +19,10 @@ type conversationView struct {
 	// HoldsNotice is set when the conversation holds a notice the board
 	// checks still remember; deleting it can forget that notice.
 	HoldsNotice bool `json:"holdsNotice"`
+	// LastMessageAt is when its last message was sent: the newest message
+	// of the user or reply of the Manager, or its creation without one. Only
+	// the Manager screen's list sets it.
+	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
 }
 
 // noticeHolders returns the ids of the project's conversations that hold a
@@ -61,10 +66,20 @@ func (s *Server) manager(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	last, err := s.Store.LastMessages(ctx, id, domain.StageManager)
+	if err != nil {
+		return err
+	}
 	out := make([]conversationView, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, conversationView{Ticket: c, Answering: s.Orch.IsActive(c.ID), HoldsNotice: holders[c.ID]})
+		at, ok := last[c.ID]
+		if !ok {
+			at = c.CreatedAt
+		}
+		out = append(out, conversationView{Ticket: c, Answering: s.Orch.IsActive(c.ID), HoldsNotice: holders[c.ID], LastMessageAt: &at})
 	}
+	// Newest last message first, so the order matches the time each row shows.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].LastMessageAt.After(*out[j].LastMessageAt) })
 	checks := managerChecks{On: p.ManagerChecks, Hours: p.ManagerCheckHours}
 	if next := s.Orch.NextCheck(ctx, p); !next.IsZero() {
 		checks.NextAt = &next

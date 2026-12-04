@@ -98,6 +98,10 @@ _Avoid_: suggestion, proposal, pending ticket
 One kept thread of messages between the user and a project's Manager, which the user can reopen and continue.
 _Avoid_: chat, thread, session
 
+**Last message**:
+The newest message in a conversation, one the user sent or one the Manager sent (a reply or a Notice); changing the conversation's agent, model or effort is not a message.
+_Avoid_: last activity, last update
+
 **Notice**:
 A problem on the board the Manager found on its own and sent to the user as a push notification, opening in a conversation.
 _Avoid_: alert, warning

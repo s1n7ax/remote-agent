@@ -28,3 +28,24 @@ export function deleteTitle(cs: Pick<Conversation, 'title'>[], all: boolean): st
   if (cs.length === 1) return 'Delete 1 conversation?';
   return `Delete all ${cs.length} conversations?`;
 }
+
+/** A heading of the Manager's conversation list, by the day of each conversation's last message. */
+export type DayGroup = 'Today' | 'Yesterday' | 'Older';
+
+/**
+ * Splits conversations, kept in their order, into Today, Yesterday and Older
+ * by the phone's local calendar day of their last message; groups without a
+ * conversation are left out.
+ */
+export function dayGroups<C extends Pick<Conversation, 'lastMessageAt' | 'updatedAt'>>(cs: C[], nowMs = Date.now()): { day: DayGroup; conversations: C[] }[] {
+  const today = new Date(nowMs);
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const groups: Record<DayGroup, C[]> = { Today: [], Yesterday: [], Older: [] };
+  for (const c of cs) {
+    const at = Date.parse(c.lastMessageAt ?? c.updatedAt);
+    groups[at >= today.getTime() ? 'Today' : at >= yesterday.getTime() ? 'Yesterday' : 'Older'].push(c);
+  }
+  return (['Today', 'Yesterday', 'Older'] as const).filter((day) => groups[day].length).map((day) => ({ day, conversations: groups[day] }));
+}

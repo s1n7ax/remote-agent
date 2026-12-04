@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
@@ -91,6 +92,32 @@ func (s *Store) ProjectTickets(ctx context.Context, projectID int64) ([]domain.T
 func (s *Store) Conversations(ctx context.Context, projectID int64, stage domain.Stage) ([]domain.Ticket, error) {
 	return s.tickets(ctx, `kind = ? AND project_id = ? AND stage = ? ORDER BY updated_at DESC`,
 		domain.KindManager, projectID, stage)
+}
+
+// LastMessages returns when the last message of each of a project's Manager
+// conversations of a stage was sent, by conversation id: the newest message
+// the user sent or reply the Manager wrote (a Notice is logged as a reply).
+// A conversation with no message yet has no entry.
+func (s *Store) LastMessages(ctx context.Context, projectID int64, stage domain.Stage) (map[int64]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, e.created_at FROM tickets t JOIN run_events e ON e.id = (
+		SELECT e2.id FROM run_events e2 JOIN runs r ON r.id = e2.run_id
+		WHERE r.ticket_id = t.id AND e2.kind IN (?, ?) ORDER BY e2.id DESC LIMIT 1)
+		WHERE t.kind = ? AND t.project_id = ? AND t.stage = ?`,
+		domain.EventUser, domain.EventText, domain.KindManager, projectID, stage)
+	if err != nil {
+		return nil, fmt.Errorf("list last messages: %w", err)
+	}
+	defer rows.Close()
+	out := map[int64]time.Time{}
+	for rows.Next() {
+		var id int64
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, fmt.Errorf("scan last message: %w", err)
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
 }
 
 // TicketsByStatus lists tickets and jobs (not Manager conversations) in any
