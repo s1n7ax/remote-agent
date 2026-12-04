@@ -2,12 +2,13 @@
   import { onMount } from 'svelte';
   import AgentPickers from '../components/AgentPickers.svelte';
   import Conversation from '../components/Conversation.svelte';
+  import DeleteConversationsSheet from '../components/DeleteConversationsSheet.svelte';
   import Icon from '../components/Icon.svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { errorText, relative } from '../lib/format';
   import { href, router } from '../lib/router.svelte';
-  import type { AgentKind, ManagerView, Project } from '../lib/types';
+  import type { AgentKind, Conversation as Conv, ManagerView, Project } from '../lib/types';
 
   let { project, conversationId }: { project: Project; conversationId?: number } = $props();
 
@@ -17,6 +18,15 @@
   let sending = $state(false);
   let pick = $state<{ agent: AgentKind; model: string; effort: string }>({ agent: 'claude', model: '', effort: '' });
   let hours = $state(24);
+  // What the delete confirmation would remove: one row's conversation, or
+  // every listed one for "Delete all".
+  let toDelete = $state<{ conversations: Conv[]; all: boolean }>({ conversations: [], all: false });
+  let confirming = $state(false);
+
+  function confirmDelete(conversations: Conv[], all: boolean) {
+    toDelete = { conversations, all };
+    confirming = true;
+  }
 
   $effect(() => {
     pick = { agent: project.agent, model: project.model, effort: project.effort };
@@ -104,18 +114,26 @@
     {:else if !view}
       <p class="muted">Loading…</p>
     {:else}
-      <h2>Conversations</h2>
+      <div class="row spread list-head">
+        <h2>Conversations</h2>
+        {#if view.conversations.length}
+          <button class="btn ghost small danger" type="button" onclick={() => confirmDelete([...view!.conversations], true)}>Delete all</button>
+        {/if}
+      </div>
       {#each view.conversations as c (c.id)}
-        <a class="panel conv" href={href({ name: 'manager', projectId: project.id, conversationId: c.id })}>
-          <span class="title">
-            {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
-            <strong>{c.title}</strong>
-          </span>
-          <span class="muted small">
-            {#if c.answering}answering…{:else}{relative(c.updatedAt)}{/if}
-            · {app.modelLabel(c.agent, c.model)}
-          </span>
-        </a>
+        <div class="panel conv">
+          <a class="open" href={href({ name: 'manager', projectId: project.id, conversationId: c.id })}>
+            <span class="title">
+              {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
+              <strong>{c.title}</strong>
+            </span>
+            <span class="muted small">
+              {#if c.answering}answering…{:else}{relative(c.updatedAt)}{/if}
+              · {app.modelLabel(c.agent, c.model)}
+            </span>
+          </a>
+          <button class="btn ghost small" type="button" onclick={() => confirmDelete([c], false)} aria-label="Delete “{c.title}”"><Icon name="trash" size={18} /></button>
+        </div>
       {:else}
         <div class="empty"><p>No conversations yet.</p></div>
       {/each}
@@ -138,6 +156,7 @@
       </div>
     {/if}
   </div>
+  <DeleteConversationsSheet bind:open={confirming} projectId={project.id} conversations={toDelete.conversations} all={toDelete.all} ondeleted={load} />
 {/if}
 
 <style>
@@ -160,9 +179,22 @@
     font-size: 1rem;
     margin: 18px 0 8px;
   }
+  .list-head {
+    margin: 18px 0 8px;
+  }
+  .list-head h2 {
+    margin: 0;
+  }
   .conv {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .open {
     display: grid;
     gap: 2px;
+    flex: 1;
+    min-width: 0;
     text-decoration: none;
     color: inherit;
   }

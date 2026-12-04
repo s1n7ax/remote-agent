@@ -8,6 +8,7 @@
   import { href, router } from '../lib/router.svelte';
   import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
   import AgentPickers from './AgentPickers.svelte';
+  import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
   import DraftCard from './DraftCard.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
@@ -21,6 +22,7 @@
   let message = $state('');
   let sending = $state(false);
   let stick = true;
+  let deleting = $state(false);
 
   const answering = $derived(conv?.status === 'working');
 
@@ -110,11 +112,6 @@
     await app.attempt(() => api.stopManager(id));
   }
 
-  async function remove() {
-    if (!conv || !confirm(`Delete “${conv.title}”?`)) return;
-    const ok = await app.attempt(() => api.deleteConversation(id), 'Conversation deleted');
-    if (ok) router.go({ name: 'manager', projectId: project.id }, true);
-  }
 
   async function setAgent(v: { agent: Conversation['agent']; model: string; effort: string }) {
     const res = await app.attempt(() => api.patchConversation(id, v));
@@ -133,7 +130,7 @@
   <div class="row head">
     <a class="btn ghost small" href={href({ name: 'manager', projectId: project.id })} aria-label="Back to conversations"><Icon name="back" size={18} /></a>
     <h1 class="grow">{conv?.title ?? 'Conversation'}</h1>
-    <button class="btn ghost small" type="button" onclick={remove} aria-label="Delete conversation"><Icon name="trash" size={18} /></button>
+    <button class="btn ghost small" type="button" disabled={!conv} onclick={() => (deleting = true)} aria-label="Delete conversation"><Icon name="trash" size={18} /></button>
   </div>
   {#if conv}
     <details class="pickers">
@@ -181,6 +178,14 @@
     </form>
   {/if}
 </div>
+
+{#if conv}
+  <DeleteConversationsSheet
+    bind:open={deleting}
+    projectId={project.id}
+    conversations={[conv]}
+    ondeleted={() => router.go({ name: 'manager', projectId: project.id }, true)} />
+{/if}
 
 <style>
   .head {

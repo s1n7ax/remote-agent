@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatItems } from './manager';
+import { chatItems, deleteTitle } from './manager';
 import { linkTickets } from './markdown';
 import type { RunEvent, TicketDraft } from './types';
 
@@ -29,5 +29,13 @@ describe('chatItems', () => {
   it('keeps drafts newer than the log at the end, in order', () => {
     const items = chatItems([ev(1, 'user', 1)], [draft(8, 6), draft(7, 5)]);
     expect(items.map((it) => (it.kind === 'draft' ? it.draft.id : 0))).toEqual([0, 7, 8]);
+  });
+});
+
+describe('deleteTitle', () => {
+  it('names one conversation, or counts them for Delete all', () => {
+    expect(deleteTitle([{ title: 'Why did #12 fail?' }], false)).toBe('Delete “Why did #12 fail?”?');
+    expect(deleteTitle([{ title: 'a' }, { title: 'b' }, { title: 'c' }, { title: 'd' }, { title: 'e' }], true)).toBe('Delete all 5 conversations?');
+    expect(deleteTitle([{ title: 'a' }], true)).toBe('Delete 1 conversation?');
   });
 });

@@ -174,7 +174,9 @@ export const api = {
   startConversation: (projectId: number, c: ConversationInput) => call<Ticket>('POST', `/api/projects/${projectId}/manager`, c),
   conversation: (id: number) => call<ConversationDetail>('GET', `/api/manager/${id}`),
   patchConversation: (id: number, p: Partial<Omit<ConversationInput, 'text'>>) => call<Conversation>('PATCH', `/api/manager/${id}`, p),
-  deleteConversation: (id: number) => call<Done<'deleted'>>('DELETE', `/api/manager/${id}`),
+  deleteConversation: (id: number, forgetNotice = false) => call<Done<'deleted'>>('DELETE', `/api/manager/${id}${forgetNotice ? '?forgetNotice=true' : ''}`),
+  deleteConversations: (projectId: number, ids: number[], forgetNotices: boolean) =>
+    call<{ deleted: number }>('POST', `/api/projects/${projectId}/manager/delete`, { ids, forgetNotices }),
   askManager: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text }),
   stopManager: (id: number) => call<Done<'stopped'>>('POST', `/api/manager/${id}/stop`),
   /** Creates the draft's ticket; again returns the same ticket. */

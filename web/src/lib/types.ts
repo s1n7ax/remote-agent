@@ -120,6 +120,8 @@ export interface TicketLink {
 export interface Conversation extends Ticket {
   /** A reply is running. */
   answering: boolean;
+  /** It holds a Notice the board checks still remember; deleting it can forget the Notice. */
+  holdsNotice?: boolean;
 }
 
 export interface ManagerView {
