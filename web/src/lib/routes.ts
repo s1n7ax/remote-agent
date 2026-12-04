@@ -10,7 +10,8 @@ export type Route =
   | { name: 'github'; projectId: number }
   | { name: 'schedules'; projectId: number }
   | { name: 'manager'; projectId: number; conversationId?: number }
-  | { name: 'settings' }
+  /** No tab means the first one (Accounts). */
+  | { name: 'settings'; tab?: string }
   | { name: 'skills'; skill?: string; file?: string }
   | { name: 'home' };
 
@@ -26,7 +27,7 @@ export function parse(hash: string): Route {
     if (c === 'manager') return { name: 'manager', projectId, conversationId: d && /^\d+$/.test(d) ? +d : undefined };
     return { name: 'board', projectId };
   }
-  if (a === 'settings') return { name: 'settings' };
+  if (a === 'settings') return b ? { name: 'settings', tab: b } : { name: 'settings' };
   if (a === 'skills') return { name: 'skills', skill: b, file: parts.slice(2).join('/') || undefined };
   return { name: 'home' };
 }
@@ -45,7 +46,7 @@ export function href(r: Route): string {
     case 'manager':
       return r.conversationId ? `#/p/${r.projectId}/manager/${r.conversationId}` : `#/p/${r.projectId}/manager`;
     case 'settings':
-      return '#/settings';
+      return r.tab ? `#/settings/${r.tab}` : '#/settings';
     case 'skills':
       return r.skill ? `#/skills/${encodeURIComponent(r.skill)}${r.file ? '/' + r.file.split('/').map(encodeURIComponent).join('/') : ''}` : '#/skills';
     case 'home':
