@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sendsOnKey } from './enterToSend';
 
-const key = (k: Partial<KeyboardEvent> = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false, ...k });
+const key = (k: Partial<KeyboardEvent> = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false, keyCode: 13, ...k });
 
 describe('sendsOnKey', () => {
   it('sends on plain Enter on desktop', () => {
@@ -22,6 +22,7 @@ describe('sendsOnKey', () => {
   it('never sends while an input method is composing', () => {
     expect(sendsOnKey(key({ isComposing: true }), true)).toBe(false);
     expect(sendsOnKey(key({ isComposing: true, ctrlKey: true }), true)).toBe(false);
+    expect(sendsOnKey(key({ keyCode: 229 }), true)).toBe(false);
   });
   it('ignores other keys', () => {
     expect(sendsOnKey(key({ key: 'a' }), true)).toBe(false);
