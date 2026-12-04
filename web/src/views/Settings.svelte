@@ -11,7 +11,7 @@
   import { applyTheme, getTheme, type Theme } from '../lib/theme';
   import { NOTIFY_LABEL, type Account, type GitHubToken, type NotificationPrefs, type NotifyEvent, type Project } from '../lib/types';
 
-  let { tab }: { tab: string } = $props();
+  let { tab }: { tab?: string } = $props();
 
   const s = $derived(app.state!);
   // Writable deriveds: follow the server state, overridable by local edits.
@@ -165,13 +165,13 @@
   }
 
   function usage(a: Account) {
-    if (atLimit(a) && a.exhaustedTill) return `At limit until ${clock(a.exhaustedTill)} (${relative(a.exhaustedTill)})`;
+    if (atLimit(a)) return `At limit until ${clock(a.exhaustedTill)} (${relative(a.exhaustedTill)})`;
     return `${Math.round(a.utilization * 100)}% used${a.warning ? ' — nearing limit' : ''}`;
   }
 
   // Problems that stop runs mark the Accounts tab, so they show from any tab.
   const problems = $derived(accountProblems(s.githubTokens ?? [], s.accounts));
-  const marks = $derived<Record<string, { count: number; bad: boolean }>>({ accounts: { count: problems.blocking + problems.warnings, bad: problems.blocking > 0 } });
+  const accountsMark = $derived({ count: problems.blocking + problems.warnings, bad: problems.blocking > 0 });
   const current = $derived(settingsTab(tab));
   // Plain #/settings, or a tab that does not exist, becomes the Accounts link (replaced, so Back skips it).
   $effect(() => {
@@ -185,7 +185,7 @@
   <div class="layout">
     <nav class="tabs" aria-label="Settings sections">
       {#each SETTINGS_TABS as x (x.id)}
-        {@const mark = marks[x.id]}
+        {@const mark = x.id === 'accounts' ? accountsMark : undefined}
         <a class={{ on: current === x.id }} href={href({ name: 'settings', tab: x.id })} aria-current={current === x.id ? 'page' : undefined}>
           <span class="label">{x.label}<span class="hint">{x.hint}</span></span>{#if mark?.count}<span class={['mark', { bad: mark.bad }]} role="img" aria-label="{mark.count} {mark.count === 1 ? 'problem' : 'problems'}"></span>{/if}
         </a>

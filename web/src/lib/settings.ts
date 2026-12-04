@@ -19,7 +19,7 @@ export function settingsTab(tab: string | undefined): SettingsTab {
 export const expiresSoon = (t: GitHubToken, nowMs = Date.now()) => !!t.expiresAt && new Date(t.expiresAt).getTime() - nowMs < 7 * 86_400_000;
 
 /** The account is at its limit right now. */
-export const atLimit = (a: Account, nowMs = Date.now()) => !!a.exhaustedTill && new Date(a.exhaustedTill).getTime() > nowMs;
+export const atLimit = (a: Account, nowMs = Date.now()): a is Account & { exhaustedTill: string } => !!a.exhaustedTill && new Date(a.exhaustedTill).getTime() > nowMs;
 
 /**
  * Problems on the Accounts tab that stop runs: `blocking` already do (a token
