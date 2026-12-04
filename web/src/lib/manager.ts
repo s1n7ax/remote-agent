@@ -1,4 +1,4 @@
-import type { RunEvent, TicketDraft } from './types';
+import type { Conversation, RunEvent, TicketDraft } from './types';
 
 /** One entry of a Manager conversation: a tool call with the results that followed it, a log line, or a ticket draft. */
 export type ChatItem = { kind: 'tool'; call: RunEvent; results: RunEvent[] } | { kind: 'line'; ev: RunEvent } | { kind: 'draft'; draft: TicketDraft };
@@ -20,4 +20,11 @@ export function chatItems(events: RunEvent[], drafts: TicketDraft[]): ChatItem[]
   }
   for (const draft of pending) out.push({ kind: 'draft', draft });
   return out;
+}
+
+/** The title of the confirmation that deletes conversations: one by name, or "Delete all" with its count. */
+export function deleteTitle(cs: Pick<Conversation, 'title'>[], all: boolean): string {
+  if (!all && cs.length === 1) return `Delete “${cs[0].title}”?`;
+  if (cs.length === 1) return 'Delete 1 conversation?';
+  return `Delete all ${cs.length} conversations?`;
 }

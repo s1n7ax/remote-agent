@@ -195,29 +195,99 @@ func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, text,
 	return err
 }
 
+// replyStopTimeout is how long a delete waits for a stopped reply to end.
+const replyStopTimeout = 30 * time.Second
+
 // DeleteConversation stops a conversation's reply if one is running and
-// deletes the conversation, its runs and its clone.
-func (o *Orchestrator) DeleteConversation(ctx context.Context, id int64) error {
+// deletes the conversation, its runs and its clone. With forgetNotice, the
+// notice the conversation holds is forgotten too, so the next board check
+// that still finds the problem notifies again.
+func (o *Orchestrator) DeleteConversation(ctx context.Context, id int64, forgetNotice bool) error {
 	t, err := o.conversation(ctx, id)
 	if err != nil {
 		return err
 	}
 	if o.isActive(id) {
 		_ = o.Stop(ctx, id)
-		deadline := time.Now().Add(30 * time.Second)
-		for o.isActive(id) {
-			if time.Now().After(deadline) {
-				return fmt.Errorf("%w: the reply did not stop; try again", ErrBusy)
-			}
-			time.Sleep(50 * time.Millisecond)
+		if !o.waitStopped(id, time.Now().Add(replyStopTimeout)) {
+			return fmt.Errorf("%w: the reply did not stop; try again", ErrBusy)
 		}
 	}
+	return o.deleteConversation(ctx, t, forgetNotice)
+}
+
+// DeleteConversations deletes the project's Manager conversations among ids
+// (the ones the user was shown and confirmed), stopping every running reply
+// first and waiting for them together. Ids that are gone or not this
+// project's conversations are skipped. When some cannot be stopped or
+// deleted the rest are still deleted, and the error says how many were left.
+func (o *Orchestrator) DeleteConversations(ctx context.Context, projectID int64, ids []int64, forgetNotices bool) (deleted int, err error) {
+	if _, err := o.st.Project(ctx, projectID); err != nil {
+		return 0, err
+	}
+	var cs []domain.Ticket
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		t, err := o.conversation(ctx, id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && t.ProjectID != projectID) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		cs = append(cs, t)
+	}
+	for _, t := range cs {
+		if o.isActive(t.ID) {
+			_ = o.Stop(ctx, t.ID)
+		}
+	}
+	deadline := time.Now().Add(replyStopTimeout)
+	left := 0
+	for _, t := range cs {
+		if !o.waitStopped(t.ID, deadline) {
+			left++
+			continue
+		}
+		if err := o.deleteConversation(ctx, t, forgetNotices); err != nil {
+			o.log.Error("delete conversation", "conversation", t.ID, "err", err)
+			left++
+			continue
+		}
+		deleted++
+	}
+	if left > 0 {
+		return deleted, fmt.Errorf("%w: %d of %d conversations could not be deleted; try again", ErrBusy, left, len(cs))
+	}
+	return deleted, nil
+}
+
+// waitStopped reports whether the ticket's run ended by deadline.
+func (o *Orchestrator) waitStopped(id int64, deadline time.Time) bool {
+	for o.isActive(id) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return true
+}
+
+// deleteConversation deletes a conversation whose reply is not running.
+func (o *Orchestrator) deleteConversation(ctx context.Context, t domain.Ticket, forgetNotice bool) error {
 	o.removeWorkspace(ctx, t)
-	if err := o.st.DeleteTicket(ctx, id); err != nil {
+	if err := o.st.DeleteTicket(ctx, t.ID); err != nil {
 		return err
 	}
-	o.bus.Publish(Message{Type: "conversation", ProjectID: t.ProjectID, TicketID: id})
-	return nil
+	o.bus.Publish(Message{Type: "conversation", ProjectID: t.ProjectID, TicketID: t.ID})
+	if forgetNotice {
+		return o.st.ForgetNoticeOf(ctx, t.ProjectID, t.ID)
+	}
+	return o.st.ReleaseNoticeOf(ctx, t.ProjectID, t.ID)
 }
 
 // ticketLink is the in-app URL that opens a ticket.

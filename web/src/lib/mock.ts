@@ -1082,6 +1082,7 @@ const conversations: Conversation[] = [
   {
     ...ticket({ id: 502, title: '#104 failed more than a day ago', status: 'done', stage: 'manager', kind: 'manager', noticeKey: 'failed:#104', updatedAt: ago(300) }),
     answering: false,
+    holdsNotice: true,
   },
   {
     ...ticket({ id: 503, title: 'Make a ticket to fix the flaky e2e test', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(12) }),
@@ -1233,6 +1234,15 @@ on('DELETE', '/api/manager/(\\d+)', (m) => {
   conversations.splice(conversations.indexOf(c), 1);
   emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id });
   return { deleted: true };
+});
+on('POST', '/api/projects/(\\d+)/manager/delete', (m, b) => {
+  const ids = new Set<number>(b.ids);
+  const gone = conversations.filter((c) => c.projectId === +m[1] && ids.has(c.id));
+  for (const c of gone) {
+    conversations.splice(conversations.indexOf(c), 1);
+    emit({ type: 'conversation', projectId: c.projectId, ticketId: c.id });
+  }
+  return { deleted: gone.length };
 });
 on('POST', '/api/manager/(\\d+)/messages', (m, b) => {
   mockReply(find(conversations, (c) => c.id === +m[1], 'conversation'), b.text);
