@@ -104,7 +104,7 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	h.waitInactive(c.ID)
 
 	// Deleting the conversation keeps the ticket and forgets its origin.
-	if err := h.o.DeleteConversation(h.ctx, c.ID); err != nil {
+	if err := h.o.DeleteConversation(h.ctx, c.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, err := h.st.DraftOf(h.ctx, tk.ID); err != nil || ok {

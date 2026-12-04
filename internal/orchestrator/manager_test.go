@@ -203,7 +203,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 	wantManagerTools(t, r3.Spec) // a follow-up too
 	work := r3.Spec.Workdir
 	// Deleting stops the reply and removes the conversation and its clone.
-	if err := h.o.DeleteConversation(h.ctx, first.ID); err != nil {
+	if err := h.o.DeleteConversation(h.ctx, first.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.st.Ticket(h.ctx, first.ID); !errors.Is(err, store.ErrNotFound) {
@@ -217,6 +217,140 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 	}
 	if err := h.o.Ask(h.ctx, first.ID, "still there?"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("ask a deleted conversation: err = %v", err)
+	}
+}
+
+// Deleting a notice's conversation keeps the notice remembered (the same
+// unchanged problem stays quiet) unless the delete forgets it, and then the
+// next check that still finds it notifies again in a new conversation.
+func TestDeleteNoticeConversation(t *testing.T) {
+	h := newHarness(t)
+	notice := domain.Notice{ProjectID: h.project.ID, Key: "failed:#1", Title: "#1 failed", Body: "build failed"}
+	report := func() bool {
+		t.Helper()
+		sent, err := h.o.notice(h.ctx, h.project, notice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sent
+	}
+	holder := func() int64 {
+		t.Helper()
+		n, ok, err := h.st.Notice(h.ctx, h.project.ID, notice.Key)
+		if err != nil || !ok {
+			t.Fatalf("notice remembered = %v, %v", ok, err)
+		}
+		return n.ConversationID
+	}
+	if !report() {
+		t.Fatal("a new problem was not notified")
+	}
+
+	// Unticked: the conversation goes, the notice stays, nothing is sent again.
+	if err := h.o.DeleteConversation(h.ctx, holder(), false); err != nil {
+		t.Fatal(err)
+	}
+	if report() || h.notes.count(domain.NotifyNotice) != 1 {
+		t.Fatal("an unchanged problem notified again after its conversation was deleted")
+	}
+	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 0 {
+		t.Fatalf("conversations = %+v, want none", cs)
+	}
+
+	// It changes: notified in a new conversation, as before.
+	notice.Body = "build failed again"
+	if !report() {
+		t.Fatal("a changed problem was not notified")
+	}
+	newer := holder()
+
+	// Ticked: forgotten, so the next report notifies again.
+	if err := h.o.DeleteConversation(h.ctx, newer, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := h.st.Notice(h.ctx, h.project.ID, notice.Key); ok {
+		t.Fatal("the notice is still remembered after forgetting it")
+	}
+	if !report() || h.notes.count(domain.NotifyNotice) != 3 {
+		t.Fatal("a forgotten problem did not notify again")
+	}
+	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 1 || cs[0].ID != holder() {
+		t.Fatalf("conversations = %+v, want the new notice's", cs)
+	}
+
+	// Forgetting with an older conversation of the same key keeps the
+	// notice the newer conversation holds.
+	notice.Body = "build failed a third time"
+	older := holder()
+	report()
+	if err := h.o.DeleteConversation(h.ctx, older, true); err != nil {
+		t.Fatal(err)
+	}
+	if report() {
+		t.Fatal("deleting an older notice conversation forgot the newer one's notice")
+	}
+}
+
+// "Delete all" deletes the confirmed conversations of one project, stopping
+// a running reply first, forgetting the notices they hold when asked, and
+// leaving other projects' conversations and created tickets alone.
+func TestDeleteAllConversations(t *testing.T) {
+	h := newHarness(t)
+	other, err := h.st.CreateProject(h.ctx, domain.Project{Name: "other", Repo: "acme/other", DefaultBranch: "main", Agent: domain.AgentFake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idle, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.nextRun()
+	r.Sess.Finish(agent.Event{})
+	h.waitInactive(idle.ID)
+	answering, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "still going"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ar := h.nextRun()
+	if !h.o.IsActive(answering.ID) {
+		t.Fatal("the reply is not running")
+	}
+	n := domain.Notice{ProjectID: h.project.ID, Key: "failed:#1", Title: "#1 failed", Body: "build failed"}
+	if _, err := h.o.notice(h.ctx, h.project, n); err != nil {
+		t.Fatal(err)
+	}
+	held, _, _ := h.st.Notice(h.ctx, h.project.ID, n.Key)
+	elsewhere, err := h.o.StartConversation(h.ctx, other.ID, NewConversation{Text: "other project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	er := h.nextRun()
+	er.Sess.Finish(agent.Event{})
+	h.waitInactive(elsewhere.ID)
+	kept := h.newTicket(domain.Ticket{Title: "Stays on the board"})
+
+	ids := []int64{idle.ID, answering.ID, held.ConversationID, elsewhere.ID, kept.ID, 9999}
+	got, err := h.o.DeleteConversations(h.ctx, h.project.ID, ids, true)
+	if err != nil || got != 3 {
+		t.Fatalf("deleted = %d, %v; want 3", got, err)
+	}
+	if !ar.Sess.isEnded() {
+		t.Fatal("the running reply was not stopped")
+	}
+	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 0 {
+		t.Fatalf("conversations left = %+v", cs)
+	}
+	if cs, _ := h.st.Conversations(h.ctx, other.ID, domain.StageManager); len(cs) != 1 || cs[0].ID != elsewhere.ID {
+		t.Fatalf("other project's conversations = %+v", cs)
+	}
+	if h.ticket(kept.ID).ID != kept.ID {
+		t.Fatal("a board ticket was deleted")
+	}
+	if _, ok, _ := h.st.Notice(h.ctx, h.project.ID, n.Key); ok {
+		t.Fatal("the notice was not forgotten")
+	}
+	if _, err := h.o.DeleteConversations(h.ctx, 9999, nil, false); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown project: err = %v", err)
 	}
 }
 

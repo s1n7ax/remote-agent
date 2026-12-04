@@ -97,6 +97,16 @@ func (s *Store) ForgetNotices(ctx context.Context, projectID, checkRunID int64) 
 	return nil
 }
 
+// ForgetNoticeOf deletes the project's notice held by Manager conversation
+// conversationID, if any, so the next check that reports it notifies again.
+func (s *Store) ForgetNoticeOf(ctx context.Context, projectID, conversationID int64) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM manager_notices WHERE project_id = ? AND conversation_id = ?`,
+		projectID, conversationID); err != nil {
+		return fmt.Errorf("forget notice: %w", err)
+	}
+	return nil
+}
+
 // TicketEvents returns up to limit log lines of every run of a ticket, in
 // order, with id greater than after.
 func (s *Store) TicketEvents(ctx context.Context, ticketID, after int64, limit int) ([]domain.RunEvent, error) {

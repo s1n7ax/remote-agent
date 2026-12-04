@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -14,6 +15,23 @@ type conversationView struct {
 	domain.Ticket
 	// Answering is set while a reply is running.
 	Answering bool `json:"answering"`
+	// HoldsNotice is set when the conversation holds a notice the board
+	// checks still remember; deleting it can forget that notice.
+	HoldsNotice bool `json:"holdsNotice"`
+}
+
+// noticeHolders returns the ids of the project's conversations that hold a
+// remembered notice.
+func (s *Server) noticeHolders(ctx context.Context, projectID int64) (map[int64]bool, error) {
+	ns, err := s.Store.Notices(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]bool, len(ns))
+	for _, n := range ns {
+		out[n.ConversationID] = true
+	}
+	return out, nil
 }
 
 // managerChecks is a project's proactive board check settings.
@@ -37,9 +55,13 @@ func (s *Server) manager(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	holders, err := s.noticeHolders(ctx, id)
+	if err != nil {
+		return err
+	}
 	out := make([]conversationView, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, conversationView{Ticket: c, Answering: s.Orch.IsActive(c.ID)})
+		out = append(out, conversationView{Ticket: c, Answering: s.Orch.IsActive(c.ID), HoldsNotice: holders[c.ID]})
 	}
 	checks := managerChecks{On: p.ManagerChecks, Hours: p.ManagerCheckHours}
 	if next := s.Orch.NextCheck(ctx, p); !next.IsZero() {
@@ -86,8 +108,12 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	holders, err := s.noticeHolders(ctx, t.ProjectID)
+	if err != nil {
+		return err
+	}
 	return ok(w, map[string]any{
-		"conversation": conversationView{Ticket: t, Answering: s.Orch.IsActive(id)},
+		"conversation": conversationView{Ticket: t, Answering: s.Orch.IsActive(id), HoldsNotice: holders[id]},
 		"events":       evs,
 		"drafts":       drafts,
 	})
@@ -155,10 +181,32 @@ func (s *Server) deleteConversation(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	if err := s.Orch.DeleteConversation(r.Context(), id); err != nil {
+	forget := r.URL.Query().Get("forgetNotice") == "true"
+	if err := s.Orch.DeleteConversation(r.Context(), id, forget); err != nil {
 		return err
 	}
 	return ok(w, map[string]bool{"deleted": true})
+}
+
+// deleteConversations deletes the project's Manager conversations the user
+// confirmed ("Delete all").
+func (s *Server) deleteConversations(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		IDs           []int64 `json:"ids"`
+		ForgetNotices bool    `json:"forgetNotices"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	n, err := s.Orch.DeleteConversations(r.Context(), id, in.IDs, in.ForgetNotices)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]int{"deleted": n})
 }
 
 // createFromDraft creates the ticket a draft describes; tapping it again
