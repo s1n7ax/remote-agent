@@ -3,7 +3,8 @@
 import { api, onUnauthorized, subscribe } from './api';
 import { dropPairing } from './pairing';
 import { errorText } from './format';
-import type { AgentKind, AppState, Project, WaitingStatus } from './types';
+import type { AgentKind, AppState, Project } from './types';
+import type { WaitingCounts } from './waiting';
 
 /** One agent harness the user can pick, with its models and effort levels. */
 export interface AgentInfo {
@@ -58,19 +59,32 @@ class App {
 
   #watching = false;
   #reload: ReturnType<typeof setTimeout> | undefined;
-  /** Keeps the waiting counts live: reloads the state when any board changes. */
+  /**
+   * Keeps the waiting counts live: refetches them when any board changes.
+   * Only the counts are replaced, so forms derived from the rest of the state
+   * (Settings) keep what the user is typing.
+   */
   watch(): void {
     if (this.#watching) return;
     this.#watching = true;
     subscribe((ev) => {
       if (ev.type !== 'board' && ev.type !== 'ticket') return;
       clearTimeout(this.#reload);
-      this.#reload = setTimeout(() => this.load(), 400);
+      this.#reload = setTimeout(() => void this.#refreshWaiting(), 400);
     });
   }
 
+  async #refreshWaiting(): Promise<void> {
+    try {
+      const st = await api.state();
+      if (this.state) this.state.waiting = st.waiting ?? {};
+    } catch {
+      // The next change or load tries again; the counts stay as they were.
+    }
+  }
+
   /** A project's waiting-on-you counts. */
-  waiting(projectId: number): Partial<Record<WaitingStatus, number>> {
+  waiting(projectId: number): WaitingCounts {
     return this.state?.waiting[projectId] ?? {};
   }
 

@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { STATUS_LABEL, WAITING_STATUSES, type WaitingStatus } from '../lib/types';
+  import { STATUS_LABEL, WAITING_STATUSES } from '../lib/types';
+  import type { WaitingCounts } from '../lib/waiting';
 
   /** compact: number only (label kept for screen readers and the tooltip). */
-  let { counts, compact = false }: { counts: Partial<Record<WaitingStatus, number>>; compact?: boolean } = $props();
+  let { counts, compact = false }: { counts: WaitingCounts; compact?: boolean } = $props();
   const shown = $derived(WAITING_STATUSES.filter((s) => (counts[s] ?? 0) > 0));
 </script>
 
 {#if shown.length}
   <span class={['waiting', { compact }]}>
     {#each shown as s (s)}
-      <span class="pill" style:--lamp="var(--lamp-{s})" title="{counts[s]} {STATUS_LABEL[s]}">
+      <span class="pill" style:--lamp="var(--lamp-{s})" style:--on="var(--on-lamp-{s}, var(--on-lamp))" title="{counts[s]} {STATUS_LABEL[s]}">
         <span class="n">{counts[s]}</span>{#if compact}<span class="sr">{STATUS_LABEL[s]}</span>{:else}<span class="l">{STATUS_LABEL[s]}</span>{/if}
       </span>
     {/each}
@@ -42,7 +43,7 @@
     display: inline-grid;
     place-items: center;
     background: var(--lamp);
-    color: #fff;
+    color: var(--on);
     font-size: 0.72rem;
     font-variant-numeric: tabular-nums;
   }

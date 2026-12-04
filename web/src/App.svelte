@@ -5,7 +5,7 @@
   import ProjectSwitcher from './components/ProjectSwitcher.svelte';
   import ReadAloud from './components/ReadAloud.svelte';
   import WaitingCounts from './components/WaitingCounts.svelte';
-  import { WAITING_STATUSES, type WaitingStatus } from './lib/types';
+  import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
   import { href, router } from './lib/router.svelte';
   import Board from './views/Board.svelte';
@@ -93,15 +93,7 @@
   let more = $state(false);
 
   // Waiting on you in every project but the one on screen: its board shows its own.
-  const elsewhere = $derived.by(() => {
-    const sum: Partial<Record<WaitingStatus, number>> = {};
-    for (const p of app.state?.projects ?? []) {
-      if (p.id === fallback?.id) continue;
-      const c = app.waiting(p.id);
-      for (const s of WAITING_STATUSES) if (c[s]) sum[s] = (sum[s] ?? 0) + c[s]!;
-    }
-    return sum;
-  });
+  const elsewhere = $derived(waitingElsewhere(app.state, fallback?.id));
 </script>
 
 <header class="topbar">
