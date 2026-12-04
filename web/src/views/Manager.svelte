@@ -6,6 +6,7 @@
   import Icon from '../components/Icon.svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { errorText, relative } from '../lib/format';
   import { href, router } from '../lib/router.svelte';
   import type { AgentKind, Conversation as Conv, ManagerView, Project } from '../lib/types';
@@ -66,7 +67,7 @@
   async function start(e: SubmitEvent) {
     e.preventDefault();
     const t = text.trim();
-    if (!t) return;
+    if (!t || sending) return;
     sending = true;
     const c = await app.attempt(() => api.startConversation(project.id, { text: t, ...pick }));
     sending = false;
@@ -100,7 +101,9 @@
         placeholder="What's on the board? Why did #12 fail? Can we build this locally?"
         aria-label="Ask the Manager"
         onkeydown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) (e.currentTarget.form as HTMLFormElement).requestSubmit();
+          if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
+          e.preventDefault();
+          (e.currentTarget.form as HTMLFormElement).requestSubmit();
         }}></textarea>
       <details>
         <summary class="muted small">{app.agent(pick.agent)?.label ?? pick.agent} · {app.modelLabel(pick.agent, pick.model)} · {pick.effort}</summary>
