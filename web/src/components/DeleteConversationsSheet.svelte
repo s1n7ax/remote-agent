@@ -37,7 +37,7 @@
   async function remove() {
     const ids = conversations.map((c) => c.id);
     deleting = true;
-    const ok = await app.attempt(
+    const ok = await app.attempt<unknown>(
       () => (!all && ids.length === 1 ? api.deleteConversation(ids[0], forget) : api.deleteConversations(projectId, ids, forget)),
       ids.length === 1 ? 'Conversation deleted' : 'Conversations deleted',
     );
