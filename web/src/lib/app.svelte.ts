@@ -4,7 +4,7 @@ import { api, onUnauthorized, subscribe } from './api';
 import { dropPairing } from './pairing';
 import { errorText } from './format';
 import type { AgentKind, AppState, Project } from './types';
-import type { WaitingCounts } from './waiting';
+import type { StatusCounts } from './waiting';
 
 /** One agent harness the user can pick, with its models and effort levels. */
 export interface AgentInfo {
@@ -59,32 +59,41 @@ class App {
 
   #watching = false;
   #reload: ReturnType<typeof setTimeout> | undefined;
+  #refreshes = 0;
   /**
-   * Keeps the waiting counts live: refetches them when any board changes.
-   * Only the counts are replaced, so forms derived from the rest of the state
-   * (Settings) keep what the user is typing.
+   * Keeps the waiting counts live: refetches them when any board changes, and
+   * when the app comes back to the screen (events sent while a phone slept
+   * are lost). Only the counts are replaced, so forms derived from the rest of
+   * the state (Settings) keep what the user is typing.
    */
   watch(): void {
     if (this.#watching) return;
     this.#watching = true;
-    subscribe((ev) => {
-      if (ev.type !== 'board' && ev.type !== 'ticket') return;
+    const soon = () => {
       clearTimeout(this.#reload);
       this.#reload = setTimeout(() => void this.#refreshWaiting(), 400);
+    };
+    subscribe((ev) => {
+      if (ev.type === 'board' || ev.type === 'ticket') soon();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') soon();
     });
   }
 
   async #refreshWaiting(): Promise<void> {
+    const n = ++this.#refreshes;
     try {
       const st = await api.state();
-      if (this.state) this.state.waiting = st.waiting ?? {};
+      // A later refresh started meanwhile: its answer is the newer one.
+      if (n === this.#refreshes && this.state) this.state.waiting = st.waiting ?? {};
     } catch {
       // The next change or load tries again; the counts stay as they were.
     }
   }
 
   /** A project's waiting-on-you counts. */
-  waiting(projectId: number): WaitingCounts {
+  waiting(projectId: number): StatusCounts {
     return this.state?.waiting[projectId] ?? {};
   }
 
