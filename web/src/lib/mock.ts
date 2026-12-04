@@ -267,7 +267,8 @@ const tickets: Ticket[] = [
   ticket({ id: 203, projectId: 2, title: 'Pin the kernel to 6.18 LTS', status: 'needs_input', stage: 'design', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium' }),
   ticket({ id: 204, projectId: 2, title: 'Nightly flake update', kind: 'job', status: 'failed', stage: 'job', statusNote: 'run timed out' }),
   ticket({ id: 301, projectId: 3, title: 'Switch the terminal font to Iosevka', status: 'in_review', stage: 'merged', pr: 12 }),
-  ticket({ id: 201,
+  ticket({
+    id: 201,
     projectId: 2,
     title: 'Move fish abbreviations into a module',
     status: 'backlog',
