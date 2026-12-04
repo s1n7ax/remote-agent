@@ -94,15 +94,18 @@
   let imageError = $state<string | null>(null);
   async function addImages(files: File[]) {
     if (!files.length || adding || !detail || t?.kind === 'job') return;
+    // The ticket may change under a slow upload; only its own screen shows the result.
+    const id = ticketId;
     adding = true;
     imageError = null;
     for (const f of files) {
       try {
         const file = await prepareImage(f);
+        if (detail?.ticket.id !== id) break;
         const why = refusal(file, detail.images.length);
         if (why) throw new Error(why);
-        const im = await api.addImage(ticketId, file);
-        if (detail) detail.images = [...detail.images, im];
+        const im = await api.addImage(id, file);
+        if (detail?.ticket.id === id) detail.images = [...detail.images, im];
       } catch (e) {
         imageError = `${f.name}: ${errorText(e)}`;
         if (!open) app.notify(imageError, 'error');
@@ -261,10 +264,15 @@
     class="page ticket"
     style:--lamp="var(--lamp-{t.status})"
     role="presentation"
-    ondragover={(e) => e.preventDefault()}
+    ondragover={(e) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    }}
     ondrop={(e) => {
+      // Only files: dragged text still drops into the text fields.
+      const files = filesOf(e.dataTransfer);
+      if (!files.length) return;
       e.preventDefault();
-      addImages(filesOf(e.dataTransfer));
+      addImages(files);
     }}>
     <header class="head">
       <a class="back" href={href({ name: 'board', projectId: project.id })}><Icon name="back" size={18} /> Board</a>
