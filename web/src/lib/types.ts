@@ -36,6 +36,10 @@ export const STATUS_LABEL: Record<Status, string> = {
   failed: 'Failed',
 };
 
+/** The statuses where nothing moves until the user acts. */
+export type WaitingStatus = 'needs_input' | 'in_review' | 'failed';
+export const WAITING_STATUSES: WaitingStatus[] = ['needs_input', 'in_review', 'failed'];
+
 export type Stage = 'explore' | 'design' | 'build' | 'ci' | 'fix' | 'verify' | 'merged' | 'job' | 'manager' | 'check';
 /** `manager` is a Manager conversation: never on the board. */
 export type Kind = 'ticket' | 'job' | 'manager';
@@ -403,6 +407,8 @@ export interface AppState {
   activeRuns: number;
   draining: boolean;
   statuses: Status[];
+  /** Waiting on you: per project id, the count of tickets and jobs in each waiting status (absent = 0). */
+  waiting: Record<number, Partial<Record<WaitingStatus, number>>>;
   notifyEvents: Record<NotifyEvent, boolean>;
 }
 

@@ -1,9 +1,9 @@
 // Global app state loaded from /api/state.
 
-import { api, onUnauthorized } from './api';
+import { api, onUnauthorized, subscribe } from './api';
 import { dropPairing } from './pairing';
 import { errorText } from './format';
-import type { AgentKind, AppState, Project } from './types';
+import type { AgentKind, AppState, Project, WaitingStatus } from './types';
 
 /** One agent harness the user can pick, with its models and effort levels. */
 export interface AgentInfo {
@@ -47,12 +47,31 @@ class App {
       st.accounts ??= [];
       st.models ??= {};
       st.efforts ??= {};
+      st.waiting ??= {};
       this.state = st;
       this.error = null;
       dropPairing(); // signed in already: a pairing token is not needed
     } catch (e) {
       if (!this.needsLogin) this.error = errorText(e);
     }
+  }
+
+  #watching = false;
+  #reload: ReturnType<typeof setTimeout> | undefined;
+  /** Keeps the waiting counts live: reloads the state when any board changes. */
+  watch(): void {
+    if (this.#watching) return;
+    this.#watching = true;
+    subscribe((ev) => {
+      if (ev.type !== 'board' && ev.type !== 'ticket') return;
+      clearTimeout(this.#reload);
+      this.#reload = setTimeout(() => this.load(), 400);
+    });
+  }
+
+  /** A project's waiting-on-you counts. */
+  waiting(projectId: number): Partial<Record<WaitingStatus, number>> {
+    return this.state?.waiting[projectId] ?? {};
   }
 
   project(id: number): Project | undefined {

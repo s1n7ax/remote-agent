@@ -81,6 +81,19 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	if v, found, _ := s.Store.Setting(ctx, SettingPiModels); found && strings.TrimSpace(v) != "" {
 		m[domain.AgentPi] = splitList(v)
 	}
+	// Waiting on you: per project, the tickets and jobs in each status that
+	// waits on the user.
+	waiting := map[int64]map[domain.Status]int{}
+	ws, err := s.Store.TicketsByStatus(ctx, domain.StatusNeedsInput, domain.StatusInReview, domain.StatusFailed)
+	if err != nil {
+		return err
+	}
+	for _, t := range ws {
+		if waiting[t.ProjectID] == nil {
+			waiting[t.ProjectID] = map[domain.Status]int{}
+		}
+		waiting[t.ProjectID][t.Status]++
+	}
 	vapid := ""
 	if s.Push != nil {
 		vapid = s.Push.PublicKey()
@@ -92,7 +105,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 		// model of an agent not listed sees them.
 		"imageModels": map[domain.AgentKind][]string{domain.AgentPi: s.Orch.PiImageModels()},
 		"activeRuns":  s.Orch.ActiveRuns(), "draining": s.Orch.Draining(),
-		"statuses": domain.Statuses, "notifyEvents": domain.NotifyEvents,
+		"statuses": domain.Statuses, "notifyEvents": domain.NotifyEvents, "waiting": waiting,
 	})
 }
 
