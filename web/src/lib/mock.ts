@@ -1080,7 +1080,7 @@ const conversations: Conversation[] = [
     answering: false,
   },
   {
-    ...ticket({ id: 502, title: '#104 failed more than a day ago', status: 'done', stage: 'manager', kind: 'manager', noticeKey: 'failed:#104', updatedAt: ago(300) }),
+    ...ticket({ id: 502, title: '#104 failed more than a day ago', status: 'done', stage: 'manager', kind: 'manager', noticeKey: 'failed:#104', updatedAt: ago(26 * 60) }),
     answering: false,
     holdsNotice: true,
   },
@@ -1090,7 +1090,7 @@ const conversations: Conversation[] = [
   },
   {
     // Long title, long tool calls and a code block: must still fit a phone's width.
-    ...ticket({ id: 504, title: 'On this project we have a daily security check. When is it configured?', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(600) }),
+    ...ticket({ id: 504, title: 'On this project we have a daily security check. When is it configured?', status: 'done', stage: 'manager', kind: 'manager', updatedAt: ago(3 * 1440) }),
     answering: false,
   },
 ];
@@ -1143,26 +1143,31 @@ const convEvents: Record<number, RunEvent[]> = {
       runId: 952,
       kind: 'text',
       text: '**#104 failed more than a day ago**\n\n#104 failed 26 hours ago: the build run ended without opening a pull request. Retry it from the ticket, or ask me why it stopped.',
-      createdAt: ago(300),
+      createdAt: ago(26 * 60),
     },
   ],
   504: [
-    { id: 9301, runId: 955, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(601) },
-    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(601) },
-    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(601) },
-    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(601) },
+    { id: 9301, runId: 955, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(3 * 1440 + 1) },
+    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(3 * 1440 + 1) },
+    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(3 * 1440 + 1) },
+    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(3 * 1440 + 1) },
     {
       id: 9305,
       runId: 955,
       kind: 'text',
       text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/remote-agent/projects/2/work/19\n  workflow_dispatch:\n```',
-      createdAt: ago(600),
+      createdAt: ago(3 * 1440),
     },
   ],
 };
 
+// Like the server: the newest message of the user or reply of the Manager, or the creation time.
+const lastMessageAt = (c: Conversation) => convEvents[c.id]?.filter((e) => e.kind === 'user' || e.kind === 'text').at(-1)?.createdAt ?? c.createdAt;
 on('GET', '/api/projects/(\\d+)/manager', (m) => ({
-  conversations: conversations.filter((c) => c.projectId === +m[1]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+  conversations: conversations
+    .filter((c) => c.projectId === +m[1])
+    .map((c) => ({ ...c, lastMessageAt: lastMessageAt(c) }))
+    .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)),
   checks: { on: find(projects, (p) => p.id === +m[1], 'project').managerChecks, hours: find(projects, (p) => p.id === +m[1], 'project').managerCheckHours, nextAt: new Date(Date.now() + 6 * 3600e3).toISOString() },
 }));
 function mockReply(c: Conversation, text: string) {

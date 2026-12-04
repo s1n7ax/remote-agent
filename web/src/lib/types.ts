@@ -122,6 +122,8 @@ export interface Conversation extends Ticket {
   answering: boolean;
   /** It holds a Notice the board checks still remember; deleting it can forget the Notice. */
   holdsNotice?: boolean;
+  /** When its last message was sent (see the glossary); only the Manager list sets it. */
+  lastMessageAt?: string;
 }
 
 export interface ManagerView {

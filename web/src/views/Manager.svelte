@@ -7,6 +7,7 @@
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { errorText, relative } from '../lib/format';
+  import { dayGroups } from '../lib/manager';
   import { href, router } from '../lib/router.svelte';
   import type { AgentKind, Conversation as Conv, ManagerView, Project } from '../lib/types';
 
@@ -57,11 +58,24 @@
     load();
   });
 
+  // The list reloads when a conversation changes, or when a listed one gets
+  // a new message (its time and place move).
   onMount(() =>
     subscribe((ev) => {
-      if (ev.type === 'conversation' && ev.projectId === project.id && !conversationId) load();
+      if (ev.projectId !== project.id || conversationId) return;
+      if (ev.type === 'conversation') load();
+      else if (ev.type === 'run_event' && (ev.data.kind === 'user' || ev.data.kind === 'text') && view?.conversations.some((c) => c.id === ev.ticketId)) load();
     }),
   );
+
+  // Ticks once a minute so "just now" and the Today/Yesterday split move on
+  // while the list stays open, past midnight too.
+  let nowMs = $state(Date.now());
+  onMount(() => {
+    const t = setInterval(() => (nowMs = Date.now()), 60_000);
+    return () => clearInterval(t);
+  });
+  const groups = $derived(view ? dayGroups(view.conversations, nowMs) : []);
 
   async function start(e: SubmitEvent) {
     e.preventDefault();
@@ -120,20 +134,23 @@
           <button class="btn ghost small danger" type="button" onclick={() => confirmDelete([...view!.conversations], true)}>Delete all</button>
         {/if}
       </div>
-      {#each view.conversations as c (c.id)}
-        <div class="panel conv">
-          <a class="open" href={href({ name: 'manager', projectId: project.id, conversationId: c.id })}>
-            <span class="title">
-              {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
-              <strong>{c.title}</strong>
-            </span>
-            <span class="muted small">
-              {#if c.answering}answering…{:else}{relative(c.updatedAt)}{/if}
-              · {app.modelLabel(c.agent, c.model)}
-            </span>
-          </a>
-          <button class="btn ghost small" type="button" onclick={() => confirmDelete([c], false)} aria-label="Delete “{c.title}”"><Icon name="trash" size={18} /></button>
-        </div>
+      {#each groups as g (g.day)}
+        <h3 class="day muted small">{g.day}</h3>
+        {#each g.conversations as c (c.id)}
+          <div class="panel conv">
+            <a class="open" href={href({ name: 'manager', projectId: project.id, conversationId: c.id })}>
+              <span class="title">
+                {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
+                <strong>{c.title}</strong>
+              </span>
+              <span class="muted small">
+                {#if c.answering}answering…{:else}{relative(c.lastMessageAt ?? c.updatedAt, nowMs)}{/if}
+                · {app.modelLabel(c.agent, c.model)}
+              </span>
+            </a>
+            <button class="btn ghost small" type="button" onclick={() => confirmDelete([c], false)} aria-label="Delete “{c.title}”"><Icon name="trash" size={18} /></button>
+          </div>
+        {/each}
       {:else}
         <div class="empty"><p>No conversations yet.</p></div>
       {/each}
@@ -184,6 +201,12 @@
   }
   .list-head h2 {
     margin: 0;
+  }
+  .day {
+    margin: 8px 0 -8px;
+  }
+  .list-head + .day {
+    margin-top: 0;
   }
   .conv {
     display: flex;

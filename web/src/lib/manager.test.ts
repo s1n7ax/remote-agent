@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatItems, deleteTitle } from './manager';
+import { chatItems, dayGroups, deleteTitle } from './manager';
 import { linkTickets } from './markdown';
 import type { RunEvent, TicketDraft } from './types';
 
@@ -37,5 +37,28 @@ describe('deleteTitle', () => {
     expect(deleteTitle([{ title: 'Why did #12 fail?' }], false)).toBe('Delete “Why did #12 fail?”?');
     expect(deleteTitle([{ title: 'a' }, { title: 'b' }, { title: 'c' }, { title: 'd' }, { title: 'e' }], true)).toBe('Delete all 5 conversations?');
     expect(deleteTitle([{ title: 'a' }], true)).toBe('Delete 1 conversation?');
+  });
+});
+
+describe('dayGroups', () => {
+  // Local times, so the split follows whatever time zone the tests run in.
+  const now = new Date(2026, 11, 4, 15, 0).getTime();
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString();
+  const row = (title: string, lastMessageAt: string) => ({ title, lastMessageAt, updatedAt: at(4, 14, 59) });
+  const shape = (gs: ReturnType<typeof dayGroups<ReturnType<typeof row>>>) => gs.map((g) => `${g.day}: ${g.conversations.map((c) => c.title).join(',')}`);
+
+  it('splits by the local calendar day of the last message, keeping the order', () => {
+    const cs = [row('3h', at(4, 12)), row('midnight', at(4, 0)), row('late', at(3, 23, 59)), row('y', at(3, 0)), row('2d', at(2, 23, 59)), row('old', at(1, 1))];
+    expect(shape(dayGroups(cs, now))).toEqual(['Today: 3h,midnight', 'Yesterday: late,y', 'Older: 2d,old']);
+  });
+  it('leaves out the groups with no conversation', () => {
+    expect(shape(dayGroups([row('a', at(4, 9)), row('b', at(4, 8))], now))).toEqual(['Today: a,b']);
+    expect(shape(dayGroups([row('a', at(3, 9))], now))).toEqual(['Yesterday: a']);
+    expect(shape(dayGroups([row('a', at(1, 9))], now))).toEqual(['Older: a']);
+    expect(dayGroups([], now)).toEqual([]);
+  });
+  it('rolls over at local midnight and across a month start', () => {
+    expect(shape(dayGroups([row('a', at(4, 23))], new Date(2026, 11, 5, 0, 1).getTime()))).toEqual(['Yesterday: a']);
+    expect(shape(dayGroups([row('a', new Date(2026, 10, 30, 22).toISOString())], new Date(2026, 11, 1, 8).getTime()))).toEqual(['Yesterday: a']);
   });
 });
