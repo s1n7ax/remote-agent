@@ -27,5 +27,5 @@ function reportImageIds(report: string): Set<string> {
 /** The proof's attached files the report doesn't show, in attached order. */
 export function filesOutsideReport(report: string | null | undefined, files: string[]): string[] {
   const shown = reportImageIds(report ?? '');
-  return files.filter((id, i) => !shown.has(id) && files.indexOf(id) === i);
+  return [...new Set(files)].filter((id) => !shown.has(id));
 }
