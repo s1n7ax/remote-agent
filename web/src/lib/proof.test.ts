@@ -24,6 +24,9 @@ describe('filesOutsideReport', () => {
   it('counts raw <img> tags as shown', () => {
     expect(filesOutsideReport('<p><img alt="x" src="/api/artifacts/a"></p>\n\nText <img src=\'/api/artifacts/b\'>', ['a', 'b', 'c'])).toEqual(['c']);
   });
+  it('reads only an <img> src attribute, not one that ends in src', () => {
+    expect(filesOutsideReport('<img data-src="/api/artifacts/a" src="x.png">', ['a'])).toEqual(['a']);
+  });
   it('does not count plain links, code or unresolved images as shown', () => {
     const report = '[open](/api/artifacts/a)\n\n`/api/artifacts/b`\n\n![x](c.png) ![y](/api/artifacts/c/x)';
     expect(filesOutsideReport(report, ['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);

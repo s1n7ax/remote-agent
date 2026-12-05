@@ -18,7 +18,7 @@ function reportImageIds(report: string): Set<string> {
   walkTokens(Lexer.lex(report, { gfm: true }), (token) => {
     if (token.type === 'image') add(token.href);
     else if (token.type === 'html') {
-      for (const m of token.text.matchAll(/<img\b[^>]*?\bsrc\s*=\s*["']?([^"'\s>]+)/gi)) add(m[1]);
+      for (const m of token.text.matchAll(/<img\b[^>]*?\ssrc\s*=\s*["']?([^"'\s>]+)/gi)) add(m[1]);
     }
   });
   return ids;
