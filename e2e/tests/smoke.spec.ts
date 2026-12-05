@@ -187,11 +187,21 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(comment).toContain(`/#/p/${project.id}/t/${id}/proof`);
   expect(comment).not.toContain('![');
 
+  // The PR tab keeps its Merge… button and checks list.
   await page.goto(`/#/p/${project.id}/t/${id}/pr`);
-  await page.getByRole('button', { name: 'Merge…' }).click();
+  await expect(page.getByRole('button', { name: 'Merge…' })).toBeEnabled();
+
+  // The user merges right from the Proof tab, under the verdict, and stays on the ticket.
+  await page.goto(`/#/p/${project.id}/t/${id}/proof`);
+  const mergeBox = page.getByRole('region', { name: 'Merge' });
+  await expect(mergeBox.getByTitle(/^CI /)).toBeVisible();
+  await mergeBox.getByRole('button', { name: 'Merge…' }).click();
+  await expect(page.getByRole('dialog', { name: `Merge #${t.pr}?` })).toBeVisible();
   await page.getByRole('button', { name: 'Merge pull request' }).click();
   await expect.poll(async () => (await github(request)).merges?.length ?? 0).toBe(1);
   await expect.poll(async () => (await ticket(request, id)).status).toBe('done');
+  await expect(page).toHaveURL(new RegExp(`/t/${id}/proof$`));
+  await expect(page.getByRole('button', { name: 'Merge…' })).toHaveCount(0);
 });
 
 test('the Skills tab shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {

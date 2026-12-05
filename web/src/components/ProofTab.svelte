@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { artifactUrl } from '../lib/api';
   import { clock } from '../lib/format';
   import { renderMarkdown } from '../lib/markdown';
@@ -7,7 +8,8 @@
   import Gallery from './Gallery.svelte';
   import ImageZoom from './ImageZoom.svelte';
 
-  let { proof }: { proof: Proof | null | undefined } = $props();
+  // children render right under the verdict (the ticket's Merge… control).
+  let { proof, children }: { proof: Proof | null | undefined; children?: Snippet } = $props();
   const html = $derived(renderMarkdown(proof?.report));
   let body = $state<HTMLDivElement>();
   let zoomed = $state<string | null>(null);
@@ -55,6 +57,7 @@
       <span class="v">{proof.verdict === 'PASS' ? 'Passed' : proof.verdict === 'FAIL' ? 'Failed' : proof.verdict}</span>
       <span class="small">Verified {clock(proof.createdAt)}</span>
     </div>
+    {@render children?.()}
     {#if proof.files.length}
       <section class="panel">
         <h3>Screenshots</h3>
