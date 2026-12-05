@@ -106,11 +106,14 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(res.ok()).toBeTruthy();
   const project = await res.json();
 
+  // A hash-only goto returns before the app has left the previous project's
+  // board, so wait for the demo board before creating the ticket there.
   await page.goto(`/#/p/${project.id}/board`);
+  await expect(page.getByRole('banner').getByRole('button', { name: /demo/ })).toBeVisible();
   await page.getByRole('button', { name: 'New ticket' }).click();
   await page.getByPlaceholder(/What should change/).fill('Add a greeting to the README');
   await page.getByRole('button', { name: 'Create & start' }).click();
-  await expect(page).toHaveURL(/#\/p\/\d+\/t\/\d+\/log/);
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/log`));
   const id = Number(/\/t\/(\d+)\//.exec(page.url())![1]);
   expect((await ticket(request, id)).issue).toBeGreaterThan(0);
 
