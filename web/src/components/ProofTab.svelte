@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { artifactUrl } from '../lib/api';
   import { clock } from '../lib/format';
   import { renderMarkdown } from '../lib/markdown';
@@ -7,7 +8,8 @@
   import Gallery from './Gallery.svelte';
   import ImageZoom from './ImageZoom.svelte';
 
-  let { proof }: { proof: Proof | null | undefined } = $props();
+  // children render right under the verdict (the ticket's Merge… control).
+  let { proof, children }: { proof: Proof | null | undefined; children?: Snippet } = $props();
   const html = $derived(renderMarkdown(proof?.report));
   // Attached screenshots the report already shows are not repeated.
   const others = $derived(proof ? filesOutsideReport(proof.report, proof.files) : []);
@@ -57,6 +59,7 @@
       <span class="v">{proof.verdict === 'PASS' ? 'Passed' : proof.verdict === 'FAIL' ? 'Failed' : proof.verdict}</span>
       <span class="small">Verified {clock(proof.createdAt)}</span>
     </div>
+    {@render children?.()}
     <section class="panel">
       {#key html}
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->

@@ -176,9 +176,11 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(inline).toHaveJSProperty('complete', true);
   expect(await inline.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.report table').getByText('Screenshot unavailable')).toBeVisible();
-  // The verdict comes first and the report right after it. The report shows
-  // every attached screenshot, so no screenshot section repeats them.
-  await expect(page.locator('.proof > .verdict + section .report')).toBeVisible();
+  // The verdict comes first and the report right after it (only the Merge
+  // control sits between them). The report shows every attached screenshot,
+  // so no screenshot section repeats them.
+  await expect(page.locator('.proof > :first-child')).toHaveClass(/verdict/);
+  await expect(page.locator('.proof > section:not([aria-label="Merge"])').first().locator('.report')).toBeVisible();
   await expect(page.getByRole('heading', { name: /screenshots/i })).toHaveCount(0);
   await expect(page.locator('.proof .gallery')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/proof.png', fullPage: true });
@@ -192,11 +194,21 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(comment).toContain(`/#/p/${project.id}/t/${id}/proof`);
   expect(comment).not.toContain('![');
 
+  // The PR tab keeps its Merge… button and checks list.
   await page.goto(`/#/p/${project.id}/t/${id}/pr`);
-  await page.getByRole('button', { name: 'Merge…' }).click();
+  await expect(page.getByRole('button', { name: 'Merge…' })).toBeEnabled();
+
+  // The user merges right from the Proof tab, under the verdict, and stays on the ticket.
+  await page.goto(`/#/p/${project.id}/t/${id}/proof`);
+  const mergeBox = page.getByRole('region', { name: 'Merge' });
+  await expect(mergeBox.getByTitle(/^CI /)).toBeVisible();
+  await mergeBox.getByRole('button', { name: 'Merge…' }).click();
+  await expect(page.getByRole('dialog', { name: `Merge #${t.pr}?` })).toBeVisible();
   await page.getByRole('button', { name: 'Merge pull request' }).click();
   await expect.poll(async () => (await github(request)).merges?.length ?? 0).toBe(1);
   await expect.poll(async () => (await ticket(request, id)).status).toBe('done');
+  await expect(page).toHaveURL(new RegExp(`/t/${id}/proof$`));
+  await expect(page.getByRole('button', { name: 'Merge…' })).toHaveCount(0);
 });
 
 test('the Skills tab shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
@@ -290,14 +302,36 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
   const board = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns.backlog as { id: number; title: string }[];
   const id = board.find((t) => t.title.startsWith('The logo is blurry'))!.id;
   await page.goto(`/#/p/${project.id}/t/${id}/requirement`);
+  // The pickers, Links and Images are tucked away; a summary line says what's set.
   const panel = page.getByRole('region', { name: 'Images' });
-  await expect(panel.getByRole('img')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /2 images/ })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Linked tickets' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible();
+
+  // Pasting an image adds it while Images is hidden.
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, png.toString('base64'));
+  await expect(page.getByRole('button', { name: /3 images/ })).toBeVisible();
+
+  await page.getByRole('button', { name: /3 images/ }).click();
+  await expect(panel.getByRole('img')).toHaveCount(3);
   await panel.locator('input[type=file]').setInputFiles(file('c.png'));
-  await expect(panel.getByRole('img', { name: 'Image 3' })).toBeVisible();
+  await expect(panel.getByRole('img', { name: 'Image 4' })).toBeVisible();
   page.once('dialog', (d) => d.accept());
   await panel.getByRole('button', { name: 'Remove image 2' }).click();
-  await expect(panel.getByRole('img')).toHaveCount(2);
-  await expect(panel.getByRole('img', { name: 'Image 3' })).toBeVisible();
+  await expect(panel.getByRole('img')).toHaveCount(3);
+  await expect(panel.getByRole('img', { name: 'Image 4' })).toBeVisible();
+
+  // Opening the ticket again shows them hidden again.
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.goto(`/#/p/${project.id}/t/${id}/requirement`);
+  await expect(page.getByRole('button', { name: /3 images/ })).toBeVisible();
+  await expect(panel).toHaveCount(0);
 
   // Over the API the server enforces the type itself.
   const pdf = await request.post(`/api/tickets/${id}/images`, {
@@ -309,8 +343,8 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
 
   // The issue only counts the images.
   const issueNo = (await ticket(request, id)).issue;
+  await expect.poll(async () => (await github(request)).issues[issueNo].body as string).toContain('_3 images attached on the board._');
   const body: string = (await github(request)).issues[issueNo].body;
-  expect(body).toContain('_2 images attached on the board._');
   expect(body).not.toContain('/api/artifacts');
 });
 
