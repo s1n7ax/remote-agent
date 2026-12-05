@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AgentPickers from '../components/AgentPickers.svelte';
+  import CiBadge from '../components/CiBadge.svelte';
   import Icon from '../components/Icon.svelte';
   import ImagesPanel from '../components/ImagesPanel.svelte';
   import LinkEditor from '../components/LinkEditor.svelte';
   import LogTab from '../components/LogTab.svelte';
   import Markdown from '../components/Markdown.svelte';
+  import MergeButton from '../components/MergeButton.svelte';
   import PrPanel from '../components/PrPanel.svelte';
   import ProofTab from '../components/ProofTab.svelte';
   import Prototypes from '../components/Prototypes.svelte';
@@ -15,6 +17,7 @@
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { confirmStart } from '../lib/images';
+  import { proofAllowsMerge, proofOffersMerge } from '../lib/merge';
   import { progress } from '../lib/questions';
   import { copyText } from '../lib/ticketId';
   import { defaultTab, href, router } from '../lib/router.svelte';
@@ -115,9 +118,12 @@
       prError = errorText(e);
     }
   }
+  // The Proof tab offers Merge… too, so it needs the PR unless the proof failed.
   $effect(() => {
-    if (tab === 'pr' && detail?.ticket.pr) loadPr();
+    if ((tab === 'pr' || (tab === 'proof' && proofAllowsMerge(detail?.proof))) && detail?.ticket.pr) loadPr();
   });
+  const proofMerge = $derived(proofOffersMerge(detail?.proof, detail?.ticket.pr, pr));
+  const onmerged = () => (load(), loadPr());
 
   // The ID badge says "Copied" for a moment after a copy.
   let copied = $state(false);
@@ -203,6 +209,10 @@
     detail.ticket = tk;
   }
 </script>
+
+{#snippet notMerged()}
+  <p class="note bad">Not merged yet: {unmerged.map(ticketRef).join(', ')}, which this ticket depends on. Merging is still your call.</p>
+{/snippet}
 
 {#if error}
   <div class="page"><div class="empty"><p>Could not load ticket #{ticketId}: {error}</p><button class="btn" type="button" onclick={load}>Try again</button></div></div>
@@ -293,7 +303,17 @@
     {:else if tab === 'log'}
       <LogTab {ticketId} runs={detail.runs} />
     {:else if tab === 'proof'}
-      <ProofTab proof={detail.proof} />
+      <ProofTab proof={detail.proof}>
+        {#if proofMerge && pr}
+          <section class="panel" aria-label="Merge">
+            {#if unmerged.length}{@render notMerged()}{/if}
+            <div class="row wrap">
+              <CiBadge pr={pr.number} ci={pr.ci} />
+              <MergeButton {pr} projectId={project.id} {onmerged} />
+            </div>
+          </section>
+        {/if}
+      </ProofTab>
     {:else if tab === 'requirement'}
       <section class="panel">
         <h2>Idea</h2>
@@ -311,10 +331,8 @@
       {#if !t.pr}
         <div class="empty"><p>No pull request yet.</p><p class="small">The build stage opens a draft PR.</p></div>
       {:else if pr}
-        {#if unmerged.length}
-          <p class="note bad">Not merged yet: {unmerged.map(ticketRef).join(', ')}, which this ticket depends on. Merging is still your call.</p>
-        {/if}
-        <PrPanel {pr} projectId={project.id} onmerged={() => (load(), loadPr())} />
+        {#if unmerged.length}{@render notMerged()}{/if}
+        <PrPanel {pr} projectId={project.id} {onmerged} />
       {:else if prError}
         <div class="empty">
           <p>{prError}</p>
