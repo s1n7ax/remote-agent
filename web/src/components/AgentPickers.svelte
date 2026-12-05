@@ -11,6 +11,7 @@
     onchange,
     disabled = false,
     images = 0,
+    warn = true,
   }: {
     agent: AgentKind;
     model: string;
@@ -19,6 +20,8 @@
     disabled?: boolean;
     /** How many images the ticket has (or will have); warns when the model cannot see them. */
     images?: number;
+    /** Show the can't-see-images warning here; off when the caller shows it itself. */
+    warn?: boolean;
   } = $props();
 
   const blind = $derived(images > 0 && !seesImages(app.state, agent, model));
@@ -58,7 +61,7 @@
       value={effort}
       onchange={(e) => onchange({ agent, model, effort: e })} />
   </div>
-  {#if blind}<p class="warn" role="status">{blindWarning(images)}</p>{/if}
+  {#if warn && blind}<p class="warn" role="status">{blindWarning(images)}</p>{/if}
 </div>
 
 <style>

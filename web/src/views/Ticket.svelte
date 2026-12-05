@@ -16,8 +16,9 @@
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
-  import { confirmStart } from '../lib/images';
+  import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
   import { proofAllowsMerge, proofOffersMerge } from '../lib/merge';
+  import { summaryParts } from '../lib/summary';
   import { progress } from '../lib/questions';
   import { copyText } from '../lib/ticketId';
   import { defaultTab, href, router } from '../lib/router.svelte';
@@ -88,9 +89,57 @@
     if (res && detail) detail.links = res.links ?? [];
   }
 
+  const t = $derived(detail?.ticket);
+
+  // Adding images: the panel's button, or a paste or drop anywhere on the
+  // ticket, even while the panel is tucked away.
+  let adding = $state(false);
+  let imageError = $state<string | null>(null);
+  async function addImages(files: File[]) {
+    if (!files.length || adding || !detail || t?.kind === 'job') return;
+    // The ticket may change under a slow upload; only its own screen shows the result.
+    const id = ticketId;
+    adding = true;
+    imageError = null;
+    for (const f of files) {
+      try {
+        const file = await prepareImage(f);
+        if (detail?.ticket.id !== id) break;
+        const why = refusal(file, detail.images.length);
+        if (why) throw new Error(why);
+        const im = await api.addImage(id, file);
+        if (detail?.ticket.id === id) detail.images = [...detail.images, im];
+      } catch (e) {
+        imageError = `${f.name}: ${errorText(e)}`;
+        if (!open) app.notify(imageError, 'error');
+        break;
+      }
+    }
+    adding = false;
+  }
+  function onpaste(e: ClipboardEvent) {
+    const files = pastedFiles(e.clipboardData);
+    if (!files.length || t?.kind === 'job') return;
+    e.preventDefault();
+    addImages(files);
+  }
+
+  /** Whether the tucked-away settings are open; closed every time a ticket opens. */
+  let open = $state(false);
+  $effect(() => {
+    void ticketId;
+    open = false;
+  });
+
+  const summary = $derived(
+    t && detail
+      ? summaryParts(app.agent(t.agent)?.label ?? t.agent, app.modelLabel(t.agent, t.model), t.effort, detail.links.filter((l) => !l.deleted), detail.images.length)
+      : [],
+  );
+  const blind = $derived(!!t && !!detail && detail.images.length > 0 && !seesImages(app.state, t.agent, t.model));
+
   const unmerged = $derived(detail?.links.filter((l) => l.kind === 'depends_on' && (l.deleted || l.wontDo || l.status !== 'done')) ?? []);
 
-  const t = $derived(detail?.ticket);
   const live = $derived(detail?.runs.filter((r) => ['queued', 'running', 'paused'].includes(r.status)).at(-1));
   const running = $derived(!!live || detail?.ticket.status === 'working');
   const openRound = $derived(detail?.rounds.find((r) => !r.completedAt));
@@ -210,6 +259,8 @@
   }
 </script>
 
+<svelte:document {onpaste} />
+
 {#snippet notMerged()}
   <p class="note bad">Not merged yet: {unmerged.map(ticketRef).join(', ')}, which this ticket depends on. Merging is still your call.</p>
 {/snippet}
@@ -219,7 +270,20 @@
 {:else if !t || !detail}
   <div class="page"><p class="muted">Loading…</p></div>
 {:else}
-  <div class="page ticket" style:--lamp="var(--lamp-{t.status})">
+  <div
+    class="page ticket"
+    style:--lamp="var(--lamp-{t.status})"
+    role="presentation"
+    ondragover={(e) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    }}
+    ondrop={(e) => {
+      // Only files: dragged text still drops into the text fields.
+      const files = filesOf(e.dataTransfer);
+      if (!files.length) return;
+      e.preventDefault();
+      addImages(files);
+    }}>
     <header class="head">
       <a class="back" href={href({ name: 'board', projectId: project.id })}><Icon name="back" size={18} /> Board</a>
       <h1>{t.title}</h1>
@@ -248,8 +312,12 @@
       {#if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
     </header>
 
-    <section class="panel controls">
-      <AgentPickers agent={t.agent} model={t.model} effort={t.effort} images={detail.images.length} onchange={patch} />
+    <div class="controls">
+      <button class="summary" type="button" aria-haspopup="dialog" onclick={() => (open = true)}>
+        <Icon name="settings" size={16} />
+        <span class="parts">{#each summary as part, i (i)}<span>{part}</span>{/each}</span>
+      </button>
+      {#if blind}<p class="warn-box" role="status">{blindWarning(detail.images.length)}</p>{/if}
       <div class="actions">
         {#if t.status === 'backlog'}
           <button class="btn primary" type="button" disabled={busy} onclick={start}><Icon name="play" size={16} /> Start</button>
@@ -277,15 +345,7 @@
           <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.reopen(ticketId), 'Reopened')}><Icon name="retry" size={16} /> Reopen</button>
         {/if}
       </div>
-    </section>
-
-    {#if t.kind !== 'job'}
-      <section class="panel" aria-label="Linked tickets">
-        <h2>Links</h2>
-        <LinkEditor projectId={project.id} selfId={t.id} links={detail.links} kinds={['depends_on', 'blocks', 'related']} onadd={addLink} onremove={removeLink} />
-      </section>
-      <ImagesPanel {ticketId} bind:images={detail.images} />
-    {/if}
+    </div>
 
     <nav class="tabs" aria-label="Ticket sections">
       {#each tabs as x (x.id)}
@@ -343,6 +403,21 @@
       {/if}
     {/if}
   </div>
+
+  <Sheet bind:open title={t?.kind === 'job' ? 'Agent' : 'Agent, links and images'}>
+    {#if t && detail}
+      <div class="settings">
+        <AgentPickers agent={t.agent} model={t.model} effort={t.effort} images={detail.images.length} warn={false} onchange={patch} />
+        {#if t.kind !== 'job'}
+          <section class="sub" aria-label="Linked tickets">
+            <h2>Links</h2>
+            <LinkEditor projectId={project.id} selfId={t.id} links={detail.links} kinds={['depends_on', 'blocks', 'related']} onadd={addLink} onremove={removeLink} />
+          </section>
+          <ImagesPanel {ticketId} bind:images={detail.images} {adding} error={imageError} onadd={addImages} />
+        {/if}
+      </div>
+    {/if}
+  </Sheet>
 
   <Sheet bind:open={scheduling} title="Schedule start">
     <label class="field">Start at <input type="datetime-local" bind:value={when} /></label>
@@ -422,7 +497,57 @@
     font-weight: 500;
   }
   .controls {
-    gap: 14px;
+    display: grid;
+    gap: 10px;
+  }
+  .summary {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-m);
+    background: var(--surface);
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 0.86rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .summary > :global(svg) {
+    flex: none;
+    margin-top: 2px;
+  }
+  .parts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    min-width: 0;
+  }
+  .parts > span + span::before {
+    content: '·';
+    margin-right: 6px;
+    color: var(--muted);
+  }
+  .settings {
+    display: grid;
+    gap: 18px;
+  }
+  .settings :global(.panel) {
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .warn-box {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--r-m);
+    background: var(--attention-soft);
+    color: var(--attention-ink);
+    font-size: 0.86rem;
   }
   .actions {
     display: flex;
