@@ -2,13 +2,15 @@
   import { artifactUrl } from '../lib/api';
   import { clock } from '../lib/format';
   import { renderMarkdown } from '../lib/markdown';
-  import { proofArtifactId } from '../lib/proof';
+  import { filesOutsideReport, proofArtifactId } from '../lib/proof';
   import type { Proof } from '../lib/types';
   import Gallery from './Gallery.svelte';
   import ImageZoom from './ImageZoom.svelte';
 
   let { proof }: { proof: Proof | null | undefined } = $props();
   const html = $derived(renderMarkdown(proof?.report));
+  // Attached screenshots the report already shows are not repeated.
+  const others = $derived(proof ? filesOutsideReport(proof.report, proof.files) : []);
   let body = $state<HTMLDivElement>();
   let zoomed = $state<string | null>(null);
 
@@ -55,18 +57,18 @@
       <span class="v">{proof.verdict === 'PASS' ? 'Passed' : proof.verdict === 'FAIL' ? 'Failed' : proof.verdict}</span>
       <span class="small">Verified {clock(proof.createdAt)}</span>
     </div>
-    {#if proof.files.length}
-      <section class="panel">
-        <h3>Screenshots</h3>
-        <Gallery ids={proof.files} />
-      </section>
-    {/if}
     <section class="panel">
       {#key html}
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
         <div class="md report" bind:this={body}>{@html html}</div>
       {/key}
     </section>
+    {#if others.length}
+      <section class="panel">
+        <h3>Other screenshots</h3>
+        <Gallery ids={others} />
+      </section>
+    {/if}
   </div>
   <ImageZoom src={zoomed && artifactUrl(zoomed)} alt="Screenshot enlarged" onclose={() => (zoomed = null)} />
 {/if}

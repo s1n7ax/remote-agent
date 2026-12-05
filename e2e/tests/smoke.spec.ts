@@ -176,6 +176,11 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(inline).toHaveJSProperty('complete', true);
   expect(await inline.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.report table').getByText('Screenshot unavailable')).toBeVisible();
+  // The verdict comes first and the report right after it. The report shows
+  // every attached screenshot, so no screenshot section repeats them.
+  await expect(page.locator('.proof > .verdict + section .report')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /screenshots/i })).toHaveCount(0);
+  await expect(page.locator('.proof .gallery')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/proof.png', fullPage: true });
   await page.locator('.report table').getByRole('button', { name: 'Zoom screenshot' }).click();
   await expect(page.getByRole('img', { name: 'Screenshot enlarged' })).toBeVisible();
