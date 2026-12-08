@@ -49,8 +49,8 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	if !strings.Contains(r.Spec.SystemPrompt, "propose_ticket") || !strings.Contains(r.Spec.SystemPrompt, "Draft only when the user asked") {
 		t.Fatalf("system prompt does not tell the Manager how to draft:\n%s", r.Spec.SystemPrompt)
 	}
-	if strings.Contains(r.Spec.SystemPrompt, "Set start") {
-		t.Fatal("the Manager is still told to choose start")
+	if strings.Contains(r.Spec.SystemPrompt, "Set start") || !strings.Contains(r.Spec.SystemPrompt, "tap Create & start") {
+		t.Fatalf("the Manager is not told that the user's tap starts a ticket:\n%s", r.Spec.SystemPrompt)
 	}
 	id := propose(t, h, r, ProposedTicket{Title: "Fix the flaky e2e test", Idea: "The smoke test fails 1 run in 5."})
 	if n := boardCount(t, h); n != 0 || len(h.gh.issues) != 0 {
