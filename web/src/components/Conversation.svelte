@@ -107,7 +107,7 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const text = message.trim();
-    if (!text) return;
+    if (!text || sending) return;
     sending = true;
     const ok = await app.attempt(async () => {
       await api.askManager(id, text);
