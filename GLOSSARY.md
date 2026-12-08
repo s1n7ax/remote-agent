@@ -91,7 +91,7 @@ A project's own agent that the user chats with about that project's board, ticke
 _Avoid_: assistant, chatbot, supervisor
 
 **Ticket draft**:
-A ticket the Manager proposed in a conversation, a title and an idea, that becomes a ticket only when the user taps Create; it cannot be edited, only redone by the Manager.
+A ticket the Manager proposed in a conversation, a title and an idea, that becomes a ticket only when the user taps Create (to Backlog) or Create & start (to Ready); it cannot be edited, only redone by the Manager.
 _Avoid_: suggestion, proposal, pending ticket
 
 **Conversation**:
