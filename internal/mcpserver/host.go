@@ -71,7 +71,6 @@ type Notice struct {
 type TicketDraft struct {
 	Title      string
 	Idea       string
-	Start      bool
 	Agent      domain.AgentKind
 	Model      string
 	Effort     string

@@ -352,6 +352,53 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
 });
 
 // Runs after the first test, which leaves the "Add a greeting" ticket in Done.
+// Runs after the tests above, which add the e2e/demo project.
+test('a Manager draft is created with Create or Create & start', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  // The fake Manager (e2e/agents/manager.json) drafts one ticket per reply.
+  const conv = (await (await request.post(`/api/projects/${project.id}/manager`, { headers, data: { text: 'Make a ticket to fix the flaky e2e test' } })).json()) as { id: number };
+
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/manager/${conv.id}`);
+  const cards = page.getByRole('article', { name: 'Ticket draft' });
+  await expect(cards).toHaveCount(1, { timeout: 30_000 });
+  const first = cards.first();
+  await expect(first.getByRole('button')).toHaveText(['Create', 'Create & start']);
+  await expect(first.getByRole('button', { name: 'Create & start' })).toHaveClass(/primary/);
+  await expect(first.getByRole('button', { name: 'Create', exact: true })).not.toHaveClass(/primary/);
+  await expect(first.getByText(/Starts right away|Goes to Backlog/)).toHaveCount(0);
+
+  // Create files it in Backlog; the card links the ticket and its buttons go.
+  await first.getByRole('button', { name: 'Create', exact: true }).click();
+  const backlogLink = first.getByRole('link', { name: /^#\d+$/ });
+  await expect(backlogLink).toBeVisible();
+  await expect(first.getByRole('button')).toHaveCount(0);
+  const backlogId = Number((await backlogLink.textContent())!.slice(1));
+  expect((await ticket(request, backlogId)).status).toBe('backlog');
+
+  // A second reply drafts again; Create & start puts that one in Ready, and
+  // the screen stays on the conversation.
+  await expect(page.getByLabel('The Manager is answering')).toHaveCount(0, { timeout: 30_000 });
+  await page.getByRole('textbox', { name: 'Message the Manager' }).fill('And one more');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(cards).toHaveCount(2, { timeout: 30_000 });
+  const second = cards.nth(1);
+  await second.getByRole('button', { name: 'Create & start' }).click();
+  const startedLink = second.getByRole('link', { name: /^#\d+$/ });
+  await expect(startedLink).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/manager/${conv.id}$`));
+  const startedId = Number((await startedLink.textContent())!.slice(1));
+  expect(startedId).not.toBe(backlogId);
+  expect((await ticket(request, startedId)).status).not.toBe('backlog');
+
+  // Tapping again (here through the API, as a second device would) returns the same ticket.
+  const drafts = (await (await request.get(`/api/manager/${conv.id}`, { headers })).json()).drafts as { id: number; ticketId: number }[];
+  const again = await (await request.post(`/api/manager/${conv.id}/drafts/${drafts[1].id}/create`, { headers, data: { start: false } })).json();
+  expect(again.ticketId).toBe(startedId);
+  expect((await ticket(request, startedId)).status).not.toBe('backlog');
+});
+
 test('selected text is read aloud with Alt+O or the tap control', async ({ page, request }) => {
   // The browser's speech is faked: it records what is spoken and finishes on demand.
   await page.addInitScript(() => {

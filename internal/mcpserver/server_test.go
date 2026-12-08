@@ -565,10 +565,15 @@ func TestManagerRunIsReadOnly(t *testing.T) {
 	if _, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolComment, Arguments: map[string]any{"body": "x"}}); err == nil {
 		t.Error("a Manager run called comment")
 	}
-	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "Fix flaky e2e", "idea": "It fails 1 in 5.", "start": true}); isErr {
+	// The user's tap picks Backlog or Ready, so the tool takes no start; a
+	// stray one is ignored.
+	if strings.Contains(schemaProposeTicket, `"start"`) {
+		t.Error("propose_ticket still takes start")
+	}
+	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "Fix flaky e2e", "idea": "It fails 1 in 5.", "start": true, "model": "haiku"}); isErr {
 		t.Error("propose_ticket failed")
 	}
-	if c := e.host.last(t); c.tool != ToolProposeTicket || c.arg != (TicketDraft{Title: "Fix flaky e2e", Idea: "It fails 1 in 5.", Start: true}) {
+	if c := e.host.last(t); c.tool != ToolProposeTicket || c.arg != (TicketDraft{Title: "Fix flaky e2e", Idea: "It fails 1 in 5.", Model: "haiku"}) {
 		t.Errorf("host call = %+v", c)
 	}
 	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "No idea"}); !isErr {

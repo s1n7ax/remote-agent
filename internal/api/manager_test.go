@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +86,61 @@ func TestManagerListByLastMessage(t *testing.T) {
 	for i, c := range out.Conversations {
 		if c.Title != want[i].title || !c.LastMessageAt.Equal(want[i].at) {
 			t.Fatalf("row %d = %s at %v, want %s at %v (all: %+v)", i, c.Title, c.LastMessageAt, want[i].title, want[i].at, out.Conversations)
+		}
+	}
+}
+
+// The draft's create endpoint takes the button the user tapped: Create &
+// start sends {"start": true} and lands in Ready; Create (or an empty body)
+// lands in Backlog.
+func TestCreateFromDraftTakesTheTappedButton(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	o := orchestrator.New(orchestrator.Options{Config: cfg, Store: st, GitHub: issuesOnly{}})
+	p, err := st.CreateProject(ctx, domain.Project{Name: "d", Repo: "a/d", DefaultBranch: "main", Agent: domain.AgentFake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := (&Server{Auth: &Auth{Token: "tok", Secret: []byte("s")}, Orch: o, Store: st}).Handler()
+	c, err := st.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindManager, Title: "c", Status: domain.StatusDone,
+		Stage: domain.StageManager, Agent: domain.AgentFake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(body string) domain.Ticket {
+		t.Helper()
+		d, err := st.CreateDraft(ctx, domain.TicketDraft{ConversationID: c.ID, Title: "t " + body, Idea: "i"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", fmt.Sprintf("/api/manager/%d/drafts/%d/create", c.ID, d.ID), strings.NewReader(body))
+		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("Authorization", "Bearer tok")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var out domain.TicketDraft
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 || out.TicketID == 0 {
+			t.Fatalf("%q: status %d, body %s, err %v", body, w.Code, w.Body, err)
+		}
+		tk, err := st.Ticket(ctx, out.TicketID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	for body, want := range map[string]domain.Status{
+		`{"start":true}`:  domain.StatusReady,
+		`{"start":false}`: domain.StatusBacklog,
+		``:                domain.StatusBacklog,
+	} {
+		if tk := create(body); tk.Status != want {
+			t.Errorf("%q: ticket status %s, want %s", body, tk.Status, want)
 		}
 	}
 }

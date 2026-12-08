@@ -184,7 +184,6 @@ type (
 	proposeIn struct {
 		Title      string           `json:"title"`
 		Idea       string           `json:"idea"`
-		Start      bool             `json:"start"`
 		Agent      domain.AgentKind `json:"agent"`
 		Model      string           `json:"model"`
 		Effort     string           `json:"effort"`
