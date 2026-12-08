@@ -8,13 +8,13 @@ import (
 )
 
 // Ticket drafts (ADR 0010): the Manager writes a draft in a conversation;
-// only the user's tap on Create turns it into a ticket and its issue.
+// only the user's tap on Create or Create & start turns it into a ticket and
+// its issue.
 
 // ProposedTicket is what the Manager's propose_ticket tool gives.
 type ProposedTicket struct {
 	Title      string
 	Idea       string
-	Start      bool
 	Agent      domain.AgentKind
 	Model      string
 	Effort     string
@@ -36,7 +36,7 @@ func (o *Orchestrator) ToolProposeTicket(ctx context.Context, runID int64, in Pr
 	}
 	d := domain.TicketDraft{
 		ConversationID: ar.ticket.ID, Title: strings.TrimSpace(in.Title), Idea: strings.TrimSpace(in.Idea),
-		Start: in.Start, Agent: in.Agent, Model: strings.TrimSpace(in.Model), Effort: strings.TrimSpace(in.Effort),
+		Agent: in.Agent, Model: strings.TrimSpace(in.Model), Effort: strings.TrimSpace(in.Effort),
 		Prototypes: in.Prototypes,
 	}
 	if d.Title == "" || d.Idea == "" {
@@ -71,7 +71,7 @@ func (o *Orchestrator) ToolProposeTicket(ctx context.Context, runID int64, in Pr
 	o.publishDraft(ar.ticket, d)
 	return map[string]any{
 		"draft": d.ID,
-		"message": "The draft is shown to the user with a Create button. Nothing exists yet: do not say the ticket " +
+		"message": "The draft is shown to the user with Create and Create & start buttons; the user picks Backlog or Ready. Nothing exists yet: do not say the ticket " +
 			"was created. To change it, call propose_ticket again with replaces set to this draft's id.",
 	}, nil
 }
@@ -81,10 +81,11 @@ func (o *Orchestrator) publishDraft(conv domain.Ticket, d domain.TicketDraft) {
 }
 
 // CreateFromDraft creates the ticket (and its GitHub issue) that draft
-// draftID of conversation convID describes. Creating a draft again returns the
-// ticket it already became. A failure is recorded on the draft, which stays
-// creatable.
-func (o *Orchestrator) CreateFromDraft(ctx context.Context, convID, draftID int64) (domain.TicketDraft, error) {
+// draftID of conversation convID describes, in Ready when start is set (the
+// user tapped Create & start) and in Backlog otherwise. Creating a draft again
+// returns the ticket it already became, whatever start says. A failure is
+// recorded on the draft, which stays creatable.
+func (o *Orchestrator) CreateFromDraft(ctx context.Context, convID, draftID int64, start bool) (domain.TicketDraft, error) {
 	conv, err := o.conversation(ctx, convID)
 	if err != nil {
 		return domain.TicketDraft{}, err
@@ -101,7 +102,7 @@ func (o *Orchestrator) CreateFromDraft(ctx context.Context, convID, draftID int6
 	if d.ReplacedBy != 0 {
 		return d, invalid("this draft was redone; create the newer one")
 	}
-	in := NewTicket{Title: d.Title, Idea: d.Idea, Start: d.Start, Agent: d.Agent, Model: d.Model, Effort: d.Effort,
+	in := NewTicket{Title: d.Title, Idea: d.Idea, Start: start, Agent: d.Agent, Model: d.Model, Effort: d.Effort,
 		Prototypes: d.Prototypes}
 	if in.Agent == "" && (in.Model != "" || in.Effort != "") {
 		p, err := o.st.Project(ctx, conv.ProjectID)

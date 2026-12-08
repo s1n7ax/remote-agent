@@ -227,7 +227,8 @@ CREATE TABLE IF NOT EXISTS manager_notices (
 
 -- Tickets the Manager drafted in a conversation (ADR 0010). ticket_id is the
 -- ticket the user created from it, which also records where that ticket
--- came from; replaced_by is the draft the Manager redid it as.
+-- came from; replaced_by is the draft the Manager redid it as. start is no longer
+-- used: the user's tap picks Backlog or Ready.
 CREATE TABLE IF NOT EXISTS ticket_drafts (
 	id INTEGER PRIMARY KEY,
 	conversation_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,

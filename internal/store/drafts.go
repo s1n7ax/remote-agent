@@ -11,13 +11,13 @@ import (
 
 // DraftTicketDeleted is a draft's error once the ticket created from it was
 // deleted.
-const DraftTicketDeleted = "The ticket created from this draft was deleted; Create makes a new one."
+const DraftTicketDeleted = "The ticket created from this draft was deleted; creating it again makes a new one."
 
-const draftCols = `id, conversation_id, title, idea, start, agent, model, effort, prototypes, ticket_id, replaced_by, error, created_at`
+const draftCols = `id, conversation_id, title, idea, agent, model, effort, prototypes, ticket_id, replaced_by, error, created_at`
 
 func scanDraft(r interface{ Scan(...any) error }) (domain.TicketDraft, error) {
 	var d domain.TicketDraft
-	err := r.Scan(&d.ID, &d.ConversationID, &d.Title, &d.Idea, &d.Start, &d.Agent, &d.Model, &d.Effort, &d.Prototypes,
+	err := r.Scan(&d.ID, &d.ConversationID, &d.Title, &d.Idea, &d.Agent, &d.Model, &d.Effort, &d.Prototypes,
 		&d.TicketID, &d.ReplacedBy, &d.Error, &d.CreatedAt)
 	return d, err
 }
@@ -25,9 +25,9 @@ func scanDraft(r interface{ Scan(...any) error }) (domain.TicketDraft, error) {
 // CreateDraft inserts d and returns it with its id.
 func (s *Store) CreateDraft(ctx context.Context, d domain.TicketDraft) (domain.TicketDraft, error) {
 	d.CreatedAt = now()
-	res, err := s.db.ExecContext(ctx, `INSERT INTO ticket_drafts(conversation_id, title, idea, start, agent, model, effort,
-		prototypes, created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		d.ConversationID, d.Title, d.Idea, d.Start, d.Agent, d.Model, d.Effort, d.Prototypes, d.CreatedAt)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO ticket_drafts(conversation_id, title, idea, agent, model, effort,
+		prototypes, created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		d.ConversationID, d.Title, d.Idea, d.Agent, d.Model, d.Effort, d.Prototypes, d.CreatedAt)
 	if err != nil {
 		return d, fmt.Errorf("create draft: %w", err)
 	}

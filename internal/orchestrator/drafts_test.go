@@ -40,14 +40,17 @@ func boardCount(t *testing.T, h *harness) int {
 	return len(ts)
 }
 
-// A draft creates nothing until the user creates it; then it becomes one
-// ticket in Backlog with its issue, however often Create is tapped, and the
-// ticket records the conversation it came from.
+// A draft creates nothing until the user creates it; then Create makes it one
+// ticket in Backlog with its issue, however often either button is tapped,
+// and the ticket records the conversation it came from.
 func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	h := newHarness(t)
 	c, r := draftReply(t, h)
 	if !strings.Contains(r.Spec.SystemPrompt, "propose_ticket") || !strings.Contains(r.Spec.SystemPrompt, "Draft only when the user asked") {
 		t.Fatalf("system prompt does not tell the Manager how to draft:\n%s", r.Spec.SystemPrompt)
+	}
+	if strings.Contains(r.Spec.SystemPrompt, "Set start") {
+		t.Fatal("the Manager is still told to choose start")
 	}
 	id := propose(t, h, r, ProposedTicket{Title: "Fix the flaky e2e test", Idea: "The smoke test fails 1 run in 5."})
 	if n := boardCount(t, h); n != 0 || len(h.gh.issues) != 0 {
@@ -66,7 +69,7 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got[i], errs[i] = h.o.CreateFromDraft(h.ctx, c.ID, id)
+			got[i], errs[i] = h.o.CreateFromDraft(h.ctx, c.ID, id, false)
 		}()
 	}
 	wg.Wait()
@@ -83,8 +86,13 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 		tk.Idea != "The smoke test fails 1 run in 5." || tk.Issue == 0 || tk.Agent != h.project.Agent {
 		t.Fatalf("ticket = %+v", tk)
 	}
-	if again, err := h.o.CreateFromDraft(h.ctx, c.ID, id); err != nil || again.TicketID != tk.ID {
+	// Tapping Create & start afterwards returns the same ticket, still in
+	// Backlog.
+	if again, err := h.o.CreateFromDraft(h.ctx, c.ID, id, true); err != nil || again.TicketID != tk.ID {
 		t.Fatalf("third tap = %+v, %v", again, err)
+	}
+	if n := boardCount(t, h); n != 1 || h.ticket(tk.ID).Status != domain.StatusBacklog {
+		t.Fatalf("Create & start after Create: %d tickets, status %s", n, h.ticket(tk.ID).Status)
 	}
 	if d, ok, err := h.st.DraftOf(h.ctx, tk.ID); err != nil || !ok || d.ConversationID != c.ID {
 		t.Fatalf("origin = %+v %v %v", d, ok, err)
@@ -115,16 +123,20 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	}
 }
 
-// "… and start it" lands in Ready and starts; named settings are kept.
-func TestDraftThatStarts(t *testing.T) {
+// Create & start lands in Ready and starts; named settings are kept; a
+// later Create returns the same ticket.
+func TestDraftCreateAndStart(t *testing.T) {
 	h := newHarness(t)
 	c, r := draftReply(t, h)
-	id := propose(t, h, r, ProposedTicket{Title: "Dark mode", Idea: "Add dark mode.", Start: true, Model: "haiku", Prototypes: true})
+	id := propose(t, h, r, ProposedTicket{Title: "Dark mode", Idea: "Add dark mode.", Model: "haiku", Prototypes: true})
 	r.Sess.Finish(agent.Event{})
 	h.waitInactive(c.ID)
-	d, err := h.o.CreateFromDraft(h.ctx, c.ID, id)
+	d, err := h.o.CreateFromDraft(h.ctx, c.ID, id, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if again, err := h.o.CreateFromDraft(h.ctx, c.ID, id, false); err != nil || again.TicketID != d.TicketID || boardCount(t, h) != 1 {
+		t.Fatalf("Create after Create & start = %+v, %v; %d tickets", again, err, boardCount(t, h))
 	}
 	run := h.nextRun()
 	if run.Info.TicketID != d.TicketID || run.Info.Stage != domain.StageExplore {
@@ -143,7 +155,7 @@ func TestDraftRedoSplitAndFailure(t *testing.T) {
 	c, r := draftReply(t, h)
 	first := propose(t, h, r, ProposedTicket{Title: "One", Idea: "first"})
 	second := propose(t, h, r, ProposedTicket{Title: "One, better", Idea: "second", Replaces: first})
-	if _, err := h.o.CreateFromDraft(h.ctx, c.ID, first); !errors.Is(err, ErrInvalid) {
+	if _, err := h.o.CreateFromDraft(h.ctx, c.ID, first, false); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("create replaced draft: err = %v", err)
 	}
 	if d, _ := h.st.Draft(h.ctx, first); d.ReplacedBy != second {
@@ -154,7 +166,7 @@ func TestDraftRedoSplitAndFailure(t *testing.T) {
 	}
 	a := propose(t, h, r, ProposedTicket{Title: "Split A", Idea: "a"})
 	b := propose(t, h, r, ProposedTicket{Title: "Split B", Idea: "b"})
-	created, err := h.o.CreateFromDraft(h.ctx, c.ID, a)
+	created, err := h.o.CreateFromDraft(h.ctx, c.ID, a, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +185,7 @@ func TestDraftRedoSplitAndFailure(t *testing.T) {
 	h.gh.mu.Lock()
 	h.gh.failIssue = errors.New("github is down")
 	h.gh.mu.Unlock()
-	d, err := h.o.CreateFromDraft(h.ctx, c.ID, b)
+	d, err := h.o.CreateFromDraft(h.ctx, c.ID, b, false)
 	if err != nil || d.TicketID == 0 || !strings.Contains(h.ticket(d.TicketID).StatusNote, "could not create the GitHub issue") {
 		t.Fatalf("create with GitHub down = %+v, %v", d, err)
 	}
@@ -183,14 +195,14 @@ func TestDraftRedoSplitAndFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.o.CreateFromDraft(h.ctx, other.ID, second); !errors.Is(err, ErrInvalid) {
+	if _, err := h.o.CreateFromDraft(h.ctx, other.ID, second, false); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("draft of another conversation: err = %v", err)
 	}
 	blank, err := h.st.CreateDraft(h.ctx, domain.TicketDraft{ConversationID: c.ID, Title: "t", Idea: "  "})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.o.CreateFromDraft(h.ctx, c.ID, blank.ID); err == nil {
+	if _, err := h.o.CreateFromDraft(h.ctx, c.ID, blank.ID, true); err == nil {
 		t.Fatal("an empty idea was created")
 	}
 	if d, _ := h.st.Draft(h.ctx, blank.ID); d.Error == "" || d.TicketID != 0 {

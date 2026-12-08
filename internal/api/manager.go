@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -226,8 +229,9 @@ func (s *Server) deleteConversations(w http.ResponseWriter, r *http.Request) err
 	return ok(w, map[string]int{"deleted": n})
 }
 
-// createFromDraft creates the ticket a draft describes; tapping it again
-// returns the same ticket.
+// createFromDraft creates the ticket a draft describes, in Ready when the
+// body says {"start": true} (Create & start) and in Backlog otherwise;
+// tapping it again returns the same ticket. An empty body means Backlog.
 func (s *Server) createFromDraft(w http.ResponseWriter, r *http.Request) error {
 	cid, err := pathID(r, "cid")
 	if err != nil {
@@ -237,7 +241,13 @@ func (s *Server) createFromDraft(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	d, err := s.Orch.CreateFromDraft(r.Context(), cid, did)
+	var in struct {
+		Start bool `json:"start"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		return badRequest("invalid JSON body: " + err.Error())
+	}
+	d, err := s.Orch.CreateFromDraft(r.Context(), cid, did, in.Start)
 	if err != nil {
 		return err
 	}
