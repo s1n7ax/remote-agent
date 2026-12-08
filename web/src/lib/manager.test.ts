@@ -15,7 +15,7 @@ describe('linkTickets', () => {
 
 describe('chatItems', () => {
   const ev = (id: number, kind: RunEvent['kind'], at: number): RunEvent => ({ id, runId: 1, kind, text: `${kind} ${id}`, createdAt: new Date(at * 1000).toISOString() });
-  const draft = (id: number, at: number): TicketDraft => ({ id, conversationId: 9, title: `d${id}`, idea: 'i', start: false, prototypes: false, createdAt: new Date(at * 1000).toISOString() });
+  const draft = (id: number, at: number): TicketDraft => ({ id, conversationId: 9, title: `d${id}`, idea: 'i', prototypes: false, createdAt: new Date(at * 1000).toISOString() });
 
   it('puts each draft after the tool call that made it, before the reply', () => {
     const items = chatItems([ev(1, 'user', 1), ev(2, 'tool_call', 2), ev(3, 'tool_result', 4), ev(4, 'text', 5)], [draft(7, 3)]);

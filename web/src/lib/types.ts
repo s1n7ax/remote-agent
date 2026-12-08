@@ -149,8 +149,6 @@ export interface TicketDraft {
   conversationId: number;
   title: string;
   idea: string;
-  /** Lands in Ready (starts right away) instead of Backlog. */
-  start: boolean;
   /** Empty: the project's default. */
   agent?: AgentKind;
   model?: string;

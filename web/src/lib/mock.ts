@@ -1124,7 +1124,6 @@ const drafts: TicketDraft[] = [
     conversationId: 503,
     title: 'Fix the flaky e2e smoke test',
     idea: 'The Playwright smoke test fails about one run in five on CI.',
-    start: false,
     prototypes: false,
     replacedBy: 2,
     createdAt: ago(15),
@@ -1134,7 +1133,6 @@ const drafts: TicketDraft[] = [
     conversationId: 503,
     title: 'Fix the flaky e2e smoke test',
     idea: 'The Playwright smoke test fails about one run in five on CI: the board sometimes renders before the fake GitHub answers.\n\n- Make the test wait for the board to load\n- Run it 20 times in a row to prove it',
-    start: true,
     model: 'sonnet',
     prototypes: false,
     createdAt: ago(12),
@@ -1158,8 +1156,8 @@ const convEvents: Record<number, RunEvent[]> = {
     { id: 9202, runId: 953, kind: 'tool_call', text: 'search: flaky e2e', createdAt: ago(16) },
     { id: 9203, runId: 953, kind: 'tool_result', text: '[]', createdAt: ago(16) },
     { id: 9204, runId: 953, kind: 'text', text: 'No ticket on the board covers it. Here is a draft:', createdAt: ago(15) },
-    { id: 9205, runId: 954, kind: 'user', text: 'Start it right away, with sonnet', createdAt: ago(13) },
-    { id: 9206, runId: 954, kind: 'text', text: 'Redone: it now starts right away on sonnet.', createdAt: ago(12) },
+    { id: 9205, runId: 954, kind: 'user', text: 'Use sonnet for it', createdAt: ago(13) },
+    { id: 9206, runId: 954, kind: 'text', text: 'Redone: it now runs on sonnet.', createdAt: ago(12) },
   ],
   502: [
     {
@@ -1232,7 +1230,7 @@ on('GET', '/api/manager/(\\d+)', (m) => ({
   events: convEvents[+m[1]] ?? [],
   drafts: drafts.filter((d) => d.conversationId === +m[1]),
 }));
-on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m) => {
+on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m, b) => {
   const d = find(drafts, (x) => x.id === +m[2] && x.conversationId === +m[1], 'draft');
   if (d.ticketId) return d;
   if (d.replacedBy) throw new ApiError(400, 'invalid request: this draft was redone; create the newer one');
@@ -1243,7 +1241,7 @@ on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m) => {
     projectId: p.id,
     title: d.title,
     idea: d.idea,
-    status: d.start ? 'ready' : 'backlog',
+    status: b?.start ? 'ready' : 'backlog',
     stage: 'explore',
     agent: d.agent || p.agent,
     model: d.model || p.model,

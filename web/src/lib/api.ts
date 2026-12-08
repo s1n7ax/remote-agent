@@ -179,8 +179,9 @@ export const api = {
     call<{ deleted: number }>('POST', `/api/projects/${projectId}/manager/delete`, { ids, forgetNotices }),
   askManager: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text }),
   stopManager: (id: number) => call<Done<'stopped'>>('POST', `/api/manager/${id}/stop`),
-  /** Creates the draft's ticket; again returns the same ticket. */
-  createFromDraft: (id: number, draftId: number) => call<TicketDraft>('POST', `/api/manager/${id}/drafts/${draftId}/create`),
+  /** Creates the draft's ticket, in Ready when start is set and in Backlog otherwise; again returns the same ticket. */
+  createFromDraft: (id: number, draftId: number, start: boolean) =>
+    call<TicketDraft>('POST', `/api/manager/${id}/drafts/${draftId}/create`, { start }),
 
   // github
   github: (projectId: number) => call<GitHubView>('GET', `/api/projects/${projectId}/github`),

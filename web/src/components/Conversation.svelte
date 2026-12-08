@@ -39,8 +39,8 @@
     else drafts[i] = d;
   }
 
-  async function createDraft(d: TicketDraft) {
-    const res = await app.attempt(() => api.createFromDraft(id, d.id), 'Ticket created');
+  async function createDraft(d: TicketDraft, start: boolean) {
+    const res = await app.attempt(() => api.createFromDraft(id, d.id, start), start ? 'Ticket created and started' : 'Ticket created in backlog');
     if (res) putDraft(res);
     else await load();
   }
@@ -146,7 +146,7 @@
     <div class="msgs" aria-live="polite">
       {#each items as it (itemKey(it))}
         {#if it.kind === 'draft'}
-          <DraftCard {project} draft={it.draft} oncreate={() => createDraft(it.draft)} />
+          <DraftCard {project} draft={it.draft} oncreate={(start) => createDraft(it.draft, start)} />
         {:else if it.kind === 'tool'}
           <details class="tool">
             <summary><span class="arrow" aria-hidden="true">▸</span><span class="mono">{firstLine(it.call.text)}</span></summary>
