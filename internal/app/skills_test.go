@@ -20,7 +20,7 @@ func TestSkillsRepoUsesItsOwnersToken(t *testing.T) {
 	work := t.TempDir()
 	git(t, work, "clone", "-q", filepath.Join(f.root, "Syntxio/skills.git"), ".")
 	for _, name := range skills.Required {
-		p := filepath.Join(work, name, "SKILL.md")
+		p := filepath.Join(work, "skills", name, "SKILL.md")
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}

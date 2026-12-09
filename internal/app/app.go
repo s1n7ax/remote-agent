@@ -52,7 +52,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	}
 	go gh.Run(ctx)
 
-	// Skills come from the skills repo when one is set (ADR 0012); the old
+	// Skills come from the agent config repo when one is set (ADR 0012); the old
 	// server-local repo at cfg.Path("skills") is left on disk, unused.
 	sk := skills.New(cfg.SkillsSeedDir, cfg.Path("skills-remote"), cfg.Path("skills-snapshots"), gh, st)
 	sk.Notify = func(ctx context.Context, title, body string) {

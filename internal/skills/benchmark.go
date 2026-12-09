@@ -160,7 +160,7 @@ func (b *Bench) run(ctx context.Context, snap, name string, env []string) Result
 	}
 	defer os.RemoveAll(work)
 	// The eval writes results next to the suite; run it on a writable copy.
-	if err := copyTree(filepath.Join(snap, name), filepath.Join(work, name)); err != nil {
+	if err := copyTree(filepath.Join(snap, SkillsDir, name), filepath.Join(work, name)); err != nil {
 		r.Error = err.Error()
 		return r
 	}

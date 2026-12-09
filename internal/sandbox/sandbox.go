@@ -39,7 +39,7 @@ type Config struct {
 	// ReadOnly must exist and are bound read-only, after DefaultReadOnly.
 	ReadOnly []string
 	// ReadOnlyTry are bound read-only when present, after
-	// DefaultReadOnlyTry (e.g. the skills repo).
+	// DefaultReadOnlyTry (e.g. the agent config snapshot).
 	ReadOnlyTry []string
 	// NoNetwork unshares the network namespace too.
 	NoNetwork bool

@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,9 +20,9 @@ func seed(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	must(os.MkdirAll(filepath.Join(dir, "questions", "evals", "case1"), 0o755))
-	must(os.WriteFile(filepath.Join(dir, "questions", "SKILL.md"), []byte("---\nname: questions\ndescription: Ask good questions\n---\nbody\n"), 0o644))
-	must(os.WriteFile(filepath.Join(dir, "questions", "evals", "case1", "prompt.md"), []byte("x"), 0o644))
+	must(os.MkdirAll(filepath.Join(dir, "skills", "questions", "evals", "case1"), 0o755))
+	must(os.WriteFile(filepath.Join(dir, "skills", "questions", "SKILL.md"), []byte("---\nname: questions\ndescription: Ask good questions\n---\nbody\n"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "skills", "questions", "evals", "case1", "prompt.md"), []byte("x"), 0o644))
 	must(os.MkdirAll(filepath.Join(dir, "agents"), 0o755))
 	must(os.WriteFile(filepath.Join(dir, "agents", "worker.md"), []byte("---\nname: worker\n---\n"), 0o644))
 	return dir
@@ -87,10 +88,10 @@ func newSkillsRepo(t *testing.T, f *fakeRemote, repo string) *skillsRepo {
 		}
 	}
 	for _, name := range Required {
-		r.write(name+"/SKILL.md", "---\nname: "+name+"\ndescription: The "+name+" skill\n---\n")
+		r.write("skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: The "+name+" skill\n---\n")
 	}
 	r.write("agents/worker.md", "---\nname: worker\n---\n")
-	r.write("questions/evals/case1/prompt.md", "x")
+	r.write("skills/questions/evals/case1/prompt.md", "x")
 	r.commit("seed")
 	return r
 }
@@ -149,10 +150,10 @@ func TestBuiltinWithoutRepo(t *testing.T) {
 		t.Fatalf("snapshot = %q %q %v, %d GitHub calls", dir, warn, err, f.calls)
 	}
 	list, err := m.List(ctx)
-	if err != nil || len(list) != 2 {
+	if err != nil || len(list) != 4 {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
-	if got, err := m.Read(ctx, "questions", "SKILL.md"); err != nil || !strings.Contains(got, "Ask good questions") {
+	if got, err := m.Read(ctx, KindSkill, "questions", "SKILL.md"); err != nil || !strings.Contains(got, "Ask good questions") {
 		t.Fatalf("read = %q %v", got, err)
 	}
 }
@@ -175,19 +176,19 @@ func TestRunsFollowTheDefaultBranch(t *testing.T) {
 		t.Fatalf("agents = %q", got)
 	}
 
-	r.write("ship/SKILL.md", "---\nname: ship\ndescription: v2\n---\n")
+	r.write("skills/ship/SKILL.md", "---\nname: ship\ndescription: v2\n---\n")
 	second := r.commit("ship v2")
 	dir2, warn, err := m.Snapshot(ctx)
 	if err != nil || warn != "" || filepath.Base(dir2) != second {
 		t.Fatalf("after a new commit: %q %q %v", dir2, warn, err)
 	}
-	if got := read(t, filepath.Join(dir2, "ship", "SKILL.md")); !strings.Contains(got, "v2") {
+	if got := read(t, filepath.Join(dir2, "skills", "ship", "SKILL.md")); !strings.Contains(got, "v2") {
 		t.Fatalf("new snapshot %q", got)
 	}
-	if got := read(t, filepath.Join(dir1, "ship", "SKILL.md")); strings.Contains(got, "v2") {
+	if got := read(t, filepath.Join(dir1, "skills", "ship", "SKILL.md")); strings.Contains(got, "v2") {
 		t.Fatal("the running version changed")
 	}
-	if got, _ := m.Read(ctx, "ship", "SKILL.md"); !strings.Contains(got, "v2") {
+	if got, _ := m.Read(ctx, KindSkill, "ship", "SKILL.md"); !strings.Contains(got, "v2") {
 		t.Fatalf("the Skills tab shows %q", got)
 	}
 	if st, _ := m.Status(ctx); st.Commit != second || st.Warning != "" {
@@ -207,7 +208,7 @@ func TestCommitMissingAStageSkillIsNotUsed(t *testing.T) {
 	}
 	notes := 0
 	m.Notify = func(context.Context, string, string) { notes++ }
-	if err := os.RemoveAll(filepath.Join(r.work, "verify")); err != nil {
+	if err := os.RemoveAll(filepath.Join(r.work, "skills", "verify")); err != nil {
 		t.Fatal(err)
 	}
 	bad := r.commit("drop verify")
@@ -215,7 +216,7 @@ func TestCommitMissingAStageSkillIsNotUsed(t *testing.T) {
 	if err != nil || filepath.Base(dir) != good {
 		t.Fatalf("snapshot = %q %v", dir, err)
 	}
-	if !strings.Contains(warn, "Commit "+bad[:7]+" of me/skills is missing the verify skill") || !strings.Contains(warn, good[:7]) {
+	if !strings.Contains(warn, "Commit "+bad[:7]+" of the Agent config repo me/skills is missing skills/verify/SKILL.md") || !strings.Contains(warn, good[:7]) {
 		t.Fatalf("warning %q", warn)
 	}
 	if _, w, _ := m.Snapshot(ctx); w != warn || notes != 1 {
@@ -224,7 +225,7 @@ func TestCommitMissingAStageSkillIsNotUsed(t *testing.T) {
 	if st, _ := m.Status(ctx); st.Warning != warn || st.Commit != good {
 		t.Fatalf("status %+v", st)
 	}
-	r.write("verify/SKILL.md", "---\nname: verify\n---\n")
+	r.write("skills/verify/SKILL.md", "---\nname: verify\n---\n")
 	fixed := r.commit("bring verify back")
 	if dir, warn, _ := m.Snapshot(ctx); filepath.Base(dir) != fixed || warn != "" {
 		t.Fatalf("after the fix: %q %q", dir, warn)
@@ -249,11 +250,11 @@ func TestGitHubDownKeepsTheLastVersion(t *testing.T) {
 		if err != nil || filepath.Base(dir) != good {
 			t.Fatalf("snapshot = %q %v", dir, err)
 		}
-		if !strings.Contains(warn, "Could not update the skills from me/skills") || !strings.Contains(warn, "Runs keep using commit "+good[:7]) {
+		if !strings.Contains(warn, "Could not update from the Agent config repo me/skills") || !strings.Contains(warn, "Runs keep using commit "+good[:7]) {
 			t.Fatalf("warning %q", warn)
 		}
 	}
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], "Skills could not be updated: ") {
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "Agent config repo could not be updated: ") {
 		t.Fatalf("notifications %q", notes)
 	}
 	// A restart keeps the last working version.
@@ -293,11 +294,11 @@ func TestSetRepoRefusals(t *testing.T) {
 		t.Fatalf("no token: %v", err)
 	}
 	other := newSkillsRepo(t, f, "me/broken")
-	if err := os.RemoveAll(filepath.Join(other.work, "ship")); err != nil {
+	if err := os.RemoveAll(filepath.Join(other.work, "skills", "ship")); err != nil {
 		t.Fatal(err)
 	}
 	other.commit("no ship")
-	if _, err := m.SetRepo(ctx, "me/broken"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "missing the ship skill") {
+	if _, err := m.SetRepo(ctx, "me/broken"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "missing skills/ship/SKILL.md") {
 		t.Fatalf("invalid repo: %v", err)
 	}
 	if st[SettingRepo] != "" {
@@ -335,12 +336,12 @@ func TestWorkingCommitSurvivesAForcePush(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Rewrite the branch with an unrelated commit that lacks ship/.
-	for _, args := range [][]string{{"checkout", "-q", "--orphan", "rewrite"}, {"rm", "-rq", "--cached", "ship"}} {
+	for _, args := range [][]string{{"checkout", "-q", "--orphan", "rewrite"}, {"rm", "-rq", "--cached", "skills/ship"}} {
 		if _, err := git(ctx, r.work, nil, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(r.work, "ship")); err != nil {
+	if err := os.RemoveAll(filepath.Join(r.work, "skills", "ship")); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "rewrite"},
@@ -367,13 +368,21 @@ func TestWorkingCommitSurvivesAForcePush(t *testing.T) {
 
 func TestPathEscapesRejected(t *testing.T) {
 	root := t.TempDir()
-	for _, c := range []struct{ name, file string }{{"../x", "SKILL.md"}, {"ok", ".git/config"}, {"ok", ""}} {
-		if _, err := path(root, c.name, c.file); !errors.Is(err, ErrInvalid) {
-			t.Errorf("path(%q,%q) = %v, want ErrInvalid", c.name, c.file, err)
+	for _, c := range []struct {
+		kind       Kind
+		name, file string
+	}{{KindSkill, "../x", "SKILL.md"}, {KindSkill, "ok", ".git/config"}, {KindSkill, "ok", ""},
+		{KindInstructions, "", "../skills/ship/SKILL.md"}, {KindAgents, "", ""}, {"nope", "ok", "SKILL.md"}} {
+		if _, err := path(root, c.kind, c.name, c.file); !errors.Is(err, ErrInvalid) {
+			t.Errorf("path(%q,%q,%q) = %v, want ErrInvalid", c.kind, c.name, c.file, err)
 		}
 	}
-	p, err := path(root, "ok", "../../etc/passwd")
-	if err != nil || !strings.HasPrefix(p, filepath.Join(root, "ok")+"/") {
+	p, err := path(root, KindSkill, "ok", "../../etc/passwd")
+	if err != nil || !strings.HasPrefix(p, filepath.Join(root, "skills", "ok")+"/") {
+		t.Fatalf("traversal not contained: %s %v", p, err)
+	}
+	p, err = path(root, KindCommands, "", "../../etc/passwd")
+	if err != nil || !strings.HasPrefix(p, filepath.Join(root, "commands")+"/") {
 		t.Fatalf("traversal not contained: %s %v", p, err)
 	}
 }
@@ -444,5 +453,166 @@ func TestPruneKeepsSnapshotsRunsMayUse(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(m.snapDir, "stale")); err == nil {
 		t.Fatal("kept a snapshot unused for 9 days")
+	}
+}
+
+// oldLayout moves the repo's skill folders to its root, as the agent config
+// repo had them before ADR 0013, and commits it.
+func (r *skillsRepo) oldLayout() string {
+	r.t.Helper()
+	ctx := context.Background()
+	if _, err := git(ctx, r.work, nil, "mv", "skills/ship", "skills/requirement", "skills/implement", "skills/verify", "skills/questions", "."); err != nil {
+		r.t.Fatal(err)
+	}
+	return r.commit("old layout")
+}
+
+// The Skills tab lists AGENTS.md, the subagents and the commands before the
+// skills under skills/, and reads each by its kind; a skill folder at the
+// root of the repo is not listed.
+func TestListShowsEveryPart(t *testing.T) {
+	ctx := context.Background()
+	m, f, _ := newManager(t, seed(t))
+	r := newSkillsRepo(t, f, "me/skills")
+	r.write("AGENTS.md", "Be terse.\n")
+	r.write("commands/review.md", "---\ndescription: Review\n---\nReview $ARGUMENTS\n")
+	r.write("stray/SKILL.md", "---\nname: stray\n---\n")
+	r.commit("everything")
+	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := m.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range list {
+		got = append(got, fmt.Sprintf("%s:%s:%s", s.Kind, s.Name, strings.Join(s.Files, ",")))
+	}
+	want := []string{"instructions:AGENTS.md:AGENTS.md", "agents:Subagents:worker.md", "commands:Commands:review.md",
+		"skill:implement:SKILL.md", "skill:questions:SKILL.md,evals/case1/prompt.md", "skill:requirement:SKILL.md",
+		"skill:ship:SKILL.md", "skill:verify:SKILL.md"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("list =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, c := range []struct {
+		kind       Kind
+		name, file string
+		want       string
+	}{{KindInstructions, "", "AGENTS.md", "Be terse."}, {KindAgents, "", "worker.md", "name: worker"},
+		{KindCommands, "", "review.md", "$ARGUMENTS"}, {KindSkill, "agents", "worker.md", ""}} {
+		got, err := m.Read(ctx, c.kind, c.name, c.file)
+		if c.want == "" {
+			if err == nil {
+				t.Errorf("read %s %s/%s = %q; a skill named agents is not agents/", c.kind, c.name, c.file, got)
+			}
+			continue
+		}
+		if err != nil || !strings.Contains(got, c.want) {
+			t.Errorf("read %s %s = %q %v", c.kind, c.file, got, err)
+		}
+	}
+}
+
+// A version without AGENTS.md, agents/ or commands/ still lists them, with
+// no files.
+func TestListWithoutOptionalParts(t *testing.T) {
+	ctx := context.Background()
+	builtin := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(builtin, "skills", "ship"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(builtin, "skills", "ship", "SKILL.md"), []byte("---\nname: ship\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, _, _ := newManager(t, builtin)
+	list, err := m.List(ctx)
+	if err != nil || len(list) != 4 {
+		t.Fatalf("list = %+v %v", list, err)
+	}
+	for _, s := range list[:3] {
+		if s.Files == nil || len(s.Files) != 0 {
+			t.Fatalf("%s has files %v", s.Name, s.Files)
+		}
+	}
+}
+
+// A repo whose latest commit has the skill folders at the root is refused,
+// naming the skills/<name>/SKILL.md paths it lacks.
+func TestSetRepoRefusesTheOldLayout(t *testing.T) {
+	ctx := context.Background()
+	m, f, st := newManager(t, seed(t))
+	r := newSkillsRepo(t, f, "me/old")
+	r.oldLayout()
+	_, err := m.SetRepo(ctx, "me/old")
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "skills/ship/SKILL.md, skills/requirement/SKILL.md, skills/implement/SKILL.md, skills/verify/SKILL.md, skills/questions/SKILL.md") ||
+		!strings.Contains(err.Error(), "under skills/") {
+		t.Fatalf("old layout: %v", err)
+	}
+	if st[SettingRepo] != "" {
+		t.Fatalf("a refused save was stored: %q", st[SettingRepo])
+	}
+}
+
+// When the latest commit drops to the old layout, runs use the built-in
+// skills with a warning, until the repo is moved back.
+func TestLatestCommitInTheOldLayoutUsesBuiltin(t *testing.T) {
+	ctx := context.Background()
+	builtin := seed(t)
+	m, f, _ := newManager(t, builtin)
+	r := newSkillsRepo(t, f, "me/skills")
+	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
+		t.Fatal(err)
+	}
+	r.oldLayout()
+	dir, warn, err := m.Snapshot(ctx)
+	if err != nil || dir != builtin || !strings.Contains(warn, "under skills/") || !strings.Contains(warn, "built-in skills") {
+		t.Fatalf("snapshot = %q %q %v", dir, warn, err)
+	}
+	if st, _ := m.Status(ctx); st.Commit != "" || st.Warning != warn {
+		t.Fatalf("status %+v", st)
+	}
+	if _, err := git(ctx, r.work, nil, "mv", "ship", "requirement", "implement", "verify", "questions", "skills/"); err != nil {
+		t.Fatal(err)
+	}
+	moved := r.commit("move back")
+	if dir, warn, _ := m.Snapshot(ctx); filepath.Base(dir) != moved || warn != "" {
+		t.Fatalf("after moving back: %q %q", dir, warn)
+	}
+}
+
+// A working commit stored before the update, in the old layout, is dropped:
+// the Skills tab and runs say so, and runs use the built-in skills.
+func TestStoredOldLayoutCommitIsDropped(t *testing.T) {
+	ctx := context.Background()
+	builtin := seed(t)
+	m, f, st := newManager(t, builtin)
+	r := newSkillsRepo(t, f, "me/skills")
+	old := r.oldLayout()
+	// The state an app version before ADR 0013 left behind.
+	if _, err := m.fetch(ctx, "me/skills", m.cloneDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(ctx, m.cloneDir, nil, "update-ref", goodRef, old); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := m.saveState(ctx, Status{Repo: "me/skills", Commit: old, FetchedAt: &now, CheckedAt: &now}); err != nil {
+		t.Fatal(err)
+	}
+	st[SettingRepo] = "me/skills"
+
+	s, err := m.Status(ctx)
+	if err != nil || s.Commit != "" || !strings.Contains(s.Warning, "under skills/") || !strings.Contains(s.Warning, "built-in skills") {
+		t.Fatalf("status %+v %v", s, err)
+	}
+	if list, _ := m.List(ctx); len(list) != 4 || list[3].Name != "questions" {
+		t.Fatalf("the Skills tab lists %+v, not the built-in skills", list)
+	}
+	notes := 0
+	m.Notify = func(context.Context, string, string) { notes++ }
+	dir, warn, err := m.Snapshot(ctx)
+	if err != nil || dir != builtin || !strings.Contains(warn, "under skills/") || notes != 1 {
+		t.Fatalf("snapshot = %q %q %v, %d notifications", dir, warn, err, notes)
 	}
 }

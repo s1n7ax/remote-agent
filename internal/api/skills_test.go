@@ -33,10 +33,16 @@ func TestSkillsAPIIsReadOnly(t *testing.T) {
 	}
 	defer st.Close()
 	builtin := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(builtin, "ship"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(builtin, "skills", "ship"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(builtin, "ship", "SKILL.md"), []byte("---\ndescription: Ship it\n---\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(builtin, "skills", "ship", "SKILL.md"), []byte("---\ndescription: Ship it\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(builtin, "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(builtin, "agents", "worker.md"), []byte("worker agent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
@@ -59,6 +65,12 @@ func TestSkillsAPIIsReadOnly(t *testing.T) {
 	if code, body := do("GET", "/api/skills/ship/files/SKILL.md", ""); code != http.StatusOK || !strings.Contains(body, "Ship it") {
 		t.Fatalf("read = %d %s", code, body)
 	}
+	if code, body := do("GET", "/api/skills/Subagents/files/worker.md?kind=agents", ""); code != http.StatusOK || !strings.Contains(body, "worker agent") {
+		t.Fatalf("read agents = %d %s", code, body)
+	}
+	if code, body := do("GET", "/api/skills/x/files/worker.md?kind=nope", ""); code != http.StatusBadRequest {
+		t.Fatalf("read with a bad kind = %d %s", code, body)
+	}
 	if code, body := do("GET", "/api/skills/status", ""); code != http.StatusOK || strings.TrimSpace(body) != "{}" {
 		t.Fatalf("status = %d %s", code, body)
 	}
@@ -73,7 +85,7 @@ func TestSkillsAPIIsReadOnly(t *testing.T) {
 			t.Fatalf("%s %s = %d %s", w[0], w[1], code, body)
 		}
 	}
-	if got, _ := os.ReadFile(filepath.Join(builtin, "ship", "SKILL.md")); !strings.Contains(string(got), "Ship it") {
+	if got, _ := os.ReadFile(filepath.Join(builtin, "skills", "ship", "SKILL.md")); !strings.Contains(string(got), "Ship it") {
 		t.Fatalf("a write changed the built-in skill: %q", got)
 	}
 
@@ -91,7 +103,7 @@ func TestSkillsAPIIsReadOnly(t *testing.T) {
 	if err := st.SetSetting(context.Background(), skills.SettingRepo, "me/skills"); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := do("DELETE", "/api/skills/ship", ""); code != http.StatusConflict || !strings.Contains(body, "skills come from me/skills; change them through a PR there") {
+	if code, body := do("DELETE", "/api/skills/ship", ""); code != http.StatusConflict || !strings.Contains(body, "skills come from the Agent config repo me/skills; change them through a PR there") {
 		t.Fatalf("delete with a repo = %d %s", code, body)
 	}
 	if _, body := do("GET", "/api/settings", ""); !strings.Contains(body, `"skillsRepo":"me/skills"`) {
