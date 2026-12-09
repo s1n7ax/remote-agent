@@ -367,7 +367,7 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   merged: 'PR merged',
   manager_notice: 'Manager notices a problem',
   github_token: 'GitHub token problems',
-  skills_update: 'Skills could not be updated',
+  skills_update: 'Agent config repo could not be updated',
 };
 
 // ---- API envelopes (internal/api/handlers.go) ----
@@ -382,7 +382,7 @@ export interface Settings {
   spentTodayUsd: number;
   openrouterConfigured: boolean;
   piModels: string[] | null;
-  /** The skills repo ("owner/name"); empty when runs use the built-in skills. */
+  /** The Agent config repo ("owner/name"); empty when runs use the built-in skills. */
   skillsRepo: string;
 }
 
@@ -491,12 +491,16 @@ export interface AnswerResult {
   ticket: Ticket;
 }
 
+/** What a Skills tab entry is (skills.Kind): a skill under skills/, AGENTS.md, agents/ or commands/. */
+export type SkillKind = 'skill' | 'instructions' | 'agents' | 'commands';
+
+/** GET /api/skills (skills.Skill): one Skills tab entry. files is empty when the version has no such part. */
 export interface SkillSummary {
+  kind: SkillKind;
   name: string;
   description: string;
   files: string[];
   hasEvals: boolean;
-  agents?: boolean;
 }
 
 /** GET /api/skills/status (skills.Status): the version runs use. Empty when they use the built-in skills. */
@@ -575,7 +579,7 @@ export interface SettingsPatch {
   dailyCapUsd?: number;
   ticketCapUsd?: number;
   piModels?: string[];
-  /** Sets the skills repo; "" goes back to the built-in skills. */
+  /** Sets the Agent config repo; "" goes back to the built-in skills. */
   skillsRepo?: string;
 }
 

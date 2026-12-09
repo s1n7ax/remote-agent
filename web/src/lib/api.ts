@@ -24,6 +24,7 @@ import type {
   ServerEvent,
   Settings,
   SettingsPatch,
+  SkillKind,
   SkillSummary,
   SkillsStatus,
   Ticket,
@@ -213,7 +214,9 @@ export const api = {
 
   // skills
   skills: () => call<SkillSummary[]>('GET', '/api/skills'),
-  skillFile: (name: string, path: string) => call<{ content: string }>('GET', `/api/skills/${e(name)}/files/${encPath(path)}`),
+  /** A file of a skill, or of AGENTS.md, agents/ or commands/ when kind says so (name is then not used). */
+  skillFile: (name: string, path: string, kind: SkillKind = 'skill') =>
+    call<{ content: string }>('GET', `/api/skills/${e(name)}/files/${encPath(path)}${kind === 'skill' ? '' : `?kind=${kind}`}`),
   skillsStatus: () => call<SkillsStatus>('GET', '/api/skills/status'),
   /** Starts a background benchmark; poll benchmarkResults. */
   benchmark: (skills: string[] = []) => call<{ started: string[] }>('POST', '/api/skills/benchmark', { skills }),

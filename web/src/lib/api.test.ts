@@ -80,6 +80,12 @@ describe('api over fetch', () => {
     expect(calls[0].url).toBe('/api/skills/my%20skill/files/evals/evals.json');
   });
 
+  it('reads AGENTS.md, subagents and commands by their kind', async () => {
+    const calls = fakeFetch(200, { content: '' });
+    await api.skillFile('Subagents', 'worker.md', 'agents');
+    expect(calls[0].url).toBe('/api/skills/Subagents/files/worker.md?kind=agents');
+  });
+
   it('raises ApiError with the server error message', async () => {
     fakeFetch(409, { error: 'round already completed' });
     const err = await api.answer(1, 1, 'q', {}).catch((e) => e);

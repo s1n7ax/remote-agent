@@ -19,11 +19,16 @@
   let content = $state('');
   let loadingFile = $state(false);
 
-  const current = $derived(skills?.find((s) => s.name === skill));
+  // A skill is routed by its name; AGENTS.md, Subagents and Commands by
+  // ~<kind>, which no skill name can be.
+  const key = (s: SkillSummary) => (s.kind === 'skill' ? s.name : `~${s.kind}`);
+  const current = $derived(skills?.find((s) => key(s) === skill));
   const path = $derived(file ?? (current?.files.includes('SKILL.md') ? 'SKILL.md' : current?.files[0]));
+  const parts = $derived(skills?.filter((s) => s.kind !== 'skill') ?? []);
+  const skillList = $derived(skills?.filter((s) => s.kind === 'skill') ?? []);
 
-  // Skills are read-only here: they come from the skills repo (changed
-  // through PRs on it) or are the built-in skills of this app version.
+  // Everything here is read-only: it comes from the Agent config repo
+  // (changed through PRs on it) or is the built-in skills of this app version.
   async function load() {
     try {
       [skills, status] = await Promise.all([api.skills().then((l) => l ?? []), api.skillsStatus()]);
@@ -38,12 +43,12 @@
   });
 
   $effect(() => {
-    if (!skill || !path) return;
-    const name = skill;
+    if (!current || !path) return;
+    const { name, kind } = current;
     const p = path;
     loadingFile = true;
     api
-      .skillFile(name, p)
+      .skillFile(name, p, kind)
       .then((f) => (content = f.content))
       .catch((e) => app.notify(errorText(e), 'error'))
       .finally(() => (loadingFile = false));
@@ -84,16 +89,16 @@
   <section class="panel source" aria-label="Where the skills come from">
     {#if status.repo && status.commit}
       <p class="small">
-        From <a href="https://github.com/{status.repo}" target="_blank" rel="noreferrer"><strong>{status.repo}</strong></a> at
+        From the Agent config repo <a href="https://github.com/{status.repo}" target="_blank" rel="noreferrer"><strong>{status.repo}</strong></a> at
         <a class="mono" href="https://github.com/{status.repo}/commit/{status.commit}" target="_blank" rel="noreferrer">{status.commit.slice(0, 7)}</a>,
         fetched <time datetime={status.fetchedAt} title={status.fetchedAt}>{relative(status.fetchedAt)}</time>.
       </p>
-      <p class="muted small">Read-only. Change skills through a ticket or PR on {status.repo}; every run that starts after a merge gets it.</p>
+      <p class="muted small">Read-only. Change them through a ticket or PR on {status.repo}; every run that starts after a merge gets it.</p>
     {:else if status.repo}
-      <p class="small">From <strong>{status.repo}</strong>, but no working commit was fetched yet, so runs use the built-in skills.</p>
+      <p class="small">The Agent config repo is <strong>{status.repo}</strong>, but no working commit was fetched yet, so runs use the built-in skills.</p>
     {:else}
       <p class="small">The built-in skills of this app version.</p>
-      <p class="muted small">Read-only. To change skills through PRs, set a skills repo in <a href={href({ name: 'settings' })}>Settings</a>.</p>
+      <p class="muted small">Read-only. To change them through PRs, set an Agent config repo in <a href={href({ name: 'settings' })}>Settings</a>.</p>
     {/if}
     {#if status.warning}
       <p class="warning small" role="alert">{status.warning}</p>
@@ -109,12 +114,16 @@
   {:else if skill && current}
     <a class="back" href={href({ name: 'skills' })}><Icon name="back" size={18} /> Skills</a>
     <h1>{current.name}</h1>
-    <nav class="files" aria-label="Files">
-      {#each current.files as f (f)}
-        <a class={['mono', { on: f === path }]} href={href({ name: 'skills', skill: current.name, file: f })}>{f}</a>
-      {/each}
-    </nav>
-    <pre class="viewer mono" aria-label="Contents of {path}" aria-busy={loadingFile}>{content}</pre>
+    {#if current.files.length}
+      <nav class="files" aria-label="Files">
+        {#each current.files as f (f)}
+          <a class={['mono', { on: f === path }]} href={href({ name: 'skills', skill: key(current), file: f })}>{f}</a>
+        {/each}
+      </nav>
+      <pre class="viewer mono" aria-label="Contents of {path}" aria-busy={loadingFile}>{content}</pre>
+    {:else}
+      <p class="muted">None in this version.</p>
+    {/if}
   {:else if skill}
     <div class="empty"><p>No skill named “{skill}”.</p><a class="btn" href={href({ name: 'skills' })}>All skills</a></div>
   {:else}
@@ -149,8 +158,25 @@
         <p class="muted small">Pass rate of each skill’s evals with the skill loaded and with it removed. Δ in percentage points.</p>
       </section>
     {/if}
-    <ul class="list">
-      {#each skills as s (s.name)}
+    <ul class="list" aria-label="Personal instructions, subagents and commands">
+      {#each parts as s (s.kind)}
+        <li>
+          {#if s.files.length}
+            <a href={href({ name: 'skills', skill: key(s) })} class="grow">
+              <strong>{s.name}</strong>
+              <span class="muted small">{s.description}</span>
+            </a>
+          {:else}
+            <div class="grow none">
+              <strong>{s.name}</strong>
+              <span class="muted small">None in this version</span>
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    <ul class="list" aria-label="Skills">
+      {#each skillList as s (s.name)}
         <li>
           <a href={href({ name: 'skills', skill: s.name })} class="grow">
             <strong>{s.name}</strong>
@@ -268,7 +294,8 @@
   .list li:last-child {
     border-bottom: 0;
   }
-  .list a {
+  .list a,
+  .list .none {
     display: grid;
     gap: 2px;
     padding: 6px 0;

@@ -27,6 +27,7 @@ import type {
   RunEvent,
   Schedule,
   ServerEvent,
+  SkillKind,
   SkillSummary,
   Status,
   Ticket,
@@ -568,6 +569,12 @@ const skillFiles: Record<string, Record<string, string>> = {
   },
   verify: { 'SKILL.md': '---\nname: verify\ndescription: Prove a change works.\n---\n\n# Verify\n' },
 };
+// AGENTS.md, agents/ and commands/ of the agent config (this one has no commands/).
+const configParts: { kind: SkillKind; name: string; description: string; files: Record<string, string> }[] = [
+  { kind: 'instructions', name: 'AGENTS.md', description: 'Personal instructions', files: { 'AGENTS.md': '# Personal instructions\n\n- Keep commits small.\n- Write tests first.\n' } },
+  { kind: 'agents', name: 'Subagents', description: 'Subagent definitions', files: { 'worker.md': '---\nname: worker\ndescription: Does one task.\n---\n\nDo the task.\n' } },
+  { kind: 'commands', name: 'Commands', description: 'Slash commands', files: {} },
+];
 const skillMeta: Record<string, { description: string; hasEvals: boolean }> = {
   questions: { description: 'Ask batched, branching question trees.', hasEvals: true },
   ship: { description: 'Event-driven /ship stages run by separate agents.', hasEvals: false },
@@ -1051,17 +1058,19 @@ on('GET', '/api/skills/status', () =>
         commit: '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a',
         fetchedAt: ago(42),
         checkedAt: ago(3),
-        warning: `Could not update the skills from ${settings.skillsRepo}: dial tcp: i/o timeout. Runs keep using commit 3f9c2a1.`,
+        warning: `Could not update from the Agent config repo ${settings.skillsRepo}: dial tcp: i/o timeout. Runs keep using commit 3f9c2a1.`,
       }
     : {},
 );
-on('GET', '/api/skills', (): SkillSummary[] =>
-  Object.keys(skillFiles).map((name) => ({ name, ...skillMeta[name], files: Object.keys(skillFiles[name]) })),
-);
-on('GET', '/api/skills/([^/]+)/files/(.+)', (m) => {
+on('GET', '/api/skills', (): SkillSummary[] => [
+  ...configParts.map((p) => ({ kind: p.kind, name: p.name, description: p.description, files: Object.keys(p.files), hasEvals: false })),
+  ...Object.keys(skillFiles).map((name) => ({ kind: 'skill' as const, name, ...skillMeta[name], files: Object.keys(skillFiles[name]) })),
+]);
+on('GET', '/api/skills/([^/]+)/files/(.+)', (m, _b, q) => {
   const name = decodeURIComponent(m[1]);
   const path = m[2].split('/').map(decodeURIComponent).join('/');
-  const content = skillFiles[name]?.[path];
+  const kind = q.get('kind');
+  const content = kind ? configParts.find((p) => p.kind === kind)?.files[path] : skillFiles[name]?.[path];
   if (content === undefined) throw new ApiError(404, 'not found');
   return { content };
 });

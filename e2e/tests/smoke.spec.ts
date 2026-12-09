@@ -64,7 +64,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await page.getByPlaceholder('Max — personal').fill('Unsaved label');
   await settingsTabs.getByRole('link', { name: 'Runs' }).click();
   await expect(page).toHaveURL(/#\/settings\/runs$/);
-  await expect(headings).toHaveText(['Skills repo', 'Limits', 'Run time limit']);
+  await expect(headings).toHaveText(['Agent config repo', 'Limits', 'Run time limit']);
   await page.goBack();
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
   await expect(page.getByPlaceholder('Max — personal')).toHaveValue('Unsaved label');
@@ -229,8 +229,22 @@ test('the Skills tab shows the built-in skills read-only, and the API refuses ed
   expect(del.status()).toBe(409);
   const put = await request.put('/api/skills/todo-comments/files/SKILL.md', { headers, data: { content: 'x' } });
   expect(put.status()).toBe(409);
-  const names = ((await (await request.get('/api/skills', { headers })).json()) as { name: string }[]).map((s) => s.name);
-  expect(names).toContain('todo-comments');
+  const entries = (await (await request.get('/api/skills', { headers })).json()) as { kind: string; name: string; files: string[] }[];
+  const skills = entries.filter((s) => s.kind === 'skill').map((s) => s.name);
+  expect(skills).toContain('todo-comments');
+  // Only skills/ is listed: not agents/, nor folders at the root like docs/.
+  expect(skills).not.toContain('agents');
+  expect(skills).not.toContain('docs');
+  // The built-in agent config ships subagents, but no AGENTS.md and no commands.
+  const part = (kind: string) => entries.find((s) => s.kind === kind)!;
+  expect(part('agents').files).toContain('worker.md');
+  expect(part('instructions').files).toEqual([]);
+  expect(part('commands').files).toEqual([]);
+  await page.goto('/#/skills');
+  await page.getByRole('link', { name: /Subagents/ }).click();
+  await expect(page.getByLabel('Contents of acceptance-tester.md')).toContainText('name: acceptance-tester');
+  const worker = await request.get('/api/skills/Subagents/files/worker.md?kind=agents', { headers });
+  expect(((await worker.json()) as { content: string }).content).toContain('name: worker');
 });
 
 test("won't do closes a ticket and its issue, and Reopen brings it back", async ({ page, request }) => {
