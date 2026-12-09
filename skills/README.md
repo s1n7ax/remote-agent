@@ -1,8 +1,32 @@
 # Skills
 
-The default skills and subagents every remote-agent run gets. They are copied from the owner's NixOS config and refactored for the board's asynchronous flow: the user is never in the session, questions go to the ticket's card as one branching tree, and every `/ship` stage is a separate run started by the app.
+The built-in skills every remote-agent run gets when no Agent config repo is set, with the built-in subagents in [`../agents/`](../agents/). They are copied from the owner's NixOS config and refactored for the board's asynchronous flow: the user is never in the session, questions go to the ticket's card as one branching tree, and every `/ship` stage is a separate run started by the app.
 
-At install the app seeds its skills repo (`/var/lib/remote-agent/skills`) from this directory. Each run mounts that repo's HEAD read-only at `~/.claude/skills` (Claude Code) and `~/.agents/skills` (pi), and `agents/` as the run's subagents.
+## Where runs get them
+
+Runs take everything from one **Agent config repo** on GitHub, set in Settings ([ADR 0012](../docs/adr/0012-skills-come-from-one-github-repo.md), [ADR 0013](../docs/adr/0013-agent-config-repo-uses-the-usual-layout.md)). It has the usual personal agent config layout, so the same repo also works as your own Claude Code or pi config:
+
+```
+AGENTS.md            # personal instructions (optional)
+skills/<name>/       # skills, each with a SKILL.md; ship, requirement, implement, verify and questions are required
+agents/              # subagents (optional)
+commands/            # slash commands (optional)
+```
+
+Anything else at the root (a README, `settings.json`, hooks, MCP config) is ignored. At every run start the app fetches the latest commit of the repo's default branch and uses it when it has `skills/<name>/SKILL.md` for every stage skill. Otherwise runs keep the last working commit (a bad merge), or use these built-in skills (no working commit yet, or a repo still in the old layout with skill folders at the root), and the Skills tab and the run's log show a warning. Without an Agent config repo, runs use the built-in skills: this directory and `../agents/`, installed with the app. They ship no `AGENTS.md` and no commands.
+
+Each run gets the version's parts, read-only, where its agent looks for them:
+
+| Part        | Claude Code (`<config dir>` = `CLAUDE_CONFIG_DIR`)       | pi (`<agent dir>` = `~/.pi/agent`)                  |
+| ----------- | -------------------------------------------------------- | --------------------------------------------------- |
+| `AGENTS.md` | `<config dir>/CLAUDE.md` (user instructions)             | `<agent dir>/AGENTS.md`                             |
+| `skills/`   | `~/.claude/skills/` and `<config dir>/skills/`           | `~/.agents/skills/` and `<agent dir>/skills/`       |
+| `agents/`   | `~/.claude/agents/` and `<config dir>/agents/`           | `<agent dir>/agents/`                               |
+| `commands/` | `<config dir>/commands/`                                 | `<agent dir>/prompts/` (prompt templates)           |
+
+A part the version lacks is simply not there. The project's own `AGENTS.md`/`CLAUDE.md` still load on top of the personal instructions, and the run's system prompt says the app's rules (no GitHub credential, never merge, questions only on the card) win when `AGENTS.md` clashes with them.
+
+The **Skills** tab shows what runs get: `AGENTS.md`, Subagents, Commands and every skill under `skills/`, read-only. Change them through a ticket or PR on the Agent config repo; every run that starts after the merge gets it. Benchmarks cover the skills only.
 
 ## The skills
 
@@ -30,7 +54,7 @@ At install the app seeds its skills repo (`/var/lib/remote-agent/skills`) from t
 | `verifier`          | runs `ship`'s implementation check and final validation    | read, grep, find, ls, bash, write |
 | `acceptance-tester` | runs `verify`                                               | all (needs Playwright MCP)    |
 
-`tools:` uses pi's tool names. For Claude Code the app rewrites that line through [`agents/claude-tool-names.json`](./agents/claude-tool-names.json) (the same mapping the NixOS config uses), so the harness, not the prompt, keeps the reviewer and verifier from editing. Subagents never call the app's MCP tools; only the stage run does.
+`tools:` uses pi's tool names. For Claude Code the app rewrites that line through [`agents/claude-tool-names.json`](../agents/claude-tool-names.json) (the same mapping the NixOS config uses), so the harness, not the prompt, keeps the reviewer and verifier from editing. Subagents never call the app's MCP tools; only the stage run does.
 
 Stage runs never dispatch these agents: a run ends with its turn, so it does every step in its own session, and the app starts Claude runs with subagents and background tasks turned off. The definitions stay for running the skills outside the app.
 
@@ -50,12 +74,12 @@ Any stage may submit a `follow_up` round instead and end; the app runs the same 
 
 ## Adding or editing a skill
 
-1. A skill is a directory `skills/<name>/` with a `SKILL.md`. Its front matter needs `name` (equal to the directory name) and `description` (what it does and when to use it; this is what the model triggers on). Add `disable-model-invocation: true` only for a skill that must run only when told to.
+1. A skill is a directory `skills/<name>/` with a `SKILL.md`, in this repository for the built-in skills or in your Agent config repo. Its front matter needs `name` (equal to the directory name) and `description` (what it does and when to use it; this is what the model triggers on). Add `disable-model-invocation: true` only for a skill that must run only when told to.
 2. Keep the house style: a short paragraph on what the skill is, a few numbered rules that "hold the whole skill up", the detail in sections and tables, and a **Never** list at the end.
 3. Remember the run's world: the user is never in the session (ask through the `questions` skill and `submit_questions`), GitHub is reachable only through the app's MCP tools, and there is no merge. Skill files live at `~/.claude/skills/<name>/` or `~/.agents/skills/<name>/`; name both when a skill points at a file.
 4. Scripts go in `skills/<name>/scripts/`, reference files next to `SKILL.md` (linked as `./FILE.md`).
-5. Run `skills/check.sh`. It fails on missing or mismatched front matter, agents without front matter, references to removed tools (the old ship scripts, the GitHub CLI, clipboards), eval files that do not parse, and question-tree examples that break the tree rules.
-6. Commit. In the app, the editor commits on save; the next run uses the new HEAD.
+5. Run `skills/check.sh`. It fails on missing or mismatched front matter, subagents in `agents/` without front matter, references to removed tools (the old ship scripts, the GitHub CLI, clipboards), eval files that do not parse, and question-tree examples that break the tree rules.
+6. Open a PR (through a ticket, on the Agent config repo or this repository). The app never edits skills: once the PR is merged, every run that starts afterwards gets it (built-in skills with the next app deploy).
 
 ## Evals and benchmarks
 
@@ -88,7 +112,7 @@ Read the delta table (`CASE  WITH  W/OUT  Δ`):
 | `Δ ≈ 0.00`, both arms low           | The skill is not landing, or the graders test something it never asked for. Read the failing grader before deciding. |
 | `skill-fired` fails                 | The case measured nothing. Fix the description and rerun.                                         |
 
-In the app, the benchmark view shows this table per skill, and one tap removes a skill (a commit deleting its directory). The stage skills (`ship`, `requirement`, `implement`, `verify`, `questions`) have no ablation suites: they are followed on instruction, so the end-to-end flow is their test.
+In the app, the Skills tab's benchmark shows this table per skill; removing a skill is a PR deleting its directory. The stage skills (`ship`, `requirement`, `implement`, `verify`, `questions`) have no ablation suites: they are followed on instruction, so the end-to-end flow is their test.
 
 Last measured on the source config (2026-09-16, claude-sonnet-5, 3 runs per arm): `todo-comments` +0.69, `error-handling` +0.42, `git-commit` +0.35 — all kept.
 

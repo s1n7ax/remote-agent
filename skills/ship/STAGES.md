@@ -19,7 +19,7 @@ The orchestrator prepares the run's world before it sends the first message:
    | `.ship/<goal>/images/<n>.<ext>`          | the ticket's images as they are when the run starts (`jpg` `png` `gif` `webp`); the directory is emptied first, so a removed image is gone | when the ticket has images |
 
    Everything else under `.ship/<goal>/` (`code-review/`, `verification/`, `verify/`, `prototypes/<name>/` worktrees) is written by runs and must survive between runs.
-3. **Skills.** The skills repo HEAD is mounted read-only at `~/.claude/skills` (Claude) and `~/.agents/skills` (pi); `skills/agents/*.md` become the run's subagents (`~/.claude/agents` with `tools:` mapped through `skills/agents/claude-tool-names.json`; `~/.pi/agent/agents` as is).
+3. **Agent config.** The Agent config repo's working commit (or the built-in skills) is mounted read-only: `skills/` at `~/.claude/skills` (Claude) and `~/.agents/skills` (pi); `agents/*.md` as the run's subagents (`~/.claude/agents` and `<config dir>/agents`; `~/.pi/agent/agents`); `commands/` as Claude's `<config dir>/commands` and pi's `~/.pi/agent/prompts`; `AGENTS.md` as the personal instructions (Claude's `<config dir>/CLAUDE.md`, pi's `~/.pi/agent/AGENTS.md`). A part the commit lacks is not mounted. The system prompt says the app's rules win over `AGENTS.md`.
 4. **MCP.** The app MCP server (with this run's bearer token) plus the configured servers (Playwright for browser runs).
 
 ## The first user message
