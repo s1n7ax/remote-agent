@@ -506,8 +506,6 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
-// relink points link (relative to root) at target, replacing whatever was
-// there.
 // configLinks maps where the agent kind looks for each part of the agent
 // config (relative to home/) to the part in the snapshot (ADR 0013): skills
 // and subagents in both agents' usual places, and the slash commands and the
@@ -552,6 +550,8 @@ func linkPart(root *os.Root, link, target string) error {
 	return nil
 }
 
+// relink points link (relative to root) at target, replacing whatever was
+// there.
 func relink(root *os.Root, link, target string) error {
 	if cur, err := root.Readlink(link); err == nil && cur == target {
 		return nil

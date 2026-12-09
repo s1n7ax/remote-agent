@@ -95,7 +95,7 @@
       </p>
       <p class="muted small">Read-only. Change them through a ticket or PR on {status.repo}; every run that starts after a merge gets it.</p>
     {:else if status.repo}
-      <p class="small">The Agent config repo is <strong>{status.repo}</strong>, but no working commit was fetched yet, so runs use the built-in skills.</p>
+      <p class="small">The Agent config repo is <strong>{status.repo}</strong>, but it has no working commit, so runs use the built-in skills.</p>
     {:else}
       <p class="small">The built-in skills of this app version.</p>
       <p class="muted small">Read-only. To change them through PRs, set an Agent config repo in <a href={href({ name: 'settings' })}>Settings</a>.</p>

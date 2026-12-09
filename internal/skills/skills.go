@@ -255,8 +255,8 @@ func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
 // Snapshot looks for a new commit on the agent config repo's default branch
 // and returns a read-only directory holding the version this run uses (the
 // agent config layout: AGENTS.md, skills/, agents/ and commands/, each only
-// when present), and a warning when that is not the latest commit. The directory never changes, so a run keeps the
-// version it started with.
+// when present), and a warning when that is not the latest commit. The
+// directory never changes, so a run keeps the version it started with.
 func (m *Manager) Snapshot(ctx context.Context) (dir, warning string, err error) {
 	m.fetchMu.Lock()
 	defer m.fetchMu.Unlock()
@@ -461,12 +461,10 @@ func (m *Manager) List(ctx context.Context) ([]Skill, error) {
 		dir, title string
 		desc       string
 	}{{KindAgents, AgentsDir, "Subagents", "Subagent definitions"}, {KindCommands, CommandsDir, "Commands", "Slash commands"}} {
+		// A missing part has no files: listFiles still returns its empty list.
 		files, err := listFiles(filepath.Join(root, part.dir))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
-		}
-		if files == nil {
-			files = []string{}
 		}
 		out = append(out, Skill{Kind: part.kind, Name: part.title, Description: part.desc, Files: files})
 	}

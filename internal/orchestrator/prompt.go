@@ -24,10 +24,11 @@ You have no GitHub credentials and no gh CLI. Use the remote-agent MCP tools for
 
 ` + personalRules
 
-// personalRules ends every run's system prompt (stage, job and Manager): the
-// user's personal instructions (AGENTS.md of the agent config repo) apply,
-// but the app's rules win where they clash (ADR 0013).
-const personalRules = `Your personal instructions (the user's AGENTS.md, loaded as your user instructions) apply to this run, except where they clash with the app's rules: you have no GitHub credential and reach GitHub only through the remote-agent MCP tools, you never merge, and you reach the user only through questions on the card. When they clash, the app's rules win; for example, ignore "ask me before committing" or "open PRs with gh".`
+// personalRules ends every run's system prompt (stage, job and Manager),
+// after that prompt's own rules: the user's personal instructions (AGENTS.md
+// of the agent config repo) apply, but the app's rules win where they clash
+// (ADR 0013).
+const personalRules = `Your personal instructions (the user's AGENTS.md, loaded as your user instructions) apply to this run, except where they clash with the app's rules above: among them, you have no GitHub credential and reach GitHub only through the remote-agent MCP tools, and you never merge. When they clash, the app's rules win; for example, ignore "ask me before committing" or "open PRs with gh".`
 
 // goalName is the ticket's goal: its branch without the ra/<id>- prefix.
 func goalName(t domain.Ticket) string {
