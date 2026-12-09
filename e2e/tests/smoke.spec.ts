@@ -106,9 +106,13 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(res.ok()).toBeTruthy();
   const project = await res.json();
 
-  // A hash-only goto returns before the app has left the previous project's
-  // board, so wait for the demo board before creating the ticket there.
+  // A hash-only goto keeps the page that just added e2e/other through the UI,
+  // and that page could still move back to e2e/other's board after the demo
+  // board showed (CI created the ticket there). Reload on the demo board so
+  // the ticket is created from a fresh page, then wait for that board.
   await page.goto(`/#/p/${project.id}/board`);
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/board$`));
   await expect(page.getByRole('banner').getByRole('button', { name: /demo/ })).toBeVisible();
   await page.getByRole('button', { name: 'New ticket' }).click();
   await page.getByPlaceholder(/What should change/).fill('Add a greeting to the README');
