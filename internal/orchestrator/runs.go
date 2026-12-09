@@ -21,6 +21,7 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/config"
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/sandbox"
+	"github.com/s1n7ax/remote-agent/internal/skills"
 )
 
 // activeRun is the orchestrator's view of one running agent.
@@ -44,7 +45,7 @@ type activeRun struct {
 	// the only one a PASS may mark verified.
 	startSHA string
 	// skillsWarning says why the run's skills are not the latest commit of
-	// the skills repo; written at the top of its log.
+	// the agent config repo; written at the top of its log.
 	skillsWarning string
 
 	// updated lists the dependency links whose merge the run's prompt asks
@@ -236,7 +237,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
 	}
 	if ar.skillsWarning != "" {
-		o.event(ctx, ar, domain.EventSystem, "skills not updated: "+ar.skillsWarning)
+		o.event(ctx, ar, domain.EventSystem, "Agent config warning: "+ar.skillsWarning)
 	}
 
 	o.wg.Add(1)
@@ -383,16 +384,8 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 			return agent.Spec{}, fmt.Errorf("skills snapshot: %w", err)
 		}
 		skillsDir, ar.skillsWarning = dir, warning
-		links := map[string]string{
-			filepath.Join(cfgRel, "skills"):         dir,
-			filepath.Join(cfgRel, "agents"):         filepath.Join(dir, "agents"),
-			filepath.Join(".agents", "skills"):      dir,
-			filepath.Join(".claude", "skills"):      dir,
-			filepath.Join(".claude", "agents"):      filepath.Join(dir, "agents"),
-			filepath.Join(".pi", "agent", "agents"): filepath.Join(dir, "agents"),
-		}
-		for link, target := range links {
-			if err := relink(hroot, link, target); err != nil {
+		for link, part := range configLinks(kind, cfgRel) {
+			if err := linkPart(hroot, link, filepath.Join(dir, part)); err != nil {
 				return agent.Spec{}, err
 			}
 		}
@@ -515,6 +508,50 @@ func contains(xs []string, x string) bool {
 
 // relink points link (relative to root) at target, replacing whatever was
 // there.
+// configLinks maps where the agent kind looks for each part of the agent
+// config (relative to home/) to the part in the snapshot (ADR 0013): skills
+// and subagents in both agents' usual places, and the slash commands and the
+// personal instructions in the config dir of the agent that reads them —
+// Claude Code reads AGENTS.md as its user CLAUDE.md, pi reads the commands as
+// prompt templates.
+func configLinks(kind domain.AgentKind, cfgRel string) map[string]string {
+	links := map[string]string{
+		filepath.Join(cfgRel, "skills"):         skills.SkillsDir,
+		filepath.Join(cfgRel, "agents"):         skills.AgentsDir,
+		filepath.Join(".agents", "skills"):      skills.SkillsDir,
+		filepath.Join(".claude", "skills"):      skills.SkillsDir,
+		filepath.Join(".claude", "agents"):      skills.AgentsDir,
+		filepath.Join(".pi", "agent", "agents"): skills.AgentsDir,
+	}
+	switch kind {
+	case domain.AgentClaude:
+		links[filepath.Join(cfgRel, "commands")] = skills.CommandsDir
+		links[filepath.Join(cfgRel, "CLAUDE.md")] = skills.Instructions
+	case domain.AgentPi:
+		links[filepath.Join(cfgRel, "prompts")] = skills.CommandsDir
+		links[filepath.Join(cfgRel, "AGENTS.md")] = skills.Instructions
+	}
+	return links
+}
+
+// linkPart points link at target, a part of the snapshot; when the snapshot
+// has no such part, whatever is at link (a link from an earlier run) is
+// removed, so the run does not get it.
+func linkPart(root *os.Root, link, target string) error {
+	if _, err := os.Stat(target); err == nil {
+		return relink(root, link, target)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := ensureDir(root, filepath.Dir(link)); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(link), err)
+	}
+	if err := root.RemoveAll(link); err != nil {
+		return fmt.Errorf("remove %s: %w", link, err)
+	}
+	return nil
+}
+
 func relink(root *os.Root, link, target string) error {
 	if cur, err := root.Readlink(link); err == nil && cur == target {
 		return nil

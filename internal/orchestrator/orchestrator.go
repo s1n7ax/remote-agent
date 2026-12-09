@@ -21,11 +21,12 @@ type Notifier interface {
 	Notify(ctx context.Context, ev domain.NotifyEvent, title, body, url string)
 }
 
-// Skills provides the skills snapshot a run mounts.
+// Skills provides the agent config snapshot a run mounts.
 type Skills interface {
-	// Snapshot returns a directory holding the skills a starting run uses
-	// (one subdirectory per skill, plus agents/), which never changes, and
-	// a warning when they are not the latest version.
+	// Snapshot returns a directory holding the agent config a starting run
+	// uses (AGENTS.md, skills/, agents/ and commands/, each only when
+	// present), which never changes, and a warning when it is not the
+	// latest version.
 	Snapshot(ctx context.Context) (dir, warning string, err error)
 }
 

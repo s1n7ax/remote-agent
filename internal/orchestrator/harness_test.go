@@ -510,6 +510,9 @@ func newHarness(t *testing.T, opts ...harnessOpt) *harness {
 	mustGit(t, root, "clone", "-q", "--bare", seed, origin)
 
 	skills := filepath.Join(root, "skills")
+	if err := os.MkdirAll(filepath.Join(skills, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(skills, "agents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
