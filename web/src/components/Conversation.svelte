@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { clock, errorText } from '../lib/format';
   import { chatItems, type ChatItem } from '../lib/manager';
   import { linkTickets } from '../lib/markdown';
@@ -23,6 +24,16 @@
   let sending = $state(false);
   let stick = true;
   let deleting = $state(false);
+  let box = $state<HTMLTextAreaElement>();
+
+  // The message box grows with its text (up to its CSS max-height, then it
+  // scrolls) and shrinks back when the text is sent or deleted.
+  $effect(() => {
+    void message;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+  });
 
   const answering = $derived(conv?.status === 'working');
 
@@ -96,7 +107,7 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const text = message.trim();
-    if (!text) return;
+    if (!text || sending) return;
     sending = true;
     const ok = await app.attempt(async () => {
       await api.askManager(id, text);
@@ -169,7 +180,17 @@
     </div>
 
     <form class="send" onsubmit={send}>
-      <input type="text" bind:value={message} placeholder={answering ? 'Add to the question' : 'Ask a follow-up'} aria-label="Message the Manager" enterkeyhint="send" />
+      <textarea
+        bind:this={box}
+        bind:value={message}
+        rows="1"
+        placeholder={answering ? 'Add to the question' : 'Ask a follow-up'}
+        aria-label="Message the Manager"
+        onkeydown={(e) => {
+          if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
+          e.preventDefault();
+          (e.currentTarget.form as HTMLFormElement).requestSubmit();
+        }}></textarea>
       {#if answering}
         <button class="btn" type="button" onclick={stop} aria-label="Stop"><Icon name="stop" size={18} /></button>
       {/if}
@@ -311,6 +332,7 @@
   }
   .send {
     display: flex;
+    align-items: flex-end;
     gap: 8px;
     position: sticky;
     bottom: calc(var(--nav-h) + var(--safe-b));
@@ -318,9 +340,14 @@
     padding: 8px 16px;
     background: var(--bg);
   }
-  .send input {
+  .send textarea {
     flex: 1;
     min-width: 0;
+    /* one line high to start (overrides the global multi-line textarea size); grows to about 6 lines */
+    min-height: 44px;
+    max-height: calc(6 * 1.45em + 22px);
+    resize: none;
+    overflow-y: auto;
   }
   .send .btn {
     width: 48px;
