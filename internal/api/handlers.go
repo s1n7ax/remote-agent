@@ -918,7 +918,7 @@ type Settings struct {
 	SpentTodayUSD        float64  `json:"spentTodayUsd"`
 	OpenRouterConfigured bool     `json:"openrouterConfigured"`
 	PiModels             []string `json:"piModels"`
-	// SkillsRepo is the skills repo ("owner/name"); empty means runs use
+	// SkillsRepo is the agent config repo ("owner/name"); empty means runs use
 	// the built-in skills.
 	SkillsRepo string `json:"skillsRepo"`
 }
@@ -977,7 +977,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	// First, so a skills repo that cannot be used changes nothing.
+	// First, so an agent config repo that cannot be used changes nothing.
 	if in.SkillsRepo != nil {
 		if _, err := s.Skills.SetRepo(ctx, *in.SkillsRepo); err != nil {
 			return err
@@ -1021,7 +1021,9 @@ func (s *Server) skillsStatus(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) readSkillFile(w http.ResponseWriter, r *http.Request) error {
-	content, err := s.Skills.Read(r.Context(), r.PathValue("name"), r.PathValue("file"))
+	// ?kind= reads AGENTS.md, agents/ or commands/ instead of a skill.
+	kind := skills.Kind(r.URL.Query().Get("kind"))
+	content, err := s.Skills.Read(r.Context(), kind, r.PathValue("name"), r.PathValue("file"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return store.ErrNotFound
@@ -1032,16 +1034,16 @@ func (s *Server) readSkillFile(w http.ResponseWriter, r *http.Request) error {
 }
 
 // skillsReadOnly refuses creating, editing, deleting and restoring skills:
-// they change through PRs on the skills repo (ADR 0012).
+// they change through PRs on the agent config repo (ADR 0012).
 func (s *Server) skillsReadOnly(w http.ResponseWriter, r *http.Request) error {
 	repo, err := s.Skills.Repo(r.Context())
 	if err != nil {
 		return err
 	}
 	if repo == "" {
-		return httpError{http.StatusConflict, "the built-in skills ship with the app and cannot be changed here; set a skills repo in Settings to change skills through PRs"}
+		return httpError{http.StatusConflict, "the built-in skills ship with the app and cannot be changed here; set an Agent config repo in Settings to change skills through PRs"}
 	}
-	return httpError{http.StatusConflict, fmt.Sprintf("skills come from %s; change them through a PR there", repo)}
+	return httpError{http.StatusConflict, fmt.Sprintf("skills come from the Agent config repo %s; change them through a PR there", repo)}
 }
 
 func (s *Server) benchResults(w http.ResponseWriter, r *http.Request) error {

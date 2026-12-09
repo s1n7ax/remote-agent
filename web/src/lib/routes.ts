@@ -12,6 +12,7 @@ export type Route =
   | { name: 'manager'; projectId: number; conversationId?: number }
   /** No tab means the first one (Accounts). */
   | { name: 'settings'; tab?: string }
+  /** skill names a skill, or AGENTS.md, Subagents or Commands as ~instructions, ~agents, ~commands (no skill name starts with ~). */
   | { name: 'skills'; skill?: string; file?: string }
   | { name: 'home' };
 

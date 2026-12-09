@@ -20,7 +20,15 @@ const systemPrompt = `You are an unattended coding agent run by remote-agent. No
 
 The run ends when your turn ends. Do every step yourself in this session: never start subagents or background tasks, and never end a turn to wait for something. The app waits for CI and for the user, and starts the next run.
 
-You have no GitHub credentials and no gh CLI. Use the remote-agent MCP tools for every GitHub action. There is no way to merge a pull request, and you must never try: merging is the user's decision.`
+You have no GitHub credentials and no gh CLI. Use the remote-agent MCP tools for every GitHub action. There is no way to merge a pull request, and you must never try: merging is the user's decision.
+
+` + personalRules
+
+// personalRules ends every run's system prompt (stage, job and Manager),
+// after that prompt's own rules: the user's personal instructions (AGENTS.md
+// of the agent config repo) apply, but the app's rules win where they clash
+// (ADR 0013).
+const personalRules = `Your personal instructions (the user's AGENTS.md, loaded as your user instructions) apply to this run, except where they clash with the app's rules above: among them, you have no GitHub credential and reach GitHub only through the remote-agent MCP tools, and you never merge. When they clash, the app's rules win; for example, ignore "ask me before committing" or "open PRs with gh".`
 
 // goalName is the ticket's goal: its branch without the ra/<id>- prefix.
 func goalName(t domain.Ticket) string {

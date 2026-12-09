@@ -117,13 +117,14 @@
     if (res && app.state) app.state.settings = res;
   }
 
-  // Saving checks the repo right away (a token reaches it, its latest
-  // commit holds the stage skills); a refusal says why and changes nothing.
+  // Saving checks the Agent config repo right away (a token reaches it, its
+  // latest commit holds the stage skills under skills/); a refusal says why
+  // and changes nothing.
   async function saveSkillsRepo(repo: string) {
     skillsBusy = true;
     const res = await app.attempt(
       () => api.updateSettings({ skillsRepo: repo }),
-      repo ? `Runs now use the skills from ${repo}` : 'Runs now use the built-in skills',
+      repo ? `Runs now use the Agent config repo ${repo}` : 'Runs now use the built-in skills',
     );
     skillsBusy = false;
     if (res && app.state) app.state.settings = res;
@@ -280,9 +281,9 @@
         </section>
       {:else if current === 'runs'}
         <form class="panel" onsubmit={submitSkillsRepo}>
-          <h2>Skills repo</h2>
+          <h2>Agent config repo</h2>
           <p class="muted small">
-            Every run takes its skills and subagents from the latest commit on this GitHub repository’s default branch, fetched with the token that reaches its owner.
+            Every run takes its personal instructions (<code>AGENTS.md</code>), skills (<code>skills/&lt;name&gt;/</code>), subagents (<code>agents/</code>) and commands (<code>commands/</code>) from the latest commit on this GitHub repository’s default branch, fetched with the token that reaches its owner.
             {#if s.settings.skillsRepo}Runs now use <strong>{s.settings.skillsRepo}</strong>.{:else}None is set, so runs use the built-in skills of this app version.{/if}
           </p>
           <label class="field">

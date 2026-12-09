@@ -56,7 +56,7 @@ let
     mcpServers = lib.mapAttrs (_: s: {
       inherit (s) command args env;
     }) cfg.mcpServers;
-    skillsSeedDir = "${cfg.package}/share/remote-agent/skills";
+    skillsSeedDir = "${cfg.package}/share/remote-agent/agent-config";
   }
   // optionalAttrs (cfg.githubTokenFile != null) {
     githubTokenFile = "${credDir}/github-token";

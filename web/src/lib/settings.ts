@@ -3,7 +3,7 @@ import type { Account, GitHubToken } from './types';
 /** The Settings page's tabs, in order; the first one opens when the link names none. */
 export const SETTINGS_TABS = [
   { id: 'accounts', label: 'Accounts', hint: 'Claude, GitHub, OpenRouter' },
-  { id: 'runs', label: 'Runs', hint: 'Skills repo, limits, time limit' },
+  { id: 'runs', label: 'Runs', hint: 'Agent config repo, limits, time limit' },
   { id: 'notifications', label: 'Notifications', hint: 'Push to this device' },
   { id: 'appearance', label: 'Appearance', hint: 'Theme' },
 ] as const;

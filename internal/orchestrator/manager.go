@@ -331,11 +331,11 @@ const managerDrafts = `
 func (o *Orchestrator) managerPrompt(ctx context.Context, ar *activeRun, resumed bool) (user, system string, err error) {
 	p := ar.project
 	system = fmt.Sprintf(managerSystem, p.Repo, p.DefaultBranch, p.DefaultBranch)
-	if ar.ticket.Stage == domain.StageCheck {
-		return ar.ask, system, nil
+	if ar.ticket.Stage != domain.StageCheck {
+		system += managerDrafts
 	}
-	system += managerDrafts
-	if resumed {
+	system += "\n\n" + personalRules
+	if ar.ticket.Stage == domain.StageCheck || resumed {
 		return ar.ask, system, nil
 	}
 	history, err := o.transcript(ctx, ar.ticket.ID, ar.run.ID)

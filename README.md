@@ -27,9 +27,10 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Per-ticket and daily spend caps.
 - **Live runs:** stream the log, send a message, pause, resume, stop.
 - **Skills:**
-  - Taken from one GitHub repo you set in Settings (the skills repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).
+  - Taken from one GitHub repo you set in Settings (the Agent config repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).
+  - It has the usual agent config layout ([ADR 0013](docs/adr/0013-agent-config-repo-uses-the-usual-layout.md)): `AGENTS.md` (personal instructions), `skills/<name>/`, `agents/` (subagents) and `commands/`; every Claude Code and pi run gets all four.
   - Change them through tickets and PRs on that repo; the Skills tab shows the version runs use, read-only.
-  - Without a skills repo, runs use the built-in [`skills/`](skills/).
+  - Without an Agent config repo, runs use the built-in [`skills/`](skills/) and [`agents/`](agents/).
   - Run with/without benchmarks via `claude plugin eval`.
 - **MCP servers:**
   - Configured in the NixOS module, including Playwright.

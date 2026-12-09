@@ -27,7 +27,7 @@ cat > "$dir/config.json" <<JSON
   "githubApiUrl": "http://127.0.0.1:$gh_port/api",
   "githubGraphqlUrl": "http://127.0.0.1:$gh_port/api/graphql",
   "gitUrl": "http://127.0.0.1:$gh_port/git",
-  "skillsSeedDir": "$here/../skills",
+  "skillsSeedDir": "$here/..",
   "sandboxPath": "$PATH",
   "ciPollSeconds": 1,
   "fakeAgents": true

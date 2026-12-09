@@ -106,12 +106,16 @@ _Avoid_: last activity, last update
 A problem on the board the Manager found on its own and sent to the user as a push notification, opening in a conversation.
 _Avoid_: alert, warning
 
-**Skills repo**:
-The one GitHub repository, set in Settings, whose default branch holds the skills and subagent definitions every run uses.
-_Avoid_: skills project (the board entry for it), skills source, skills remote
+**Agent config repo**:
+The one GitHub repository, set in Settings, whose default branch holds what every run gets, in the usual agent config layout: personal instructions in `AGENTS.md`, skills in `skills/<name>/`, subagents in `agents/` and slash commands in `commands/`.
+_Avoid_: skills repo, skills project (the board entry for it), skills source, skills remote
+
+**Personal instructions**:
+The `AGENTS.md` at the root of the agent config repo, given to every run as the user's own instructions across projects; the app's rules win when they clash.
+_Avoid_: global instructions, user CLAUDE.md, system prompt
 
 **Built-in skills**:
-The skills that ship with the app in this repository's `skills/` folder; runs use them when no skills repo is set.
+The skills and subagents that ship with the app, in this repository's `skills/` and `agents/` folders; runs use them when no agent config repo is set, or when its commits lack the stage skills.
 _Avoid_: seed skills, default skills, local skills
 
 **Sandbox**:

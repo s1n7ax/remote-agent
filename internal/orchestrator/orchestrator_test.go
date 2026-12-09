@@ -926,7 +926,7 @@ func TestUploadArtifactRejectsEscapes(t *testing.T) {
 // A run whose skills could not be updated says so at the top of its log.
 func TestSkillsWarningInRunLog(t *testing.T) {
 	h := newHarness(t, func(_ *harness, o *Options) {
-		o.Skills = skillsStub{dir: o.Skills.(skillsStub).dir, warning: "Could not update the skills from me/skills: timeout."}
+		o.Skills = skillsStub{dir: o.Skills.(skillsStub).dir, warning: "Could not update from the Agent config repo me/skills: timeout."}
 	})
 	tk, err := h.o.CreateTicket(h.ctx, h.project.ID, NewTicket{Idea: "Add dark mode", Agent: domain.AgentFake, Start: true})
 	if err != nil {
@@ -944,7 +944,7 @@ func TestSkillsWarningInRunLog(t *testing.T) {
 		}
 	}
 	if len(texts) < 2 || !strings.HasPrefix(texts[0], "started explore stage") ||
-		texts[1] != "skills not updated: Could not update the skills from me/skills: timeout." {
+		texts[1] != "Agent config warning: Could not update from the Agent config repo me/skills: timeout." {
 		t.Fatalf("run log = %q", texts)
 	}
 }
