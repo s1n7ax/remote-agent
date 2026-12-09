@@ -1,5 +1,6 @@
 # remote-agent: Go binary with the Svelte SPA (web/dist) embedded, plus the
-# default skills under $out/share/remote-agent/skills.
+# built-in agent config (skills/ and agents/, ADR 0013) under
+# $out/share/remote-agent/agent-config.
 #
 # Updating the fixed-output hashes after dependency changes:
 #
@@ -67,6 +68,7 @@ buildGoModule {
         (root + "/go.sum")
         (root + "/internal")
         (root + "/skills")
+        (root + "/agents")
         (root + "/VERSION")
         # Keeps `go:embed all:dist` valid when there is no frontend to build.
         (root + "/web/dist/.gitkeep")
@@ -90,9 +92,12 @@ buildGoModule {
     chmod -R u+w web/dist
   '';
 
+  # Only skills/ and agents/: an AGENTS.md for working on this repository
+  # must never become every run's personal instructions.
   postInstall = lib.optionalString hasSkills ''
-    mkdir -p $out/share/remote-agent
-    cp -r skills $out/share/remote-agent/skills
+    mkdir -p $out/share/remote-agent/agent-config
+    cp -r skills $out/share/remote-agent/agent-config/skills
+    if [ -d agents ]; then cp -r agents $out/share/remote-agent/agent-config/agents; fi
   '';
 
   passthru = lib.optionalAttrs hasWeb { inherit frontend; };

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Validate the skills tree: front matter, names, forbidden references, evals
-# and the JSON examples in the skill files.
+# Validate the built-in agent config: the skills in skills/ and the subagents
+# in ../agents/ (front matter, names, forbidden references, evals and the JSON
+# examples in the skill files).
 #
 # Usage: skills/check.sh        (exit 0 when everything passes, 1 otherwise)
 #
@@ -22,7 +23,8 @@ if ! python3 -c 'import yaml' 2>/dev/null; then
   exit 1
 fi
 
-exec python3 -I - "$SKILLS_DIR" <<'PY'
+exec python3 -I - "$SKILLS_DIR" "$SKILLS_DIR/../agents" <<'PY'
+import itertools
 import json
 import os
 import re
@@ -31,11 +33,12 @@ import sys
 import yaml
 
 root = sys.argv[1]
+agents_dir = os.path.normpath(sys.argv[2])
 errors = []
 
 
 def rel(path):
-    return os.path.relpath(path, root)
+    return os.path.relpath(path, os.path.dirname(root))
 
 
 def front_matter(path):
@@ -67,14 +70,14 @@ def needs(path, data, keys):
 skills = sorted(
     name
     for name in os.listdir(root)
-    if os.path.isdir(os.path.join(root, name)) and name != "agents"
+    if os.path.isdir(os.path.join(root, name))
 )
 
 # 1. Skills: front matter with name + description, name matches the directory.
 for name in skills:
     path = os.path.join(root, name, "SKILL.md")
     if not os.path.isfile(path):
-        errors.append(f"{name}/: no SKILL.md")
+        errors.append(f"skills/{name}/: no SKILL.md")
         continue
     data, text = front_matter(path)
     if data is None:
@@ -90,7 +93,6 @@ for name in skills:
             errors.append(f"{rel(path)}: link to missing file {target}")
 
 # 2. Agents: front matter with name + description, name matches the file.
-agents_dir = os.path.join(root, "agents")
 tool_names = json.load(open(os.path.join(agents_dir, "claude-tool-names.json")))
 for entry in sorted(os.listdir(agents_dir)):
     if not entry.endswith(".md"):
@@ -116,7 +118,7 @@ forbidden = [
     (re.compile(r"\b(wl-copy|xclip|xsel|pbcopy)\b"), "a clipboard tool"),
 ]
 this_file = os.path.join(root, "check.sh")
-for dirpath, dirnames, filenames in os.walk(root):
+for dirpath, dirnames, filenames in itertools.chain(os.walk(root), os.walk(agents_dir)):
     dirnames[:] = [d for d in dirnames if d not in ("results", "__pycache__", ".ruff_cache")]
     for filename in filenames:
         path = os.path.join(dirpath, filename)
@@ -138,7 +140,7 @@ for name in skills:
         continue
     skill_data, _ = front_matter(os.path.join(root, name, "SKILL.md"))
     if skill_data and skill_data.get("disable-model-invocation"):
-        errors.append(f"{name}/SKILL.md: has evals but disables model invocation, so skill-fired can never pass")
+        errors.append(f"skills/{name}/SKILL.md: has evals but disables model invocation, so skill-fired can never pass")
     for dirpath, dirnames, filenames in os.walk(evals):
         dirnames[:] = [d for d in dirnames if d != "results"]
         for filename in filenames:
