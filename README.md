@@ -2,6 +2,8 @@
 
 A lightweight, self-hosted, mobile-first board for coding agents. You file an idea as a ticket. Agents (Claude Code on your Pro/Max subscriptions, or Pi through OpenRouter) work it through the `/ship` flow:
 
+https://github.com/user-attachments/assets/fb9f5ded-ba3d-4c05-843d-5589b313c9e3
+
 1. Explore the idea.
 2. Ask you every question at once, as a branching tree on the ticket.
 3. Design, build and test.
