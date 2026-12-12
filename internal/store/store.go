@@ -129,6 +129,14 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	return nil
 }
 
+// DeleteSetting removes a settings value; removing an unset key is not an error.
+func (s *Store) DeleteSetting(ctx context.Context, key string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key); err != nil {
+		return fmt.Errorf("delete setting %s: %w", key, err)
+	}
+	return nil
+}
+
 // AddSpend adds usd to today's spend and returns the new total for today.
 func (s *Store) AddSpend(ctx context.Context, day string, usd float64) (float64, error) {
 	var total float64

@@ -887,8 +887,9 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 		if now.Before(st.Last.Add(checkInterval(p))) {
 			continue
 		}
+		limit := o.parallelLimit(ctx)
 		o.mu.Lock()
-		free := !o.draining && o.cfg.MaxParallelRuns-o.slotsUsedLocked() > 0
+		free := !o.draining && limit-o.slotsUsedLocked() > 0
 		o.mu.Unlock()
 		if !free {
 			return nil

@@ -30,3 +30,23 @@ func TestSandboxDefaultsOn(t *testing.T) {
 		t.Fatal("explicit false must disable the sandbox")
 	}
 }
+
+func TestMaxParallelRunsDefaultsToFive(t *testing.T) {
+	dir := t.TempDir()
+	for _, body := range []string{`{}`, `{"maxParallelRuns":0}`} {
+		p := filepath.Join(dir, "c.json")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.MaxParallelRuns != 5 {
+			t.Fatalf("%s: MaxParallelRuns = %d, want 5", body, c.MaxParallelRuns)
+		}
+	}
+	if c := Default(); c.MaxParallelRuns != 5 {
+		t.Fatalf("Default().MaxParallelRuns = %d, want 5", c.MaxParallelRuns)
+	}
+}

@@ -143,7 +143,7 @@ pkgs.testers.runNixOSTest {
           server.succeed("curl -fsS -H \"Authorization: Bearer $(cat /var/lib/remote-agent/login-token)\" http://127.0.0.1:7700/api/state | jq -e 'has(\"projects\")'")
 
       with subtest("config.json follows the Config contract"):
-          server.succeed("jq -e '.listen == \"127.0.0.1:7700\" and .mcpListen == \"127.0.0.1:7701\" and .maxParallelRuns == 2' /var/lib/remote-agent/config.json")
+          server.succeed("jq -e '.listen == \"127.0.0.1:7700\" and .mcpListen == \"127.0.0.1:7701\" and .maxParallelRuns == 5' /var/lib/remote-agent/config.json")
           server.succeed("jq -e '.githubTokenFile == \"/run/credentials/remote-agent.service/github-token\"' /var/lib/remote-agent/config.json")
           server.succeed("test -x \"$(jq -r .mcpServers.playwright.command /var/lib/remote-agent/config.json)\"")
           server.succeed("test -x \"$(jq -r .claudeBin /var/lib/remote-agent/config.json)\"")
