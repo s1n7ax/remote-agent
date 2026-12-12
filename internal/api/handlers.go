@@ -1018,9 +1018,6 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if in.MaxParallelRuns != nil {
-		if s.Orch == nil {
-			return badRequest("the parallel-run limit cannot be set here")
-		}
 		if err := s.Orch.SetMaxParallel(ctx, *in.MaxParallelRuns); err != nil {
 			return err
 		}
