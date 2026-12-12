@@ -295,9 +295,10 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 
 // startReady starts runs for ready tickets while slots are free.
 func (o *Orchestrator) startReady(ctx context.Context) error {
+	limit := o.parallelLimit(ctx)
 	o.mu.Lock()
 	draining := o.draining
-	free := o.cfg.MaxParallelRuns - o.slotsUsedLocked()
+	free := limit - o.slotsUsedLocked()
 	o.mu.Unlock()
 	if draining {
 		return nil

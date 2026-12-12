@@ -9,7 +9,7 @@
   import { accountProblems, atLimit, expiresSoon, SETTINGS_TABS, settingsTab } from '../lib/settings';
   import { enablePush, pushEnabled, pushSupported } from '../lib/push';
   import { applyTheme, getTheme, type Theme } from '../lib/theme';
-  import { NOTIFY_LABEL, type Account, type GitHubToken, type NotificationPrefs, type NotifyEvent, type Project } from '../lib/types';
+  import { NOTIFY_LABEL, type Account, type GitHubToken, type NotificationPrefs, type NotifyEvent, type Project, type SettingsPatch } from '../lib/types';
 
   let { tab }: { tab?: string } = $props();
 
@@ -23,6 +23,7 @@
   let ghBusy = $state(false);
   let dailyCap = $derived(s.settings.dailyCapUsd);
   let ticketCap = $derived(s.settings.ticketCapUsd);
+  let parallel = $derived(s.settings.maxParallelRuns);
   let skillsRepo = $derived(s.settings.skillsRepo ?? '');
   let skillsBusy = $state(false);
   let testing = $state(false);
@@ -110,9 +111,18 @@
 
   async function saveLimits(e: SubmitEvent) {
     e.preventDefault();
+    // The parallel-run limit is sent only when edited, so saving the caps
+    // never pins the server default as a Settings value.
+    const patch: SettingsPatch = { dailyCapUsd: dailyCap, ticketCapUsd: ticketCap };
+    if (parallel !== s.settings.maxParallelRuns) patch.maxParallelRuns = parallel;
+    const res = await app.attempt(() => api.updateSettings(patch), 'Limits saved');
+    if (res && app.state) app.state.settings = res;
+  }
+
+  async function useDefaultParallel() {
     const res = await app.attempt(
-      () => api.updateSettings({ dailyCapUsd: dailyCap, ticketCapUsd: ticketCap }),
-      'Limits saved',
+      () => api.updateSettings({ maxParallelRuns: 0 }),
+      `Parallel runs back to the server default of ${s.settings.maxParallelRunsDefault}`,
     );
     if (res && app.state) app.state.settings = res;
   }
@@ -300,13 +310,26 @@
 
         <form class="panel" onsubmit={saveLimits}>
           <h2>Limits</h2>
-          <p class="small">Parallel runs: <strong>{s.settings.maxParallelRuns}</strong> <span class="muted">(set in the server configuration)</span></p>
           <div class="grid3">
+            <label class="field">Parallel runs <input type="number" min="1" max="20" step="1" required bind:value={parallel} /></label>
             <label class="field">Daily spend cap ($) <input type="number" min="0" step="0.5" bind:value={dailyCap} /></label>
             <label class="field">Per-ticket cap ($) <input type="number" min="0" step="0.5" bind:value={ticketCap} /></label>
           </div>
+          <p class="muted small">
+            {#if s.settings.maxParallelRunsSet}
+              Parallel runs: {s.settings.maxParallelRuns}, set here; the server default is {s.settings.maxParallelRunsDefault}.
+            {:else}
+              Parallel runs: {s.settings.maxParallelRuns}, from the server configuration.
+            {/if}
+            Lowering it stops no working run; new runs wait for a free slot. Manager replies do not count.
+          </p>
           <p class="muted small">Spend caps apply to Pi; reaching one pauses the run and asks on the card. 0 means no cap. The per-ticket cap is the default for new tickets.</p>
-          <button class="btn" type="submit">Save limits</button>
+          <div class="row wrap">
+            <button class="btn" type="submit">Save limits</button>
+            {#if s.settings.maxParallelRunsSet}
+              <button class="btn" type="button" onclick={useDefaultParallel}>Use the server default</button>
+            {/if}
+          </div>
         </form>
 
         <section class="panel">

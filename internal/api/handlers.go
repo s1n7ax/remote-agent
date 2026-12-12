@@ -911,13 +911,18 @@ func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) error {
 
 // Settings is the user-editable settings document.
 type Settings struct {
-	MaxParallelRuns      int      `json:"maxParallelRuns"`
-	RunTimeoutMinutes    int      `json:"runTimeoutMinutes"`
-	DailyCapUSD          float64  `json:"dailyCapUsd"`
-	TicketCapUSD         float64  `json:"ticketCapUsd"`
-	SpentTodayUSD        float64  `json:"spentTodayUsd"`
-	OpenRouterConfigured bool     `json:"openrouterConfigured"`
-	PiModels             []string `json:"piModels"`
+	// MaxParallelRuns is the parallel-run limit that applies: the value set
+	// in Settings when MaxParallelRunsSet, else MaxParallelRunsDefault.
+	MaxParallelRuns int `json:"maxParallelRuns"`
+	// MaxParallelRunsDefault is the server config's limit.
+	MaxParallelRunsDefault int      `json:"maxParallelRunsDefault"`
+	MaxParallelRunsSet     bool     `json:"maxParallelRunsSet"`
+	RunTimeoutMinutes      int      `json:"runTimeoutMinutes"`
+	DailyCapUSD            float64  `json:"dailyCapUsd"`
+	TicketCapUSD           float64  `json:"ticketCapUsd"`
+	SpentTodayUSD          float64  `json:"spentTodayUsd"`
+	OpenRouterConfigured   bool     `json:"openrouterConfigured"`
+	PiModels               []string `json:"piModels"`
 	// SkillsRepo is the agent config repo ("owner/name"); empty means runs use
 	// the built-in skills.
 	SkillsRepo string `json:"skillsRepo"`
@@ -928,8 +933,12 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 		DailyCapUSD:  floatSetting(ctx, s.Store, orchestrator.SettingDailyCap),
 		TicketCapUSD: floatSetting(ctx, s.Store, orchestrator.SettingTicketCap),
 	}
-	if s.MaxParallel != nil {
-		st.MaxParallelRuns = s.MaxParallel()
+	if s.Orch != nil {
+		l, err := s.Orch.MaxParallel(ctx)
+		if err != nil {
+			return st, err
+		}
+		st.MaxParallelRuns, st.MaxParallelRunsDefault, st.MaxParallelRunsSet = l.Effective(), l.Default, l.Set > 0
 	}
 	if s.RunTimeoutMinutes != nil {
 		st.RunTimeoutMinutes = s.RunTimeoutMinutes()
@@ -973,9 +982,16 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		TicketCapUSD *float64 `json:"ticketCapUsd"`
 		PiModels     []string `json:"piModels"`
 		SkillsRepo   *string  `json:"skillsRepo"`
+		// MaxParallelRuns sets the parallel-run limit; 0 goes back to the
+		// server config's value.
+		MaxParallelRuns *int `json:"maxParallelRuns"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
+	}
+	// Checked before anything is saved, so a refused request changes nothing.
+	if n := in.MaxParallelRuns; n != nil && (*n < 0 || *n > orchestrator.MaxParallelCap) {
+		return badRequest(fmt.Sprintf("maxParallelRuns must be 0 (the server default) to %d", orchestrator.MaxParallelCap))
 	}
 	// First, so an agent config repo that cannot be used changes nothing.
 	if in.SkillsRepo != nil {
@@ -996,6 +1012,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.PiModels != nil {
 		if err := s.Store.SetSetting(ctx, SettingPiModels, strings.Join(in.PiModels, ",")); err != nil {
+			return err
+		}
+	}
+	if in.MaxParallelRuns != nil {
+		if s.Orch == nil {
+			return badRequest("the parallel-run limit cannot be set here")
+		}
+		if err := s.Orch.SetMaxParallel(ctx, *in.MaxParallelRuns); err != nil {
 			return err
 		}
 	}
