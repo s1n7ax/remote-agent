@@ -37,7 +37,7 @@
 
     services.remote-agent = {
       enable = true;
-      maxParallelRuns = 2;
+      maxParallelRuns = 3;
       # Put the secrets here after first boot (see docs/deploy.md).
       # GitHub tokens are added in the app; this old token file is imported
       # once. Set it to null once the token shows up in Settings.

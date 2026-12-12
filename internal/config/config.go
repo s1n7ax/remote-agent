@@ -104,7 +104,7 @@ func (c *Config) defaults() {
 	}
 	def(&c.SandboxPATH, "/run/current-system/sw/bin")
 	if c.MaxParallelRuns <= 0 {
-		c.MaxParallelRuns = 2
+		c.MaxParallelRuns = 5
 	}
 	if c.RunTimeoutMinutes <= 0 {
 		c.RunTimeoutMinutes = 120
