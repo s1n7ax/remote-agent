@@ -990,8 +990,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// Checked before anything is saved, so a refused request changes nothing.
-	if n := in.MaxParallelRuns; n != nil && (*n < 0 || *n > orchestrator.MaxParallelCap) {
-		return badRequest(fmt.Sprintf("maxParallelRuns must be 0 (the server default) to %d", orchestrator.MaxParallelCap))
+	if in.MaxParallelRuns != nil {
+		if err := orchestrator.CheckMaxParallel(*in.MaxParallelRuns); err != nil {
+			return err
+		}
 	}
 	// First, so an agent config repo that cannot be used changes nothing.
 	if in.SkillsRepo != nil {
