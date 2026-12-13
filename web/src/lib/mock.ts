@@ -446,7 +446,7 @@ const rounds: Round[] = [round1, round2, round111];
 
 const runs: Run[] = [
   { id: 900, ticketId: 101, stage: 'explore', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(320), finishedAt: ago(300), createdAt: ago(320), summary: 'Posted round 1.' },
-  { id: 901, ticketId: 101, stage: 'design', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(170), finishedAt: ago(25), createdAt: ago(170), summary: 'Posted round 2 with 2 prototypes.' },
+  { id: 901, ticketId: 101, stage: 'design', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(170), finishedAt: ago(25), createdAt: ago(170), pausedMs: 60 * 60_000, summary: 'Posted round 2 with 2 prototypes.' },
   { id: 910, ticketId: 102, stage: 'build', agent: 'claude', model: 'sonnet', effort: 'medium', status: 'running', costUsd: 0, accountId: 1, startedAt: ago(14), createdAt: ago(14) },
   { id: 920, ticketId: 108, stage: 'fix', agent: 'claude', model: 'opus', effort: 'high', status: 'failed', costUsd: 0, startedAt: ago(90), finishedAt: ago(70), createdAt: ago(90), error: 'CI still red after 2 fix rounds' },
   { id: 930, ticketId: 107, stage: 'verify', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(60), finishedAt: ago(40), createdAt: ago(60) },
@@ -846,15 +846,25 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
     case 'pause':
       if (!run) throw new ApiError(409, 'no active run');
       run.status = 'paused';
+      run.pausedAt ??= new Date().toISOString();
       t.statusNote = 'Paused by you.';
+      emit({ type: 'run', projectId: t.projectId, ticketId: t.id, data: { ...run } });
       break;
     case 'resume':
       if (!run) throw new ApiError(409, 'no active run');
       run.status = 'running';
+      if (run.pausedAt) run.pausedMs = (run.pausedMs ?? 0) + Date.now() - new Date(run.pausedAt).getTime();
+      delete run.pausedAt;
       delete t.statusNote;
+      emit({ type: 'run', projectId: t.projectId, ticketId: t.id, data: { ...run } });
       break;
     case 'stop':
-      if (run) run.status = 'stopped';
+      if (run) {
+        run.status = 'stopped';
+        run.finishedAt = new Date().toISOString();
+        if (run.pausedAt) run.pausedMs = (run.pausedMs ?? 0) + Date.now() - new Date(run.pausedAt).getTime();
+        delete run.pausedAt;
+      }
       t.status = 'backlog';
       t.statusNote = 'Stopped by you.';
       break;

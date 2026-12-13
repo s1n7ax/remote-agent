@@ -256,6 +256,10 @@ export interface Run {
   startedAt?: string;
   finishedAt?: string;
   createdAt: string;
+  /** Time the run sat paused, in ms, not counting a pause still open. */
+  pausedMs?: number;
+  /** When the open pause began, while the run is paused. */
+  pausedAt?: string;
 }
 
 export type EventKind = 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'user' | 'system' | 'error';
@@ -591,6 +595,8 @@ export interface SettingsPatch {
 /** Server-sent events on /api/events: `event: <type>`, data = orchestrator.Message. */
 export type ServerEvent =
   | { type: 'ticket'; projectId: number; ticketId: number; data: Ticket }
+  /** A run's record changed: it paused, resumed or ended. */
+  | { type: 'run'; projectId: number; ticketId: number; data: Run }
   | { type: 'run_event'; projectId: number; ticketId: number; data: RunEvent }
   | { type: 'board'; projectId: number; ticketId?: number; data?: unknown }
   | { type: 'links'; projectId: number; ticketId: number }
