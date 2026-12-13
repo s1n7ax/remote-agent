@@ -27,6 +27,7 @@ import type {
   RunEvent,
   Schedule,
   ServerEvent,
+  SystemSample,
   SkillKind,
   SkillSummary,
   Status,
@@ -713,6 +714,14 @@ type Handler = (m: RegExpMatchArray, body: any, query: URLSearchParams) => unkno
 const routes: [string, RegExp, Handler][] = [];
 const on = (method: string, re: string, h: Handler) => routes.push([method, new RegExp(`^${re}$`), h]);
 
+// Made-up server load, moving a little every 10 s like the real sampler.
+let system: SystemSample = { cpu: 12, ram: 64, diskUsed: 16.2 * 1024 ** 3, diskTotal: 24.5 * 1024 ** 3 };
+function nextSystem(): SystemSample {
+  const drift = (v: number) => Math.max(0, Math.min(100, Math.round(v + (Math.random() - 0.5) * 12)));
+  system = { ...system, cpu: drift(system.cpu ?? 12), ram: drift(system.ram ?? 64) };
+  return system;
+}
+
 on('GET', '/api/state', (): AppState => ({
   version: 'mock',
   projects,
@@ -735,6 +744,7 @@ on('GET', '/api/state', (): AppState => ({
     return w;
   }, {}),
   notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true },
+  system,
 }));
 on('GET', '/api/projects', () => projects);
 on('POST', '/api/projects', (_m, b) => {
@@ -1376,8 +1386,10 @@ export function installMock(): void {
       runEvents.get(910)!.push(e);
       emit({ type: 'run_event', projectId: 1, ticketId: 102, data: e });
     }, 3000);
+    const load = setInterval(() => emit({ type: 'system', data: nextSystem() }), 10_000);
     return () => {
       clearInterval(timer);
+      clearInterval(load);
       sinks.delete(onEvent);
     };
   });

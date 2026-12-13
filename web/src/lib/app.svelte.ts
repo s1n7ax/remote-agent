@@ -3,6 +3,7 @@
 import { api, onUnauthorized, subscribe } from './api';
 import { dropPairing } from './pairing';
 import { errorText } from './format';
+import { NO_SAMPLE } from './system';
 import type { AgentKind, AppState, Project } from './types';
 import type { StatusCounts } from './waiting';
 
@@ -49,6 +50,7 @@ class App {
       st.models ??= {};
       st.efforts ??= {};
       st.waiting ??= {};
+      st.system ??= NO_SAMPLE;
       this.state = st;
       this.error = null;
       dropPairing(); // signed in already: a pairing token is not needed
@@ -64,10 +66,11 @@ class App {
   #reload: ReturnType<typeof setTimeout> | undefined;
   #refreshes = 0;
   /**
-   * Keeps the waiting counts live: refetches them when any board changes, and
-   * when the app comes back to the screen (events sent while a phone slept
-   * are lost). Only the counts are replaced, so forms derived from the rest of
-   * the state (Settings) keep what the user is typing.
+   * Keeps the waiting counts and the server load live: refetches the counts
+   * when any board changes, takes each new load reading as it comes, and
+   * refetches both when the app comes back to the screen (events sent while a
+   * phone slept are lost). Only these are replaced, so forms derived from the
+   * rest of the state (Settings) keep what the user is typing.
    */
   watch(): void {
     if (this.#watching) return;
@@ -78,6 +81,7 @@ class App {
     };
     subscribe((ev) => {
       if (ev.type === 'board' || ev.type === 'ticket') soon();
+      else if (ev.type === 'system' && this.state) this.state.system = ev.data;
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') soon();
@@ -89,7 +93,10 @@ class App {
     try {
       const st = await api.state();
       // A later refresh started meanwhile: its answer is the newer one.
-      if (n === this.#refreshes && this.state) this.state.waiting = st.waiting ?? {};
+      if (n === this.#refreshes && this.state) {
+        this.state.waiting = st.waiting ?? {};
+        this.state.system = st.system ?? NO_SAMPLE;
+      }
     } catch {
       // The next change or load tries again; the counts stay as they were.
     }
