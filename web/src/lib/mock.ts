@@ -835,6 +835,12 @@ on('DELETE', '/api/tickets/(\\d+)', (m) => {
   emit({ type: 'board', projectId: t.projectId });
   return { deleted: true };
 });
+/** Closes a run's open pause, adding it to the time it sat paused. */
+function unpause(run: Run) {
+  if (run.pausedAt) run.pausedMs = (run.pausedMs ?? 0) + Date.now() - new Date(run.pausedAt).getTime();
+  delete run.pausedAt;
+}
+
 on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   const run = activeRun(t.id);
@@ -853,8 +859,7 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
     case 'resume':
       if (!run) throw new ApiError(409, 'no active run');
       run.status = 'running';
-      if (run.pausedAt) run.pausedMs = (run.pausedMs ?? 0) + Date.now() - new Date(run.pausedAt).getTime();
-      delete run.pausedAt;
+      unpause(run);
       delete t.statusNote;
       emit({ type: 'run', projectId: t.projectId, ticketId: t.id, data: { ...run } });
       break;
@@ -862,8 +867,7 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
       if (run) {
         run.status = 'stopped';
         run.finishedAt = new Date().toISOString();
-        if (run.pausedAt) run.pausedMs = (run.pausedMs ?? 0) + Date.now() - new Date(run.pausedAt).getTime();
-        delete run.pausedAt;
+        unpause(run);
       }
       t.status = 'backlog';
       t.statusNote = 'Stopped by you.';
