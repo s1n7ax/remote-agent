@@ -38,9 +38,19 @@ describe('resolveLinkTarget', () => {
     };
     expect(err('hello')).toMatch(/is a number/);
     expect(err('#7', none, 7)).toMatch(/itself/);
-    expect(err('#555')).toMatch(/not on this project's board/);
     expect(err('#9')).toMatch(/job/);
     expect(err('#7', [{ id: 1, kind: 'related', ticketId: 7, title: 'T7' }])).toMatch(/Already linked as “Related to”/);
+  });
+  it('asks to look up an ID the board leaves out, then resolves it', () => {
+    expect(resolveLinkTarget('#555', board, none, 'related', 1)).toEqual({ lookup: 555 });
+    const older = t(555);
+    expect(resolveLinkTarget('#555', [...board, older], none, 'related', 1)).toEqual({ ticket: older });
+    const r = resolveLinkTarget('#555', board, none, 'related', 1, [555]);
+    expect(r && 'error' in r ? r.error : '').toMatch(/not in this project/);
+  });
+  it('still refuses a looked-up job', () => {
+    const r = resolveLinkTarget('#556', [...board, t(556, 'job')], none, 'related', 1);
+    expect(r && 'error' in r ? r.error : '').toMatch(/job/);
   });
   it('allows another kind of link to the same ticket', () => {
     expect(resolveLinkTarget('#7', board, [{ id: 1, kind: 'blocks', ticketId: 7, title: 'T7' }], 'related', 1)).toEqual({ ticket: board[1] });

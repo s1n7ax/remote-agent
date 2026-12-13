@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api } from '../lib/api';
-  import { ticketRef } from '../lib/format';
+  import { ApiError, api } from '../lib/api';
+  import { errorText, ticketRef } from '../lib/format';
   import { href } from '../lib/router.svelte';
   import { resolveLinkTarget } from '../lib/ticketId';
   import { LINK_LABEL, STATUSES, STATUS_LABEL, type LinkKind, type Ticket, type TicketLink } from '../lib/types';
@@ -9,7 +9,9 @@
 
   // Lists a ticket's links and adds or removes them. Candidates are the
   // project's other tickets (jobs excluded), picked from the drop-down or
-  // by typing a ticket ID; the server refuses loops.
+  // by typing a ticket ID; the server refuses loops. The drop-down offers
+  // what the board shows; a typed ID the board leaves out (an older Done
+  // ticket) is looked up by itself.
   let {
     projectId,
     selfId,
@@ -26,9 +28,15 @@
     onremove: (l: TicketLink) => Promise<void> | void;
   } = $props();
 
-  /** Every ticket on the project's board, jobs included. */
+  /** Every ticket on the project's board, jobs included; Done holds only the newest. */
   let board = $state<Ticket[]>([]);
   let boardLoaded = $state(false);
+  /** Tickets and jobs of this project that a typed ID found off the board. */
+  let found = $state<Ticket[]>([]);
+  /** Typed IDs that are no ticket or job of this project. */
+  let absent = $state<number[]>([]);
+  /** Why looking up a typed ID failed; typing again retries. */
+  let lookupError = $state<{ id: number; message: string }>();
   // svelte-ignore state_referenced_locally
   let kind = $state<LinkKind>(kinds[0]);
   let to = $state('');
@@ -48,9 +56,32 @@
 
   const candidates = $derived(board.filter((t) => t.kind !== 'job' && t.id !== selfId).sort((a, b) => (b.issue ?? b.id) - (a.issue ?? a.id)));
   const offered = $derived(candidates.filter((t) => !links.some((l) => !l.deleted && l.ticketId === t.id && l.kind === kind)));
-  const typed = $derived(
-    !idText.trim() || boardLoaded ? resolveLinkTarget(idText, board, links, kind, selfId) : { error: 'The board could not be loaded yet; try again in a moment.' },
+  const resolved = $derived(
+    !idText.trim() || boardLoaded
+      ? resolveLinkTarget(idText, [...board, ...found], links, kind, selfId, absent)
+      : { error: 'The board could not be loaded yet; try again in a moment.' },
   );
+  const typed = $derived(resolved && 'lookup' in resolved && lookupError?.id === resolved.lookup ? { error: lookupError.message } : resolved);
+
+  // Looks up a typed ID the board leaves out, once the typing pauses.
+  $effect(() => {
+    if (!resolved || !('lookup' in resolved)) return;
+    const id = resolved.lookup;
+    const timer = setTimeout(() => lookUp(id), 300);
+    return () => clearTimeout(timer);
+  });
+
+  async function lookUp(id: number) {
+    try {
+      const { ticket } = await api.ticket(id);
+      // A Manager conversation is a ticket only in the database.
+      if (ticket.projectId === projectId && ticket.kind !== 'manager') found = [...found, ticket];
+      else absent = [...absent, id];
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) absent = [...absent, id];
+      else lookupError = { id, message: `Could not look up #${id}: ${errorText(e)}` };
+    }
+  }
   const pick = $derived(typed ? ('ticket' in typed ? typed.ticket : undefined) : candidates.find((c) => c.id === +to));
 
   async function add() {
@@ -113,10 +144,13 @@
       {#each offered as t (t.id)}<option value={String(t.id)}>{ticketRef(t)} {t.title} ({STATUS_LABEL[t.status]})</option>{/each}
     </select>
     <button class="btn" type="button" disabled={busy || !pick} onclick={add}>Add</button>
-    <input class="by-id" type="text" inputmode="numeric" autocomplete="off" placeholder="…or a ticket ID, like #112" aria-label="Ticket ID to link" bind:value={idText} oninput={() => (to = '')} />
+    <input class="by-id" type="text" inputmode="numeric" autocomplete="off" placeholder="…or a ticket ID, like #112" aria-label="Ticket ID to link" bind:value={idText} oninput={() => {
+        to = '';
+        lookupError = undefined;
+      }} />
     {#if typed}
       <p class={['resolved', 'small', { bad: 'error' in typed }]} role="status">
-        {#if 'ticket' in typed}{ticketRef(typed.ticket)} {typed.ticket.title} ({STATUS_LABEL[typed.ticket.status]}){:else}{typed.error}{/if}
+        {#if 'ticket' in typed}{ticketRef(typed.ticket)} {typed.ticket.title} ({STATUS_LABEL[typed.ticket.status]}){:else if 'error' in typed}{typed.error}{:else}Looking up #{typed.lookup}…{/if}
       </p>
     {/if}
   </div>

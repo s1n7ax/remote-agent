@@ -18,23 +18,27 @@ export function parseTicketId(text: string): number | undefined {
 
 /**
  * Resolves a typed ticket ID to the ticket to link, or says why it cannot be
- * linked. `board` is every ticket on the project's board, jobs included;
- * `selfId` is the ticket being edited (absent for a new ticket). Undefined
- * while the text is empty.
+ * linked. `known` is every ticket of the project known so far, jobs
+ * included: the board's, which leaves older Done tickets out, plus those
+ * looked up by ID. `absent` are IDs looked up that are no ticket or job of
+ * this project. An ID in neither comes back as `{ lookup: id }`: look it up
+ * and resolve again. `selfId` is the ticket being edited (absent for a new
+ * ticket). Undefined while the text is empty.
  */
 export function resolveLinkTarget(
   text: string,
-  board: Ticket[],
+  known: Ticket[],
   links: TicketLink[],
   kind: LinkKind,
   selfId?: number,
-): { ticket: Ticket } | { error: string } | undefined {
+  absent: number[] = [],
+): { ticket: Ticket } | { error: string } | { lookup: number } | undefined {
   if (!text.trim()) return undefined;
   const id = parseTicketId(text);
   if (id === undefined) return { error: 'A ticket ID is a number, like #112.' };
   if (id === selfId) return { error: 'That is this ticket; a ticket cannot link to itself.' };
-  const t = board.find((b) => b.id === id);
-  if (!t) return { error: `Ticket ${id} is not on this project's board.` };
+  const t = known.find((b) => b.id === id);
+  if (!t) return absent.includes(id) ? { error: `Ticket ${id} is not in this project.` } : { lookup: id };
   if (t.kind === 'job') return { error: `#${id} is a job; jobs cannot have links.` };
   if (links.some((l) => !l.deleted && l.ticketId === id && l.kind === kind)) return { error: `Already linked as “${LINK_LABEL[kind]}”.` };
   return { ticket: t };
