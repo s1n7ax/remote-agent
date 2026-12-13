@@ -427,18 +427,17 @@ func (m *Manager) fetch(ctx context.Context, repo, dir string) (string, error) {
 // missing lists the Required skills commit has no skills/<name>/SKILL.md
 // for.
 func (m *Manager) missing(ctx context.Context, dir, commit string) ([]string, error) {
-	var in strings.Builder
-	for _, name := range Required {
-		fmt.Fprintf(&in, "%s:%s/%s/SKILL.md\n", commit, SkillsDir, name)
+	files := make([]string, len(Required))
+	for i, name := range Required {
+		files[i] = SkillsDir + "/" + name + "/SKILL.md"
 	}
-	out, err := git(ctx, dir, strings.NewReader(in.String()), "cat-file", "--batch-check=%(objecttype)")
+	types, err := objectTypes(ctx, dir, commit, files)
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(out, "\n")
 	var missing []string
 	for i, name := range Required {
-		if i >= len(lines) || lines[i] != "blob" {
+		if types[i] != "blob" {
 			missing = append(missing, name)
 		}
 	}
@@ -647,26 +646,35 @@ func (m *Manager) export(ctx context.Context, commit string) (string, error) {
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", m.cloneDir, "archive", "--format=tar", commit)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
+	if err := archive(ctx, m.cloneDir, tmp, commit); err != nil {
 		return "", err
-	}
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("git archive: %w", err)
-	}
-	if err := untar(out, tmp); err != nil {
-		_ = cmd.Wait()
-		return "", err
-	}
-	if err := cmd.Wait(); err != nil {
-		return "", fmt.Errorf("git archive: %w", err)
 	}
 	if err := os.Rename(tmp, dst); err != nil {
 		return "", err
 	}
 	m.prune(commit)
 	return dst, nil
+}
+
+// archive writes the files of commit of the repository in dir, only those
+// under paths when any are given, into dst.
+func archive(ctx context.Context, dir, dst, commit string, paths ...string) error {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "archive", "--format=tar", commit, "--"}, paths...)...)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("git archive: %w", err)
+	}
+	if err := untar(out, dst); err != nil {
+		_ = cmd.Wait()
+		return err
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("git archive: %w", err)
+	}
+	return nil
 }
 
 // snapshotKeep is how long a snapshot stays after it was last handed out:

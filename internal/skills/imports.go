@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"os/exec"
 	pathpkg "path"
 	"path/filepath"
 	"regexp"
@@ -235,6 +234,11 @@ func hash(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// findImport returns the index of the import id in imps, or -1.
+func findImport(imps []Import, id string) int {
+	return slices.IndexFunc(imps, func(i Import) bool { return i.ID == id })
+}
+
 // importID names an import by its source.
 func importID(cloneURL, folder string) string { return hash(cloneURL, folder)[:12] }
 
@@ -327,7 +331,7 @@ func (m *Manager) AddImport(ctx context.Context, rawURL string) (Import, error) 
 		return Import{}, err
 	}
 	id := importID(s.cloneURL, folder)
-	if slices.ContainsFunc(imps, func(i Import) bool { return i.ID == id }) {
+	if findImport(imps, id) >= 0 {
 		return Import{}, fmt.Errorf("%w: %s is imported already; use Update to move it to a newer commit", ErrInvalid, rawURL)
 	}
 	now := m.now()
@@ -353,7 +357,7 @@ func (m *Manager) UpdateImport(ctx context.Context, id string) (Import, error) {
 	if err != nil {
 		return Import{}, err
 	}
-	i := slices.IndexFunc(imps, func(i Import) bool { return i.ID == id })
+	i := findImport(imps, id)
 	if i < 0 {
 		return Import{}, fmt.Errorf("%w: no imported skill %q", ErrInvalid, id)
 	}
@@ -381,7 +385,7 @@ func (m *Manager) UpdateImport(ctx context.Context, id string) (Import, error) {
 	if err != nil {
 		return Import{}, err
 	}
-	i = slices.IndexFunc(imps, func(i Import) bool { return i.ID == id })
+	i = findImport(imps, id)
 	if i < 0 {
 		if tip != cur.Commit {
 			_ = os.RemoveAll(m.exportDir(next)) // removed while it was fetched
@@ -407,7 +411,7 @@ func (m *Manager) RemoveImport(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(imps, func(i Import) bool { return i.ID == id })
+	i := findImport(imps, id)
 	if i < 0 {
 		return fmt.Errorf("%w: no imported skill %q", ErrInvalid, id)
 	}
@@ -669,28 +673,14 @@ func (m *Manager) exportImport(ctx context.Context, imp Import) (string, error) 
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return "", err
 	}
-	args := []string{"-C", m.repoDir(imp.CloneURL), "archive", "--format=tar", imp.Commit, "--"}
+	var paths []string
 	for _, s := range imp.Skills {
-		if s.Dir == "" {
-			args = args[:len(args)-1] // the whole repository is the skill
-			break
+		if s.Dir != "" { // "" is a skill at the root: the whole repository
+			paths = append(paths, s.Dir)
 		}
-		args = append(args, s.Dir)
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
+	if err := archive(ctx, m.repoDir(imp.CloneURL), tmp, imp.Commit, paths...); err != nil {
 		return "", err
-	}
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("git archive: %w", err)
-	}
-	if err := untar(out, tmp); err != nil {
-		_ = cmd.Wait()
-		return "", err
-	}
-	if err := cmd.Wait(); err != nil {
-		return "", fmt.Errorf("git archive: %w", err)
 	}
 	return dst, os.Rename(tmp, dst)
 }
@@ -853,7 +843,7 @@ func (m *Manager) ReadImported(ctx context.Context, id, name, file string) (stri
 	if err != nil {
 		return "", err
 	}
-	i := slices.IndexFunc(imps, func(i Import) bool { return i.ID == id })
+	i := findImport(imps, id)
 	if i < 0 {
 		return "", fmt.Errorf("%w: no imported skill %q", ErrInvalid, id)
 	}
