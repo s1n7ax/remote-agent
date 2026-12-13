@@ -17,7 +17,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
 - **Projects and kanban:** each project has a board (backlog → needs input → ready → working → waiting → in review → done). Issues, PRs and CI sit in one view, with a merge button.
 - **Async `/ship`:**
   - Answers to a question round save as you go; the round finishes, and the ticket advances, when you tap Submit.
-  - 2–3 agents run in parallel.
+  - Up to 5 agents run in parallel by default; change it in Settings.
   - Cron schedules create jobs.
   - Prototype picking comes with live previews.
 - **Claude accounts:**

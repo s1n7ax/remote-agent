@@ -174,7 +174,7 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
   "listen": "127.0.0.1:7700",
   "mcpListen": "127.0.0.1:7701",
   "dataDir": "/var/lib/remote-agent",
-  "maxParallelRuns": 2,
+  "maxParallelRuns": 5,         // the default parallel-run limit; a value set in Settings overrides it
   "githubTokenFile": "/run/secrets/github-token", // optional: imported once; tokens live in the app
   "openrouterKeyFile": "/run/secrets/openrouter",
   "claudeBin": "/nix/store/…/bin/claude",

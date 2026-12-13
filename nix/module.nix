@@ -145,8 +145,8 @@ in
 
     maxParallelRuns = mkOption {
       type = types.ints.positive;
-      default = 2;
-      description = "Maximum number of agent runs at once.";
+      default = 5;
+      description = "Maximum number of agent runs at once. The app's Settings can override it without a deploy.";
     };
 
     runTimeoutMinutes = mkOption {

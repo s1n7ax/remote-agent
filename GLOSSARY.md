@@ -82,6 +82,10 @@ _Avoid_: profile, credential
 The point where a Claude account's subscription quota is exhausted until its reset time.
 _Avoid_: rate limit (for the subscription quota), throttle
 
+**Parallel-run limit**:
+The most runs the app lets work at once across every project; Manager replies are outside it. The server config sets its default, and a value set in Settings replaces that default.
+_Avoid_: max runs, concurrency, slots (a slot is one place under the limit)
+
 **Spend cap**:
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget

@@ -137,7 +137,9 @@ const accounts: Account[] = [
 ];
 
 const settings = {
-  maxParallelRuns: 2,
+  maxParallelRuns: 5,
+  maxParallelRunsDefault: 5,
+  maxParallelRunsSet: false,
   runTimeoutMinutes: 120,
   dailyCapUsd: 5,
   ticketCapUsd: 1.5,
@@ -1042,12 +1044,20 @@ on('GET', '/api/github/repos', (): GitHubRepoGroup[] => {
 });
 on('GET', '/api/settings', () => settings);
 on('PUT', '/api/settings', (_m, b) => {
+  if (b.maxParallelRuns !== undefined) {
+    const n = b.maxParallelRuns;
+    if (!Number.isInteger(n) || n < 0 || n > 20) throw new ApiError(400, 'maxParallelRuns must be 0 (the server default) to 20');
+  }
   if (b.dailyCapUsd !== undefined) settings.dailyCapUsd = b.dailyCapUsd;
   if (b.ticketCapUsd !== undefined) settings.ticketCapUsd = b.ticketCapUsd;
   if (b.piModels !== undefined) settings.piModels = b.piModels;
   if (b.skillsRepo !== undefined) {
     if (b.skillsRepo && !/^[\w.-]+\/[\w.-]+$/.test(b.skillsRepo)) throw new ApiError(400, `invalid skill request: "${b.skillsRepo}" is not a GitHub repository; write it as owner/name`);
     settings.skillsRepo = b.skillsRepo;
+  }
+  if (b.maxParallelRuns !== undefined) {
+    settings.maxParallelRunsSet = b.maxParallelRuns > 0;
+    settings.maxParallelRuns = b.maxParallelRuns || settings.maxParallelRunsDefault;
   }
   return settings;
 });
