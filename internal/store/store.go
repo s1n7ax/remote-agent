@@ -37,7 +37,11 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate db: %w", err)
 	}
-	if err := addColumns(db); err != nil {
+	added, err := addColumns(db)
+	if err == nil && added["runs.paused_ms"] {
+		err = backfillPausedMs(db)
+	}
+	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate db: %w", err)
 	}
@@ -56,21 +60,83 @@ var addedColumns = []struct{ table, column, def string }{
 	{"tickets", "notice_key", "TEXT NOT NULL DEFAULT ''"},
 	{"projects", "manager_checks", "INTEGER NOT NULL DEFAULT 1"},
 	{"projects", "manager_check_hours", "INTEGER NOT NULL DEFAULT 24"},
+	{"runs", "paused_ms", "INTEGER NOT NULL DEFAULT 0"},
+	{"runs", "paused_at", "TIMESTAMP"},
 }
 
-// addColumns adds every column of addedColumns that its table lacks.
-func addColumns(db *sql.DB) error {
+// addColumns adds every column of addedColumns that its table lacks, and
+// returns the ones it added as "table.column".
+func addColumns(db *sql.DB) (map[string]bool, error) {
+	added := map[string]bool{}
 	for _, c := range addedColumns {
 		var n int
 		err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if n > 0 {
 			continue
 		}
 		if _, err := db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.column + ` ` + c.def); err != nil {
-			return err
+			return nil, err
+		}
+		added[c.table+"."+c.column] = true
+	}
+	return added, nil
+}
+
+// backfillPausedMs gives every finished run that predates paused_ms its
+// paused time, from the "paused" and "resumed" lines of its log; a pause
+// still open when the run ended closes at its end.
+func backfillPausedMs(db *sql.DB) error {
+	rows, err := db.Query(`SELECT e.run_id, e.text, e.created_at, r.finished_at FROM run_events e
+		JOIN runs r ON r.id = e.run_id
+		WHERE r.finished_at IS NOT NULL AND e.kind = 'system' AND e.text IN ('paused', 'resumed')
+		ORDER BY e.run_id, e.id`)
+	if err != nil {
+		return fmt.Errorf("read pauses: %w", err)
+	}
+	paused := map[int64]int64{}
+	var cur int64
+	var open, end *time.Time
+	closeOpen := func(at time.Time) {
+		if open != nil && at.After(*open) {
+			paused[cur] += at.Sub(*open).Milliseconds()
+		}
+		open = nil
+	}
+	for rows.Next() {
+		var id int64
+		var text string
+		var at, fin time.Time
+		if err := rows.Scan(&id, &text, &at, &fin); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan pause: %w", err)
+		}
+		if id != cur {
+			if end != nil {
+				closeOpen(*end)
+			}
+			cur, open, end = id, nil, &fin
+		}
+		switch {
+		case text == "paused" && open == nil:
+			open = &at
+		case text == "resumed":
+			closeOpen(at)
+		}
+	}
+	if end != nil {
+		closeOpen(*end)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return fmt.Errorf("read pauses: %w", err)
+	}
+	for id, ms := range paused {
+		if _, err := db.Exec(`UPDATE runs SET paused_ms = ? WHERE id = ?`, ms, id); err != nil {
+			return fmt.Errorf("backfill paused time of run %d: %w", id, err)
 		}
 	}
 	return nil

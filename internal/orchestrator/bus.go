@@ -4,7 +4,7 @@ import "sync"
 
 // Message is one live update sent to the UI.
 type Message struct {
-	Type      string `json:"type"` // ticket | run_event | board
+	Type      string `json:"type"` // ticket | run | run_event | board …
 	ProjectID int64  `json:"projectId,omitempty"`
 	TicketID  int64  `json:"ticketId,omitempty"`
 	Data      any    `json:"data,omitempty"`

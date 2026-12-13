@@ -697,7 +697,8 @@ func (o *Orchestrator) finishRunRecord(ctx context.Context, ar *activeRun, st do
 	ar.run.Status = st
 	ar.run.Error = msg
 	ar.run.FinishedAt = &fin
-	if err := o.st.UpdateRun(ctx, ar.run); err != nil {
+	ar.run.Unpause(fin) // a run never counts time it sat paused
+	if err := o.saveRun(ctx, ar); err != nil {
 		o.log.Error("update run", "err", err)
 	}
 }
@@ -746,13 +747,25 @@ func (o *Orchestrator) signal(ctx context.Context, ticketID int64, sig syscall.S
 	ar.mu.Unlock()
 	if pause {
 		ar.run.Status = domain.RunPaused
+		ar.run.Pause(o.now())
 		o.event(ctx, ar, domain.EventSystem, "paused")
 		o.notify(ctx, domain.NotifyPaused, ar.ticket, "Run paused")
 	} else {
 		ar.run.Status = domain.RunRunning
+		ar.run.Unpause(o.now())
 		o.event(ctx, ar, domain.EventSystem, "resumed")
 	}
-	return o.st.UpdateRun(ctx, ar.run)
+	return o.saveRun(ctx, ar)
+}
+
+// saveRun writes the run's record and tells the UI, so its working time
+// freezes and resumes as it pauses, resumes and ends.
+func (o *Orchestrator) saveRun(ctx context.Context, ar *activeRun) error {
+	if err := o.st.UpdateRun(ctx, ar.run); err != nil {
+		return err
+	}
+	o.bus.Publish(Message{Type: "run", ProjectID: ar.ticket.ProjectID, TicketID: ar.ticket.ID, Data: ar.run})
+	return nil
 }
 
 // pauseTimeout stops the run's timeout when it pauses and restarts it with

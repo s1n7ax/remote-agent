@@ -309,6 +309,29 @@ type Run struct {
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
+	// PausedMs is the time the run sat paused, in milliseconds, not counting
+	// a pause still open; PausedAt is when the open pause began. A run's
+	// working time is from StartedAt to FinishedAt (or now) less both.
+	PausedMs int64      `json:"pausedMs"`
+	PausedAt *time.Time `json:"pausedAt,omitempty"`
+}
+
+// Pause opens a pause at at; a pause already open stays as it is.
+func (r *Run) Pause(at time.Time) {
+	if r.PausedAt == nil {
+		r.PausedAt = &at
+	}
+}
+
+// Unpause closes the open pause at at, adding its span to PausedMs.
+func (r *Run) Unpause(at time.Time) {
+	if r.PausedAt == nil {
+		return
+	}
+	if d := at.Sub(*r.PausedAt); d > 0 {
+		r.PausedMs += d.Milliseconds()
+	}
+	r.PausedAt = nil
 }
 
 // EventKind classifies a run log line.
