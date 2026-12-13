@@ -84,6 +84,12 @@
   }
   const pick = $derived(typed ? ('ticket' in typed ? typed.ticket : undefined) : candidates.find((c) => c.id === +to));
 
+  /** A typed ID takes over from the drop-down, and typing again retries a failed lookup. */
+  function typing() {
+    to = '';
+    lookupError = undefined;
+  }
+
   async function add() {
     const t = pick;
     if (!t) return;
@@ -144,10 +150,7 @@
       {#each offered as t (t.id)}<option value={String(t.id)}>{ticketRef(t)} {t.title} ({STATUS_LABEL[t.status]})</option>{/each}
     </select>
     <button class="btn" type="button" disabled={busy || !pick} onclick={add}>Add</button>
-    <input class="by-id" type="text" inputmode="numeric" autocomplete="off" placeholder="…or a ticket ID, like #112" aria-label="Ticket ID to link" bind:value={idText} oninput={() => {
-        to = '';
-        lookupError = undefined;
-      }} />
+    <input class="by-id" type="text" inputmode="numeric" autocomplete="off" placeholder="…or a ticket ID, like #112" aria-label="Ticket ID to link" bind:value={idText} oninput={typing} />
     {#if typed}
       <p class={['resolved', 'small', { bad: 'error' in typed }]} role="status">
         {#if 'ticket' in typed}{ticketRef(typed.ticket)} {typed.ticket.title} ({STATUS_LABEL[typed.ticket.status]}){:else if 'error' in typed}{typed.error}{:else}Looking up #{typed.lookup}…{/if}

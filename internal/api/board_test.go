@@ -159,11 +159,11 @@ func TestBoardShowsTheLatestTenTicketsAndJobsInDone(t *testing.T) {
 func TestBoardDoneInterleavesTicketsAndJobs(t *testing.T) {
 	f := newBoardFixture(t)
 	p := f.project("p")
-	want := []string{}
 	for i := 1; i <= 12; i++ {
 		f.add(p, domain.KindTicket, domain.StatusDone, fmt.Sprintf("t%d", i))
 		f.add(p, domain.KindJob, domain.StatusDone, fmt.Sprintf("j%d", i))
 	}
+	want := []string{}
 	for i := 12; i >= 3; i-- {
 		want = append(want, fmt.Sprintf("j%d", i), fmt.Sprintf("t%d", i))
 	}
