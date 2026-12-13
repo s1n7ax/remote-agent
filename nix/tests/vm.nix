@@ -142,6 +142,9 @@ pkgs.testers.runNixOSTest {
           server.succeed("test \"$(stat -c %a /var/lib/remote-agent/login-token)\" = 600")
           server.succeed("curl -fsS -H \"Authorization: Bearer $(cat /var/lib/remote-agent/login-token)\" http://127.0.0.1:7700/api/state | jq -e 'has(\"projects\")'")
 
+      with subtest("the state carries the server's memory and disk use"):
+          server.succeed("curl -fsS -H \"Authorization: Bearer $(cat /var/lib/remote-agent/login-token)\" http://127.0.0.1:7700/api/state | jq -e '(.system.ram | type == \"number\") and .system.diskTotal > 0 and .system.diskUsed <= .system.diskTotal'")
+
       with subtest("config.json follows the Config contract"):
           server.succeed("jq -e '.listen == \"127.0.0.1:7700\" and .mcpListen == \"127.0.0.1:7701\" and .maxParallelRuns == 5' /var/lib/remote-agent/config.json")
           server.succeed("jq -e '.githubTokenFile == \"/run/credentials/remote-agent.service/github-token\"' /var/lib/remote-agent/config.json")

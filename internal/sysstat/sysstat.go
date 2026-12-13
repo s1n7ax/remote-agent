@@ -1,0 +1,222 @@
+// Package sysstat samples the server's CPU, memory and disk use for the
+// header readout. Nothing is stored: only the latest sample is kept in memory.
+package sysstat
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Sample is the latest reading. A nil field could not be read.
+type Sample struct {
+	CPU       *int    `json:"cpu"`       // whole-machine CPU use, percent
+	RAM       *int    `json:"ram"`       // memory in use, (MemTotal − MemAvailable) / MemTotal, percent
+	DiskUsed  *uint64 `json:"diskUsed"`  // bytes used on the data directory's file system
+	DiskTotal *uint64 `json:"diskTotal"` // that file system's size in bytes
+}
+
+// Sampler reads CPU and RAM every Interval and the disk every DiskInterval,
+// keeps the latest sample and hands each new one to Publish.
+type Sampler struct {
+	Dir          string        // the directory whose file system is measured
+	Interval     time.Duration // CPU and RAM; 10 s when zero
+	DiskInterval time.Duration // disk; 24 h when zero
+	Publish      func(Sample)  // called after each sample; may be nil
+
+	// Sources, replaceable in tests.
+	ProcStat    string // default /proc/stat
+	ProcMeminfo string // default /proc/meminfo
+	Statfs      func(dir string) (used, total uint64, err error)
+
+	mu     sync.Mutex
+	latest Sample
+	prev   *cpuTimes
+}
+
+// Latest returns the most recent sample.
+func (s *Sampler) Latest() Sample {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.latest
+}
+
+// Run samples until ctx ends: the disk and a first CPU reading at once, then
+// CPU and RAM every Interval and the disk every DiskInterval.
+func (s *Sampler) Run(ctx context.Context) {
+	interval, diskInterval := s.Interval, s.DiskInterval
+	if interval <= 0 {
+		interval = 10 * time.Second
+	}
+	if diskInterval <= 0 {
+		diskInterval = 24 * time.Hour
+	}
+	s.readDisk()
+	s.tick()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	d := time.NewTicker(diskInterval)
+	defer d.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.C:
+			s.readDisk()
+		case <-t.C:
+			s.tick()
+		}
+	}
+}
+
+// tick reads CPU and RAM and publishes the new sample.
+func (s *Sampler) tick() {
+	cur, cpuErr := readCPU(s.path(s.ProcStat, "/proc/stat"))
+	ram, ramErr := readRAM(s.path(s.ProcMeminfo, "/proc/meminfo"))
+	s.mu.Lock()
+	s.latest.CPU = nil
+	if cpuErr == nil {
+		if s.prev != nil {
+			s.latest.CPU = cpuPercent(*s.prev, cur)
+		}
+		s.prev = &cur
+	} else {
+		s.prev = nil
+	}
+	s.latest.RAM = nil
+	if ramErr == nil {
+		s.latest.RAM = &ram
+	}
+	sample := s.latest
+	s.mu.Unlock()
+	if s.Publish != nil {
+		s.Publish(sample)
+	}
+}
+
+// readDisk reads the data directory's file system; published with the next tick.
+func (s *Sampler) readDisk() {
+	statfs := s.Statfs
+	if statfs == nil {
+		statfs = diskUsage
+	}
+	used, total, err := statfs(s.Dir)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.latest.DiskUsed, s.latest.DiskTotal = nil, nil
+	if err == nil && total > 0 {
+		s.latest.DiskUsed, s.latest.DiskTotal = &used, &total
+	}
+}
+
+func (s *Sampler) path(p, def string) string {
+	if p == "" {
+		return def
+	}
+	return p
+}
+
+// cpuTimes is the aggregate "cpu" line of /proc/stat, in clock ticks.
+type cpuTimes struct{ busy, total uint64 }
+
+func readCPU(path string) (cpuTimes, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return cpuTimes{}, err
+	}
+	defer f.Close()
+	return parseCPU(f)
+}
+
+// parseCPU reads the first "cpu " line: user nice system idle iowait irq
+// softirq steal (guest time is already counted in user and nice). Busy is
+// everything but idle and iowait.
+func parseCPU(r io.Reader) (cpuTimes, error) {
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) < 5 || f[0] != "cpu" {
+			continue
+		}
+		var t cpuTimes
+		for i, v := range f[1:] {
+			if i >= 8 {
+				break
+			}
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				return cpuTimes{}, err
+			}
+			t.total += n
+			if i != 3 && i != 4 { // idle, iowait
+				t.busy += n
+			}
+		}
+		return t, nil
+	}
+	if err := sc.Err(); err != nil {
+		return cpuTimes{}, err
+	}
+	return cpuTimes{}, errors.New("no cpu line in /proc/stat")
+}
+
+// cpuPercent is the busy share between two readings; nil when no time passed.
+func cpuPercent(a, b cpuTimes) *int {
+	if b.total <= a.total || b.busy < a.busy {
+		return nil
+	}
+	p := percent(b.busy-a.busy, b.total-a.total)
+	return &p
+}
+
+func readRAM(path string) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	return parseRAM(f)
+}
+
+// parseRAM returns (MemTotal − MemAvailable) / MemTotal as a percentage, the
+// way free counts used memory (reclaimable cache counts as free, swap is out).
+func parseRAM(r io.Reader) (int, error) {
+	var total, avail uint64
+	var haveTotal, haveAvail bool
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) < 2 {
+			continue
+		}
+		switch f[0] {
+		case "MemTotal:":
+			total, haveTotal = parseKB(f[1])
+		case "MemAvailable:":
+			avail, haveAvail = parseKB(f[1])
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return 0, err
+	}
+	if !haveTotal || !haveAvail || total == 0 || avail > total {
+		return 0, errors.New("no MemTotal or MemAvailable in /proc/meminfo")
+	}
+	return percent(total-avail, total), nil
+}
+
+func parseKB(v string) (uint64, bool) {
+	n, err := strconv.ParseUint(v, 10, 64)
+	return n, err == nil
+}
+
+// percent rounds part/whole to a whole percentage.
+func percent(part, whole uint64) int {
+	return int((float64(part)/float64(whole))*100 + 0.5)
+}

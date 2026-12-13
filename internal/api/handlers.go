@@ -16,6 +16,7 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/skills"
 	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/remote-agent/internal/sysstat"
 )
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +90,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	if s.Push != nil {
 		vapid = s.Push.PublicKey()
 	}
+	system := sysstat.Sample{}
+	if s.System != nil {
+		system = s.System()
+	}
 	return ok(w, map[string]any{
 		"version": s.Version, "projects": projects, "accounts": accounts, "githubTokens": tokens, "settings": settings,
 		"models": m, "efforts": efforts, "vapidPublicKey": vapid, "preview": s.Orch.Preview(),
@@ -97,6 +102,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 		"imageModels": map[domain.AgentKind][]string{domain.AgentPi: s.Orch.PiImageModels()},
 		"activeRuns":  s.Orch.ActiveRuns(), "draining": s.Orch.Draining(),
 		"statuses": domain.Statuses, "notifyEvents": domain.NotifyEvents, "waiting": waiting,
+		"system": system,
 	})
 }
 
