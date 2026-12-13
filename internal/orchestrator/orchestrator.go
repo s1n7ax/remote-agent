@@ -314,13 +314,13 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		return err
 	}
 	slices.SortStableFunc(ready, func(a, b domain.Ticket) int {
-		switch qa, qb := isQuestionStage(a), isQuestionStage(b); {
-		case qa && !qb:
+		switch qa := isQuestionStage(a); {
+		case qa == isQuestionStage(b):
+			return 0
+		case qa:
 			return -1
-		case qb && !qa:
-			return 1
 		}
-		return 0
+		return 1
 	})
 	// Every ready ticket's hold is checked, slot or not, so a held card
 	// says what it waits on even while all slots are busy.
