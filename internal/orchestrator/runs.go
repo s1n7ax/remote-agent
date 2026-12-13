@@ -40,6 +40,9 @@ type activeRun struct {
 	// followUp, when set, runs once the run is no longer active: a Manager
 	// reply cut off by a usage limit continues on another account.
 	followUp func()
+	// lane is set when the run works in the question lane, on top of the
+	// parallel-run limit; it stays set until the run ends.
+	lane bool
 	// startSHA is the PR head (as GitHub reported it) that a verify run's
 	// checkout was put at before the run started: the commit it tests, and
 	// the only one a PASS may mark verified.
@@ -89,9 +92,10 @@ func usesBrowser(t domain.Ticket) bool {
 }
 
 // startRun starts the agent for a ready ticket, or for a Manager
-// conversation with its message ask. started is false when the run must wait
-// (no account with quota, browser slot taken).
-func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string) (started bool, err error) {
+// conversation with its message ask; lane starts it in the question lane.
+// started is false when the run must wait (no account with quota, browser
+// slot taken).
+func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string, lane bool) (started bool, err error) {
 	p, err := o.st.Project(ctx, t.ProjectID)
 	if err != nil {
 		return false, err
@@ -153,7 +157,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		releaseBrowser()
 		return false, err
 	}
-	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA, ask: ask}
+	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA, ask: ask, lane: lane}
 	if isConversation(t) && t.Stage == domain.StageManager {
 		o.event(ctx, ar, domain.EventUser, ask)
 	}
@@ -212,6 +216,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		}
 		c.Status = domain.StatusWorking
 		c.StatusNote = ""
+		if lane {
+			c.StatusNote = laneNote
+		}
 		c.Branch = t.Branch // set by prepareWorkspace
 		return nil
 	})
@@ -235,6 +242,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		o.event(ctx, ar, domain.EventSystem, strings.TrimSpace(fmt.Sprintf("answering with %s %s %s", kind, t.Model, t.Effort)))
 	} else {
 		o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
+	}
+	if lane {
+		o.event(ctx, ar, domain.EventSystem, "started in the question lane: every run slot is busy")
 	}
 	if ar.skillsWarning != "" {
 		o.event(ctx, ar, domain.EventSystem, "Agent config warning: "+ar.skillsWarning)

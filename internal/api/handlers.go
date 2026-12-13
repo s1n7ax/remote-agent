@@ -915,14 +915,17 @@ type Settings struct {
 	// in Settings when MaxParallelRunsSet, else MaxParallelRunsDefault.
 	MaxParallelRuns int `json:"maxParallelRuns"`
 	// MaxParallelRunsDefault is the server config's limit.
-	MaxParallelRunsDefault int      `json:"maxParallelRunsDefault"`
-	MaxParallelRunsSet     bool     `json:"maxParallelRunsSet"`
-	RunTimeoutMinutes      int      `json:"runTimeoutMinutes"`
-	DailyCapUSD            float64  `json:"dailyCapUsd"`
-	TicketCapUSD           float64  `json:"ticketCapUsd"`
-	SpentTodayUSD          float64  `json:"spentTodayUsd"`
-	OpenRouterConfigured   bool     `json:"openrouterConfigured"`
-	PiModels               []string `json:"piModels"`
+	MaxParallelRunsDefault int  `json:"maxParallelRunsDefault"`
+	MaxParallelRunsSet     bool `json:"maxParallelRunsSet"`
+	// QuestionLaneRuns is how many explore and design runs may work on top
+	// of the parallel-run limit; 0 means the question lane is off.
+	QuestionLaneRuns     int      `json:"questionLaneRuns"`
+	RunTimeoutMinutes    int      `json:"runTimeoutMinutes"`
+	DailyCapUSD          float64  `json:"dailyCapUsd"`
+	TicketCapUSD         float64  `json:"ticketCapUsd"`
+	SpentTodayUSD        float64  `json:"spentTodayUsd"`
+	OpenRouterConfigured bool     `json:"openrouterConfigured"`
+	PiModels             []string `json:"piModels"`
 	// SkillsRepo is the agent config repo ("owner/name"); empty means runs use
 	// the built-in skills.
 	SkillsRepo string `json:"skillsRepo"`
@@ -939,6 +942,9 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 			return st, err
 		}
 		st.MaxParallelRuns, st.MaxParallelRunsDefault, st.MaxParallelRunsSet = l.Effective(), l.Default, l.Set > 0
+		if st.QuestionLaneRuns, err = s.Orch.QuestionLane(ctx); err != nil {
+			return st, err
+		}
 	}
 	if s.RunTimeoutMinutes != nil {
 		st.RunTimeoutMinutes = s.RunTimeoutMinutes()
@@ -985,6 +991,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		// MaxParallelRuns sets the parallel-run limit; 0 goes back to the
 		// server config's value.
 		MaxParallelRuns *int `json:"maxParallelRuns"`
+		// QuestionLaneRuns sets the question lane's size; 0 turns it off.
+		QuestionLaneRuns *int `json:"questionLaneRuns"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -992,6 +1000,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	// Checked before anything is saved, so a refused request changes nothing.
 	if in.MaxParallelRuns != nil {
 		if err := orchestrator.CheckMaxParallel(*in.MaxParallelRuns); err != nil {
+			return err
+		}
+	}
+	if in.QuestionLaneRuns != nil {
+		if err := orchestrator.CheckQuestionLane(*in.QuestionLaneRuns); err != nil {
 			return err
 		}
 	}
@@ -1019,6 +1032,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.MaxParallelRuns != nil {
 		if err := s.Orch.SetMaxParallel(ctx, *in.MaxParallelRuns); err != nil {
+			return err
+		}
+	}
+	if in.QuestionLaneRuns != nil {
+		if err := s.Orch.SetQuestionLane(ctx, *in.QuestionLaneRuns); err != nil {
 			return err
 		}
 	}

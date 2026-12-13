@@ -21,13 +21,13 @@ import (
 // and the ticket runs alone.
 func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 	h := newHarness(t)
-	a := h.newTicket(domain.Ticket{Title: "Dark mode"})
-	b := h.newTicket(domain.Ticket{Title: "Export CSV"})
+	a := h.newTicket(domain.Ticket{Title: "Dark mode", Stage: domain.StageBuild})
+	b := h.newTicket(domain.Ticket{Title: "Export CSV", Stage: domain.StageBuild})
 	ra, rb := h.nextRun(), h.nextRun()
 	if h.o.ActiveRuns() != h.cfg.MaxParallelRuns {
 		t.Fatalf("active runs = %d, want every slot busy", h.o.ActiveRuns())
 	}
-	queued := h.newTicket(domain.Ticket{Title: "Waits for a slot"})
+	queued := h.newTicket(domain.Ticket{Title: "Waits for a slot", Stage: domain.StageBuild})
 
 	// Asked from an API request, whose context ends when it returns.
 	reqCtx, cancel := context.WithCancel(h.ctx)
