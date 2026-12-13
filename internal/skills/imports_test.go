@@ -405,3 +405,44 @@ func TestImportsNeedARemote(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUnreadableImportListNeverStopsARun(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newImportManager(t, builtinWithStageSkills(t))
+	if err := m.settings.SetSetting(ctx, settingImports, "{not json"); err != nil {
+		t.Fatal(err)
+	}
+	dir, warning, err := m.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(warning, "Imported skills are not used") {
+		t.Fatalf("warning = %q", warning)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "skills", "ship", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMergedSnapshotFollowsAChangedBuiltin(t *testing.T) {
+	ctx := context.Background()
+	builtin := builtinWithStageSkills(t)
+	m, f := newImportManager(t, builtin)
+	anthropicSkills(t, f)
+	if _, err := m.AddImport(ctx, "https://github.com/anthropics/skills/tree/main/skills/pdf"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(builtin, "skills", "ship", "SKILL.md"), []byte("changed, longer than before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := m.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(dir, "skills", "ship", "SKILL.md")); got != "changed, longer than before\n" {
+		t.Fatalf("ship = %q", got)
+	}
+}

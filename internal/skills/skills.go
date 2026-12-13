@@ -276,7 +276,8 @@ func (m *Manager) Snapshot(ctx context.Context) (dir, warning string, err error)
 	}
 	dir, warnings, err := m.withImports(ctx, base)
 	if err != nil {
-		return "", "", err
+		// A broken import never stops a run: it starts without imports.
+		dir, warnings = base, []string{fmt.Sprintf("Imported skills are not used: %v", err)}
 	}
 	if warning != "" {
 		warnings = append([]string{warning}, warnings...)

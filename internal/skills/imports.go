@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -382,6 +383,9 @@ func (m *Manager) UpdateImport(ctx context.Context, id string) (Import, error) {
 	}
 	i = slices.IndexFunc(imps, func(i Import) bool { return i.ID == id })
 	if i < 0 {
+		if tip != cur.Commit {
+			_ = os.RemoveAll(m.exportDir(next)) // removed while it was fetched
+		}
 		return Import{}, fmt.Errorf("%w: no imported skill %q", ErrInvalid, id)
 	}
 	imps[i] = next
@@ -755,7 +759,7 @@ func (m *Manager) withImports(ctx context.Context, base string) (string, []strin
 	}
 	type part struct{ src, name string }
 	var parts []part
-	keys := []string{base}
+	keys := []string{base, stamp(m.snapDir, base)}
 	for _, c := range picks {
 		dir, err := m.exportImport(ctx, c.imp)
 		if err != nil {
@@ -793,6 +797,26 @@ func (m *Manager) withImports(ctx context.Context, base string) (string, []strin
 	}
 	m.prune(name)
 	return dst, warnings, nil
+}
+
+// stamp identifies the contents of base when it may change in place: the
+// built-in agent config outside the Nix store. Snapshots under snapDir never
+// change, so they need none.
+func stamp(snapDir, base string) string {
+	if strings.HasPrefix(base, snapDir+string(filepath.Separator)) || strings.HasPrefix(base, "/nix/store/") {
+		return ""
+	}
+	var b strings.Builder
+	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && !d.IsDir() {
+			fmt.Fprintf(&b, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+		}
+		return nil
+	})
+	return hash(b.String())
 }
 
 // importedEntries returns the Skills tab entries of the imported skills.
