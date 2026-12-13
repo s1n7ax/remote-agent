@@ -1044,9 +1044,16 @@ func (s *Server) skillsStatus(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) readSkillFile(w http.ResponseWriter, r *http.Request) error {
-	// ?kind= reads AGENTS.md, agents/ or commands/ instead of a skill.
+	// ?kind= reads AGENTS.md, agents/ or commands/ instead of a skill, or
+	// with ?import= an imported skill.
 	kind := skills.Kind(r.URL.Query().Get("kind"))
-	content, err := s.Skills.Read(r.Context(), kind, r.PathValue("name"), r.PathValue("file"))
+	var content string
+	var err error
+	if kind == skills.KindImported {
+		content, err = s.Skills.ReadImported(r.Context(), r.URL.Query().Get("import"), r.PathValue("name"), r.PathValue("file"))
+	} else {
+		content, err = s.Skills.Read(r.Context(), kind, r.PathValue("name"), r.PathValue("file"))
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return store.ErrNotFound
@@ -1054,6 +1061,55 @@ func (s *Server) readSkillFile(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, map[string]string{"content": content})
+}
+
+// listImports returns the imported skills (ADR 0014).
+func (s *Server) listImports(w http.ResponseWriter, r *http.Request) error {
+	list, err := s.Skills.Imports(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, list)
+}
+
+// addImport fetches a pasted URL and adds it to the imports; a URL that
+// cannot be imported is refused with the reason.
+func (s *Server) addImport(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		URL string `json:"url"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if _, err := s.Skills.AddImport(r.Context(), in.URL); err != nil {
+		return err
+	}
+	return s.listImports(w, r)
+}
+
+// checkImports looks for newer commits of the imports, unless that was done
+// in the last minute, and returns them.
+func (s *Server) checkImports(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Skills.CheckImports(r.Context(), skills.ImportCheckFresh); err != nil {
+		return err
+	}
+	return s.listImports(w, r)
+}
+
+// updateImport moves an import to its branch's tip.
+func (s *Server) updateImport(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.Skills.UpdateImport(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	return s.listImports(w, r)
+}
+
+// removeImport removes an import.
+func (s *Server) removeImport(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Skills.RemoveImport(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	return s.listImports(w, r)
 }
 
 // skillsReadOnly refuses creating, editing, deleting and restoring skills:

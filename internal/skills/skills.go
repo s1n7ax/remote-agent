@@ -81,6 +81,11 @@ type Skill struct {
 	Description string   `json:"description"`
 	Files       []string `json:"files"`
 	HasEvals    bool     `json:"hasEvals"`
+	// Import, Source and Commit are set on an imported skill: the import's
+	// ID, the URL it was added by, and the commit runs get.
+	Import string `json:"import,omitempty"`
+	Source string `json:"source,omitempty"`
+	Commit string `json:"commit,omitempty"`
 }
 
 // Remote reaches the agent config repo on GitHub with the token of its owner;
@@ -126,9 +131,15 @@ type Manager struct {
 	Notify func(ctx context.Context, title, body string)
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// ImportRemote fetches imported skills into the cache in ImportDir;
+	// without both, there are no imports (ADR 0014).
+	ImportRemote ImportRemote
+	ImportDir    string
 
-	fetchMu sync.Mutex // one fetch, and one change of the repo, at a time
-	mu      sync.Mutex // snapshot directories
+	fetchMu  sync.Mutex // one fetch, and one change of the repo, at a time
+	mu       sync.Mutex // snapshot directories
+	importMu sync.Mutex // one change of the list of imports at a time
+	exportMu sync.Mutex // exports of imports
 }
 
 // New returns a manager using the built-in agent config in builtin, cloning
@@ -255,9 +266,27 @@ func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
 // Snapshot looks for a new commit on the agent config repo's default branch
 // and returns a read-only directory holding the version this run uses (the
 // agent config layout: AGENTS.md, skills/, agents/ and commands/, each only
-// when present), and a warning when that is not the latest commit. The
-// directory never changes, so a run keeps the version it started with.
+// when present) with the imported skills added under skills/, and a warning
+// when that is not the latest commit or an import is left out. The directory
+// never changes, so a run keeps the version it started with.
 func (m *Manager) Snapshot(ctx context.Context) (dir, warning string, err error) {
+	base, warning, err := m.base(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	dir, warnings, err := m.withImports(ctx, base)
+	if err != nil {
+		return "", "", err
+	}
+	if warning != "" {
+		warnings = append([]string{warning}, warnings...)
+	}
+	return dir, strings.Join(warnings, "\n"), nil
+}
+
+// base returns the agent config version a starting run uses, before imports,
+// and a warning when that is not the agent config repo's latest commit.
+func (m *Manager) base(ctx context.Context) (dir, warning string, err error) {
 	m.fetchMu.Lock()
 	defer m.fetchMu.Unlock()
 	repo, err := m.Repo(ctx)
@@ -446,7 +475,7 @@ func (m *Manager) builtinDir() (string, error) {
 
 // List returns the Skills tab's entries for the version runs use: AGENTS.md,
 // the subagents and the commands (each with no files when the version has
-// none), then every skill under skills/.
+// none), every skill under skills/, then every imported skill.
 func (m *Manager) List(ctx context.Context) ([]Skill, error) {
 	root, err := m.current(ctx)
 	if err != nil {
@@ -472,7 +501,11 @@ func (m *Manager) List(ctx context.Context) ([]Skill, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(out, skills...), nil
+	imported, err := m.importedEntries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(out, skills...), imported...), nil
 }
 
 // list returns the skills under root's skills/ directory.
