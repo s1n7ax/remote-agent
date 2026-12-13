@@ -1,8 +1,10 @@
 package sysstat
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,15 +57,21 @@ func TestParseRAM(t *testing.T) {
 
 func TestSamplerMissingSources(t *testing.T) {
 	dir := t.TempDir()
+	var logs bytes.Buffer
 	s := &Sampler{
-		ProcStat: filepath.Join(dir, "none"), ProcMeminfo: filepath.Join(dir, "none"),
-		Statfs: func(string) (uint64, uint64, error) { return 0, 0, errors.New("not here") },
+		procStat: filepath.Join(dir, "none"), procMeminfo: filepath.Join(dir, "none"),
+		statfs: func(string) (uint64, uint64, error) { return 0, 0, errors.New("not here") },
+		Log:    slog.New(slog.NewTextHandler(&logs, nil)),
 	}
 	s.readDisk()
 	s.tick()
 	s.tick()
 	if l := s.Latest(); l.CPU != nil || l.RAM != nil || l.DiskUsed != nil || l.DiskTotal != nil {
 		t.Fatalf("want every value unavailable, got %+v", l)
+	}
+	// Each unreadable value is logged once, not on every tick.
+	if n := strings.Count(logs.String(), "cannot read"); n != 3 {
+		t.Fatalf("logged %d warnings, want 3 (cpu, ram, disk):\n%s", n, logs.String())
 	}
 }
 
@@ -84,9 +92,9 @@ func TestSamplerRun(t *testing.T) {
 	disk := 0
 	got := make(chan Sample, 16)
 	s := &Sampler{
-		Dir: dir, Interval: 20 * time.Millisecond, DiskInterval: time.Hour,
-		ProcStat: stat, ProcMeminfo: mem,
-		Statfs: func(d string) (uint64, uint64, error) {
+		Dir: dir, interval: 20 * time.Millisecond, diskInterval: time.Hour,
+		procStat: stat, procMeminfo: mem,
+		statfs: func(d string) (uint64, uint64, error) {
 			if d != dir {
 				t.Errorf("statfs on %q, want %q", d, dir)
 			}
@@ -122,6 +130,6 @@ func TestSamplerRun(t *testing.T) {
 	cancel()
 	<-done
 	if disk != 1 {
-		t.Fatalf("disk read %d times, want once until DiskInterval passes", disk)
+		t.Fatalf("disk read %d times, want once until diskInterval passes", disk)
 	}
 }

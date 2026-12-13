@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -22,22 +23,24 @@ type Sample struct {
 	DiskTotal *uint64 `json:"diskTotal"` // that file system's size in bytes
 }
 
-// Sampler reads CPU and RAM every Interval and the disk every DiskInterval,
+// Sampler reads CPU and RAM every 10 s and the disk once a day,
 // keeps the latest sample and hands each new one to Publish.
 type Sampler struct {
-	Dir          string        // the directory whose file system is measured
-	Interval     time.Duration // CPU and RAM; 10 s when zero
-	DiskInterval time.Duration // disk; 24 h when zero
-	Publish      func(Sample)  // called after each sample; may be nil
+	Dir     string       // the directory whose file system is measured
+	Publish func(Sample) // called after each sample; may be nil
+	Log     *slog.Logger // warns when a value becomes unreadable; may be nil
 
-	// Sources, replaceable in tests.
-	ProcStat    string // default /proc/stat
-	ProcMeminfo string // default /proc/meminfo
-	Statfs      func(dir string) (used, total uint64, err error)
+	// Set only by tests.
+	interval     time.Duration // CPU and RAM; 10 s when zero
+	diskInterval time.Duration // disk; 24 h when zero
+	procStat     string        // default /proc/stat
+	procMeminfo  string        // default /proc/meminfo
+	statfs       func(dir string) (used, total uint64, err error)
 
 	mu     sync.Mutex
 	latest Sample
 	prev   *cpuTimes
+	failed map[string]bool // values whose last read failed, so each failure is logged once
 }
 
 // Latest returns the most recent sample.
@@ -48,9 +51,9 @@ func (s *Sampler) Latest() Sample {
 }
 
 // Run samples until ctx ends: the disk and a first CPU reading at once, then
-// CPU and RAM every Interval and the disk every DiskInterval.
+// CPU and RAM every 10 s and the disk every 24 h.
 func (s *Sampler) Run(ctx context.Context) {
-	interval, diskInterval := s.Interval, s.DiskInterval
+	interval, diskInterval := s.interval, s.diskInterval
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
@@ -77,9 +80,11 @@ func (s *Sampler) Run(ctx context.Context) {
 
 // tick reads CPU and RAM and publishes the new sample.
 func (s *Sampler) tick() {
-	cur, cpuErr := readCPU(s.path(s.ProcStat, "/proc/stat"))
-	ram, ramErr := readRAM(s.path(s.ProcMeminfo, "/proc/meminfo"))
+	cur, cpuErr := readCPU(s.path(s.procStat, "/proc/stat"))
+	ram, ramErr := readRAM(s.path(s.procMeminfo, "/proc/meminfo"))
 	s.mu.Lock()
+	s.note("cpu", cpuErr)
+	s.note("ram", ramErr)
 	s.latest.CPU = nil
 	if cpuErr == nil {
 		if s.prev != nil {
@@ -102,17 +107,32 @@ func (s *Sampler) tick() {
 
 // readDisk reads the data directory's file system; published with the next tick.
 func (s *Sampler) readDisk() {
-	statfs := s.Statfs
+	statfs := s.statfs
 	if statfs == nil {
 		statfs = diskUsage
 	}
 	used, total, err := statfs(s.Dir)
+	if err == nil && total == 0 {
+		err = errors.New("file system reports a size of 0")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.note("disk", err)
 	s.latest.DiskUsed, s.latest.DiskTotal = nil, nil
-	if err == nil && total > 0 {
+	if err == nil {
 		s.latest.DiskUsed, s.latest.DiskTotal = &used, &total
 	}
+}
+
+// note logs a value that just became unreadable; s.mu is held.
+func (s *Sampler) note(what string, err error) {
+	if s.failed == nil {
+		s.failed = map[string]bool{}
+	}
+	if err != nil && !s.failed[what] && s.Log != nil {
+		s.Log.Warn("server load: cannot read; the header shows a dash", "value", what, "err", err)
+	}
+	s.failed[what] = err != nil
 }
 
 func (s *Sampler) path(p, def string) string {

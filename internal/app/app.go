@@ -110,7 +110,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	go loadPiImageModels(ctx, cfg, orch, log)
 	// The header's CPU, RAM and disk readout: sampled once here, pushed to
 	// every open device.
-	sys := &sysstat.Sampler{Dir: cfg.DataDir, Publish: func(s sysstat.Sample) {
+	sys := &sysstat.Sampler{Dir: cfg.DataDir, Log: log, Publish: func(s sysstat.Sample) {
 		orch.Bus().Publish(orchestrator.Message{Type: "system", Data: s})
 	}}
 	go sys.Run(ctx)
