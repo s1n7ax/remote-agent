@@ -119,7 +119,7 @@ The `AGENTS.md` at the root of the agent config repo, given to every run as the 
 _Avoid_: global instructions, user CLAUDE.md, system prompt
 
 **Imported skill**:
-A skill from a third-party git repository that the agent config repo lists by URL, held at one commit until the user updates it; every run gets it next to the agent config repo's own skills, which win when the names clash.
+A skill from a third-party git repository that the user added by URL on the Skills tab, kept in the app and held at one commit until the user updates it; every run gets it next to the agent config repo's own skills (or the built-in skills), which win when the names clash.
 _Avoid_: external skill, third-party skill, vendored skill, remote skill
 
 **Built-in skills**:
