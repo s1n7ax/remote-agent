@@ -117,6 +117,9 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		}
 		return
 	}
+	if t.StatusNote == laneNote {
+		t.StatusNote = "" // the lane is a fact of the working run only
+	}
 	switch {
 	case shutdown:
 		t.Status = domain.StatusReady

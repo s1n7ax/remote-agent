@@ -29,16 +29,23 @@ func (h *harness) laneRun(r *testRun, want bool) {
 	if got := t.StatusNote == laneNote; got != want {
 		h.t.Fatalf("ticket %d (%s) note = %q, want in the lane: %v", t.ID, t.Stage, t.StatusNote, want)
 	}
-	evs, err := h.st.Events(h.ctx, r.ID(), 0, 100)
-	if err != nil {
-		h.t.Fatal(err)
+	// The log line follows the ticket's save as working; give it a moment.
+	logged := func() bool {
+		evs, err := h.st.Events(h.ctx, r.ID(), 0, 100)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		for _, ev := range evs {
+			if strings.Contains(ev.Text, "question lane") {
+				return true
+			}
+		}
+		return false
 	}
-	logged := false
-	for _, ev := range evs {
-		logged = logged || strings.Contains(ev.Text, "question lane")
-	}
-	if logged != want {
-		h.t.Fatalf("run %d log mentions the question lane: %v, want %v", r.ID(), logged, want)
+	if want {
+		eventually(h.t, "the run log to say it started in the question lane", logged)
+	} else if time.Sleep(50 * time.Millisecond); logged() {
+		h.t.Fatalf("run %d log mentions the question lane", r.ID())
 	}
 }
 
@@ -64,7 +71,9 @@ func TestQuestionLaneStartsExploreWhileSlotsBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Sess.Finish(agent.Event{Summary: "posted round 1"})
-	h.waitState(tk.ID, domain.StatusNeedsInput, domain.StageExplore)
+	if got := h.waitState(tk.ID, domain.StatusNeedsInput, domain.StageExplore); got.StatusNote != "" {
+		t.Fatalf("note = %q in needs input; the lane ends with the run", got.StatusNote)
+	}
 	for _, b := range builds {
 		if b.Sess.isEnded() || h.ticket(b.Info.TicketID).Status != domain.StatusWorking {
 			t.Fatalf("build run %d stopped", b.ID())
