@@ -933,17 +933,23 @@ func TestSkillsWarningInRunLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
-	evs, err := h.st.TicketEvents(h.ctx, tk.ID, 0, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The run logs its start and the warning after the ticket turns
+	// Working, which is all nextRun waits for.
 	var texts []string
-	for _, ev := range evs {
-		if ev.RunID == r.ID() && ev.Kind == domain.EventSystem {
-			texts = append(texts, ev.Text)
+	eventually(t, "the run's start and warning in its log", func() bool {
+		evs, err := h.st.TicketEvents(h.ctx, tk.ID, 0, 10)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(texts) < 2 || !strings.HasPrefix(texts[0], "started explore stage") ||
+		texts = nil
+		for _, ev := range evs {
+			if ev.RunID == r.ID() && ev.Kind == domain.EventSystem {
+				texts = append(texts, ev.Text)
+			}
+		}
+		return len(texts) >= 2
+	})
+	if !strings.HasPrefix(texts[0], "started explore stage") ||
 		texts[1] != "Agent config warning: Could not update from the Agent config repo me/skills: timeout." {
 		t.Fatalf("run log = %q", texts)
 	}
