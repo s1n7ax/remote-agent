@@ -85,57 +85,62 @@ func addColumns(db *sql.DB) (map[string]bool, error) {
 	return added, nil
 }
 
-// backfillPausedMs gives every finished run that predates paused_ms its
-// paused time, from the "paused" and "resumed" lines of its log; a pause
-// still open when the run ended closes at its end.
+// backfillPausedMs gives every run that predates paused_ms its paused time,
+// from the "paused" and "resumed" lines of its log. A pause still open when
+// a run ended closes at its end; one still open on a live run (left by the
+// restart that upgraded the app) becomes its paused_at, which recovery
+// closes.
 func backfillPausedMs(db *sql.DB) error {
 	rows, err := db.Query(`SELECT e.run_id, e.text, e.created_at, r.finished_at FROM run_events e
 		JOIN runs r ON r.id = e.run_id
-		WHERE r.finished_at IS NOT NULL AND e.kind = 'system' AND e.text IN ('paused', 'resumed')
+		WHERE e.kind = 'system' AND e.text IN ('paused', 'resumed')
 		ORDER BY e.run_id, e.id`)
 	if err != nil {
 		return fmt.Errorf("read pauses: %w", err)
 	}
-	paused := map[int64]int64{}
-	var cur int64
-	var open, end *time.Time
-	closeOpen := func(at time.Time) {
-		if open != nil && at.After(*open) {
-			paused[cur] += at.Sub(*open).Milliseconds()
+	type pauses struct {
+		ms   int64
+		open *time.Time
+		end  *time.Time // the run's end; nil while it is live
+	}
+	runs := map[int64]*pauses{}
+	closeOpen := func(p *pauses, at time.Time) {
+		if p.open != nil && at.After(*p.open) {
+			p.ms += at.Sub(*p.open).Milliseconds()
 		}
-		open = nil
+		p.open = nil
 	}
 	for rows.Next() {
 		var id int64
 		var text string
-		var at, fin time.Time
+		var at time.Time
+		var fin sql.NullTime
 		if err := rows.Scan(&id, &text, &at, &fin); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan pause: %w", err)
 		}
-		if id != cur {
-			if end != nil {
-				closeOpen(*end)
-			}
-			cur, open, end = id, nil, &fin
+		p := runs[id]
+		if p == nil {
+			p = &pauses{end: timePtr(fin)}
+			runs[id] = p
 		}
 		switch {
-		case text == "paused" && open == nil:
-			open = &at
+		case text == "paused" && p.open == nil:
+			p.open = &at
 		case text == "resumed":
-			closeOpen(at)
+			closeOpen(p, at)
 		}
-	}
-	if end != nil {
-		closeOpen(*end)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return fmt.Errorf("read pauses: %w", err)
 	}
-	for id, ms := range paused {
-		if _, err := db.Exec(`UPDATE runs SET paused_ms = ? WHERE id = ?`, ms, id); err != nil {
+	for id, p := range runs {
+		if p.end != nil {
+			closeOpen(p, *p.end)
+		}
+		if _, err := db.Exec(`UPDATE runs SET paused_ms = ?, paused_at = ? WHERE id = ?`, p.ms, nullTime(p.open), id); err != nil {
 			return fmt.Errorf("backfill paused time of run %d: %w", id, err)
 		}
 	}

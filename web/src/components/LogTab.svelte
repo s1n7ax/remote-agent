@@ -22,7 +22,8 @@
   });
   const worked = $derived(new Map(ordered.map((r) => [r.id, workingMs(r, now)])));
   const timed = $derived([...worked.values()].filter((ms) => ms !== undefined));
-  const total = $derived(timed.reduce((sum, ms) => sum + ms, 0));
+  // Whole seconds, as the chips show them, so the total is their sum.
+  const total = $derived(timed.reduce((sum, ms) => sum + Math.floor(ms / 1000) * 1000, 0));
 
   let selected = $state<number | null>(null);
   const runId = $derived(selected ?? ordered[0]?.id ?? null);
@@ -127,7 +128,7 @@
         {#each ordered as r (r.id)}
           {@const ms = worked.get(r.id)}
           <button class={{ on: r.id === runId }} type="button" role="tab" aria-selected={r.id === runId} onclick={() => (selected = r.id)}>
-            {r.stage}<span class="muted"> · {r.status}{#if ms !== undefined} · <span class="dur">{duration(ms)}</span>{/if}</span>
+            {r.stage}<span class="muted"> · {r.status}{#if ms !== undefined} · {duration(ms)}{/if}</span>
           </button>
         {/each}
       </div>
@@ -181,12 +182,12 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    font-variant-numeric: tabular-nums;
   }
   .total {
     flex: none;
     font-size: 0.82rem;
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
   }
   .chips {
     display: flex;
@@ -194,9 +195,6 @@
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
-  }
-  .dur {
-    font-variant-numeric: tabular-nums;
   }
   .runs button {
     flex: none;

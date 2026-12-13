@@ -321,9 +321,9 @@ func TestOpenBackfillsPausedTime(t *testing.T) {
 	}
 	end := at(135)
 	twice := newRun(domain.RunSucceeded, &end, "started", 0, "paused", 10, "resumed", 70, "paused", 80, "resumed", 130)
-	stopped := newRun(domain.RunStopped, &end, "paused", 75)                     // closed at its end
-	live := newRun(domain.RunPaused, nil, "paused", 5)                           // not finished: left alone
-	plain := newRun(domain.RunSucceeded, &end, "started", 0, "paused soon?", 10) // no pause lines
+	stopped := newRun(domain.RunStopped, &end, "paused", 75)                       // closed at its end
+	live := newRun(domain.RunPaused, nil, "paused", 5, "resumed", 8, "paused", 20) // live: its open pause stays open
+	plain := newRun(domain.RunSucceeded, &end, "started", 0, "paused soon?", 10)   // no pause lines
 	for _, col := range []string{"paused_ms", "paused_at"} {
 		if _, err := s.db.Exec(`ALTER TABLE runs DROP COLUMN ` + col); err != nil {
 			t.Fatal(err)
@@ -336,10 +336,13 @@ func TestOpenBackfillsPausedTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	for id, want := range map[int64]int64{twice: 110 * 60_000, stopped: 60 * 60_000, live: 0, plain: 0} {
+	for id, want := range map[int64]int64{twice: 110 * 60_000, stopped: 60 * 60_000, live: 3 * 60_000, plain: 0} {
 		got, err := s.Run(ctx, id)
 		if err != nil || got.PausedMs != want {
 			t.Errorf("run %d paused ms = %d (%v), want %d", id, got.PausedMs, err, want)
+		}
+		if open := id == live; (got.PausedAt != nil) != open || (open && !got.PausedAt.Equal(at(20))) {
+			t.Errorf("run %d open pause = %v", id, got.PausedAt)
 		}
 	}
 }
