@@ -422,7 +422,11 @@ export type CIState = 'pending' | 'success' | 'failure' | 'none';
 /** GET /api/projects/{id}/board. */
 export interface Board {
   projectId: number;
+  /** Done holds only the newest `doneLimit` tickets and the newest `doneLimit` jobs. */
   columns: Record<Status, Ticket[]>;
+  doneLimit: number;
+  /** Done left older tickets or jobs out; the Manager can find them. */
+  olderDone: boolean;
 }
 
 export interface Check {

@@ -115,6 +115,19 @@ describe('mock transport', () => {
     expect((await api.addImage(t.id, png('d.png'))).n).toBe(4);
   });
 
+  it('shows only the newest 10 tickets in Done, as the server does, and says older ones were left out', async () => {
+    setTransport(mockTransport);
+    const b = await api.board(1);
+    const done = b.columns.done;
+    expect(done.filter((t) => t.kind === 'ticket')).toHaveLength(10);
+    expect(done.map((t) => t.id)).not.toContain(129);
+    expect(b.olderDone).toBe(true);
+    expect(b.doneLimit).toBe(10);
+    // An older ticket still opens by itself.
+    expect((await api.ticket(129)).ticket.status).toBe('done');
+    expect((await api.board(3)).olderDone).toBe(false);
+  });
+
   it('completes round 2 only on submit, once every visible question is answered', async () => {
     setTransport(mockTransport);
     const d = await api.ticket(101);

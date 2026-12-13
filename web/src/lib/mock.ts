@@ -280,6 +280,22 @@ const tickets: Ticket[] = [
     model: 'deepseek/deepseek-v4.1-flash',
     effort: 'medium',
   }),
+  // Older merged work: Done shows only the newest 10 tickets, so the two
+  // oldest of these are left out and the board says so.
+  ...[
+    'Project settings page',
+    'Pair a phone with a QR code',
+    'Store tickets in SQLite',
+    'Stream run logs to the ticket',
+    'Push notifications for questions',
+    'Dark theme',
+    'Schedule jobs with cron',
+    'Fake agent for the e2e tests',
+    'Spend cap per ticket',
+    'First board prototype',
+  ].map((title, i) =>
+    ticket({ id: 120 + i, title, status: 'done', stage: 'merged', issue: 2 + i, pr: 3 + i, updatedAt: ago(60 * 24 * (2 + i)) }),
+  ),
 ];
 
 const round1: Round = {
@@ -761,14 +777,28 @@ on('DELETE', '/api/projects/(\\d+)', (m) => {
   projects.splice(projects.findIndex((p) => p.id === +m[1]), 1);
   return { deleted: true };
 });
+/** As the server: Done holds the newest 10 tickets and, on their own, the newest 10 jobs. */
+const DONE_LIMIT = 10;
 on('GET', '/api/projects/(\\d+)/board', (m) => {
   const projectId = +m[1];
   const columns = Object.fromEntries(STATUSES.map((s) => [s, [] as Ticket[]])) as Record<Status, Ticket[]>;
+  const done: Partial<Record<Ticket['kind'], number>> = {};
+  let olderDone = false;
   tickets
     .filter((t) => t.projectId === projectId)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .forEach((t) => columns[t.status].push(t));
-  return { projectId, columns };
+    .forEach((t) => {
+      if (t.status === 'done') {
+        const n = done[t.kind] ?? 0;
+        if (n === DONE_LIMIT) {
+          olderDone = true;
+          return;
+        }
+        done[t.kind] = n + 1;
+      }
+      columns[t.status].push(t);
+    });
+  return { projectId, columns, doneLimit: DONE_LIMIT, olderDone };
 });
 on('POST', '/api/projects/(\\d+)/tickets', (m, b) => {
   if (!String(b.idea ?? '').trim()) throw new ApiError(400, 'invalid request: an idea is required');
