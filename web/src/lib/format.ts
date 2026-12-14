@@ -26,6 +26,30 @@ export function toLocalInput(iso: string | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** A run's working time, short: "42s", "3m 12s", "1h 05m". */
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${pad(s % 60)}s`;
+  return `${Math.floor(s / 3600)}h ${pad(Math.floor((s % 3600) / 60))}m`;
+}
+
+/**
+ * A run's working time in ms: from its start to its end (or nowMs while it is
+ * live), less the time it sat paused, a pause still open included. Undefined
+ * for a run that has not started.
+ */
+export function workingMs(
+  r: { startedAt?: string; finishedAt?: string; pausedMs?: number; pausedAt?: string },
+  nowMs = Date.now(),
+): number | undefined {
+  if (!r.startedAt) return undefined;
+  const end = r.finishedAt ? new Date(r.finishedAt).getTime() : nowMs;
+  const open = r.pausedAt && !r.finishedAt ? Math.max(0, end - new Date(r.pausedAt).getTime()) : 0;
+  return Math.max(0, end - new Date(r.startedAt).getTime() - (r.pausedMs ?? 0) - open);
+}
+
 export function usd(n: number): string {
   return `$${n.toFixed(2)}`;
 }

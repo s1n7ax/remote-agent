@@ -257,3 +257,108 @@ func TestGitHubTokens(t *testing.T) {
 		t.Errorf("deleted token: err = %v", err)
 	}
 }
+
+// A run's paused time and open pause survive a save and a read.
+func TestRunPausedTimeRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "d", Repo: "o/d"})
+	tk, _ := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Title: "t", Status: domain.StatusWorking, Stage: domain.StageBuild, Agent: domain.AgentFake})
+	run, err := s.CreateRun(ctx, domain.Run{TicketID: tk.ID, Stage: domain.StageBuild, Agent: domain.AgentFake, Status: domain.RunRunning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	run.PausedMs = 1500
+	run.Pause(at)
+	if err := s.UpdateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Run(ctx, run.ID)
+	if err != nil || got.PausedMs != 1500 || got.PausedAt == nil || !got.PausedAt.Equal(at) {
+		t.Fatalf("run = %+v, %v", got, err)
+	}
+	got.Unpause(at.Add(2 * time.Second))
+	if err := s.UpdateRun(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Run(ctx, run.ID)
+	if got.PausedMs != 3500 || got.PausedAt != nil {
+		t.Fatalf("after unpause: %+v", got)
+	}
+}
+
+// A database from before paused_ms gets each finished run's paused time
+// from its log's "paused" and "resumed" lines.
+func TestOpenBackfillsPausedTime(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/db.sqlite"
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "d", Repo: "o/d"})
+	tk, _ := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Title: "t", Status: domain.StatusWorking, Stage: domain.StageBuild, Agent: domain.AgentFake})
+	t0 := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	at := func(min int) time.Time { return t0.Add(time.Duration(min) * time.Minute) }
+	newRun := func(st domain.RunStatus, fin *time.Time, lines ...any) int64 {
+		start := at(0)
+		run, err := s.CreateRun(ctx, domain.Run{TicketID: tk.ID, Stage: domain.StageBuild, Agent: domain.AgentFake,
+			Status: st, StartedAt: &start, FinishedAt: fin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < len(lines); i += 2 {
+			ev, err := s.AddEvent(ctx, domain.RunEvent{RunID: run.ID, Kind: domain.EventSystem, Text: lines[i].(string)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec(`UPDATE run_events SET created_at = ? WHERE id = ?`, at(lines[i+1].(int)), ev.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return run.ID
+	}
+	end := at(135)
+	twice := newRun(domain.RunSucceeded, &end, "started", 0, "paused", 10, "resumed", 70, "paused", 80, "resumed", 130)
+	stopped := newRun(domain.RunStopped, &end, "paused", 75)                       // closed at its end
+	live := newRun(domain.RunPaused, nil, "paused", 5, "resumed", 8, "paused", 20) // live: its open pause stays open
+	plain := newRun(domain.RunSucceeded, &end, "started", 0, "paused soon?", 10)   // no pause lines
+	for _, col := range []string{"paused_ms", "paused_at"} {
+		if _, err := s.db.Exec(`ALTER TABLE runs DROP COLUMN ` + col); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for id, want := range map[int64]int64{twice: 110 * 60_000, stopped: 60 * 60_000, live: 3 * 60_000, plain: 0} {
+		got, err := s.Run(ctx, id)
+		if err != nil || got.PausedMs != want {
+			t.Errorf("run %d paused ms = %d (%v), want %d", id, got.PausedMs, err, want)
+		}
+		if open := id == live; (got.PausedAt != nil) != open || (open && !got.PausedAt.Equal(at(20))) {
+			t.Errorf("run %d open pause = %v", id, got.PausedAt)
+		}
+	}
+}
+
+func TestLastEventAt(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "d", Repo: "o/d"})
+	tk, _ := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Title: "t", Status: domain.StatusWorking, Stage: domain.StageBuild, Agent: domain.AgentFake})
+	run, _ := s.CreateRun(ctx, domain.Run{TicketID: tk.ID, Stage: domain.StageBuild, Agent: domain.AgentFake, Status: domain.RunRunning})
+	if _, ok, err := s.LastEventAt(ctx, run.ID); ok || err != nil {
+		t.Fatalf("no lines: ok = %v, err = %v", ok, err)
+	}
+	ev, _ := s.AddEvent(ctx, domain.RunEvent{RunID: run.ID, Kind: domain.EventText, Text: "x"})
+	got, ok, err := s.LastEventAt(ctx, run.ID)
+	if err != nil || !ok || !got.Equal(ev.CreatedAt) {
+		t.Fatalf("last = %v, %v, %v; want %v", got, ok, err, ev.CreatedAt)
+	}
+}

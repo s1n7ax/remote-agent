@@ -63,6 +63,11 @@
         detail.ticket = ev.data;
         if (changed) load();
       }
+      // A run paused, resumed or ended: its working time freezes or goes on.
+      if (ev.type === 'run' && ev.ticketId === ticketId && detail) {
+        const i = detail.runs.findIndex((r) => r.id === ev.data.id);
+        if (i >= 0) detail.runs[i] = ev.data;
+      }
       // A linked ticket changed: its title, status or the links themselves.
       if (detail && ((ev.type === 'links' && ev.ticketId === ticketId) || (ev.type === 'ticket' && detail.links.some((l) => l.ticketId === ev.ticketId)))) {
         refreshLinks();

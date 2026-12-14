@@ -74,6 +74,10 @@ _Avoid_: reopen (a won't-do ticket is reopened), edit answers, undo
 One agent process working one stage of one ticket.
 _Avoid_: session, execution
 
+**Working time**:
+How long a run worked: from the moment it started until it ended, or until now while it is live, leaving out the time it sat paused; it is the clock a run's time limit counts, and the duration the Log tab shows for each run and, summed, for the ticket.
+_Avoid_: duration (alone), elapsed time, wall-clock time, runtime
+
 **Account**:
 A Claude Pro/Max subscription login the app rotates between when one hits its usage limit.
 _Avoid_: profile, credential

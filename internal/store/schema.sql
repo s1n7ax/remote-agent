@@ -95,7 +95,9 @@ CREATE TABLE IF NOT EXISTS runs (
 	cost_usd REAL NOT NULL DEFAULT 0,
 	started_at TIMESTAMP,
 	finished_at TIMESTAMP,
-	created_at TIMESTAMP NOT NULL
+	created_at TIMESTAMP NOT NULL,
+	paused_ms INTEGER NOT NULL DEFAULT 0,
+	paused_at TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS runs_ticket ON runs(ticket_id);
 

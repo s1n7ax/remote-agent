@@ -209,12 +209,16 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 	for _, run := range append(runs, paused...) {
 		run.Status = domain.RunFailed
 		run.Error = interruptedPrefix + "a restart"
-		fin := o.now()
+		fin, err := o.cutOffAt(ctx, run)
+		if err != nil {
+			return err
+		}
 		run.FinishedAt = &fin
+		run.Unpause(fin)
 		if err := o.st.UpdateRun(ctx, run); err != nil {
 			return err
 		}
-		_, err := o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
+		_, err = o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
 			if t.Status != domain.StatusWorking {
 				return errUnchanged
 			}
@@ -233,6 +237,23 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// cutOffAt is when a run that died with the process ended: its last log
+// line, so the downtime until the restart is not counted as working time,
+// or the restart when it logged nothing. It is never before the run started
+// or before an open pause began.
+func (o *Orchestrator) cutOffAt(ctx context.Context, run domain.Run) (time.Time, error) {
+	last, ok, err := o.st.LastEventAt(ctx, run.ID)
+	if err != nil || !ok {
+		return o.now(), err
+	}
+	for _, floor := range []*time.Time{run.StartedAt, run.PausedAt} {
+		if floor != nil && last.Before(*floor) {
+			last = *floor
+		}
+	}
+	return last, nil
 }
 
 // step runs one scheduler pass. Errors are logged; the next pass retries.
