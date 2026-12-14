@@ -182,13 +182,14 @@ type (
 		Key     string  `json:"key"`
 	}
 	proposeIn struct {
-		Title      string           `json:"title"`
-		Idea       string           `json:"idea"`
-		Agent      domain.AgentKind `json:"agent"`
-		Model      string           `json:"model"`
-		Effort     string           `json:"effort"`
-		Prototypes bool             `json:"prototypes"`
-		Replaces   int64            `json:"replaces"`
+		Title      string                `json:"title"`
+		Idea       string                `json:"idea"`
+		Agent      domain.AgentKind      `json:"agent"`
+		Model      string                `json:"model"`
+		Effort     string                `json:"effort"`
+		Prototypes bool                  `json:"prototypes"`
+		Replaces   int64                 `json:"replaces"`
+		Links      []domain.NewDraftLink `json:"links"`
 	}
 	noIn struct{}
 )

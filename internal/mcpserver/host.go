@@ -67,7 +67,7 @@ type Notice struct {
 
 // TicketDraft is a ticket the Manager drafts for the user to create.
 // Empty Agent, Model and Effort mean the project's defaults; Replaces is
-// the draft it redoes.
+// the draft it redoes; Links are its links to tickets and other drafts.
 type TicketDraft struct {
 	Title      string
 	Idea       string
@@ -76,6 +76,7 @@ type TicketDraft struct {
 	Effort     string
 	Prototypes bool
 	Replaces   int64
+	Links      []domain.NewDraftLink
 }
 
 // Host carries out tool calls; the orchestrator implements it. Inputs are

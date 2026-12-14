@@ -124,7 +124,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	drafts, err := s.Store.Drafts(ctx, id)
+	drafts, err := s.Orch.Drafts(ctx, id)
 	if err != nil {
 		return err
 	}

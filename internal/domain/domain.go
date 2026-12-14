@@ -513,4 +513,40 @@ type TicketDraft struct {
 	// Error is why the last Create failed.
 	Error     string    `json:"error,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Links are the draft's links as seen from it: its own, and those other
+	// drafts of the conversation have to it (ADR 0014).
+	Links []DraftLink `json:"links,omitempty"`
+}
+
+// DraftLink is one link of a ticket draft as seen from it; the fields
+// describe the other end: a ticket of the project (TicketID), or another
+// draft of the conversation that is not a ticket yet (DraftID, its newest
+// version). A draft that became a ticket reads as that ticket.
+type DraftLink struct {
+	Kind     LinkKind `json:"kind"`
+	TicketID int64    `json:"ticketId,omitempty"`
+	DraftID  int64    `json:"draftId,omitempty"`
+	Title    string   `json:"title"`
+	Issue    int      `json:"issue,omitempty"`
+	Status   Status   `json:"status,omitempty"`
+	// Deleted: the linked ticket was deleted; the draft cannot be created
+	// until the Manager redoes it.
+	Deleted bool `json:"deleted,omitempty"`
+}
+
+// Ref names the other end the way the user sees it.
+func (l DraftLink) Ref() string {
+	if l.DraftID != 0 {
+		return fmt.Sprintf("draft %q", l.Title)
+	}
+	return TicketLink{TicketID: l.TicketID, Issue: l.Issue}.Ref()
+}
+
+// NewDraftLink is a link the Manager gives a draft: Kind is how the other
+// end relates to the draft, and exactly one of Ticket (a ticket id) and
+// Draft (a draft id of the same conversation) is set.
+type NewDraftLink struct {
+	Kind   LinkKind `json:"kind"`
+	Ticket int64    `json:"ticket,omitempty"`
+	Draft  int64    `json:"draft,omitempty"`
 }

@@ -77,16 +77,28 @@ func (o *Orchestrator) addLink(ctx context.Context, id int64, in NewLink) error 
 }
 
 // addNewLinks stores the links a new ticket t was created with. Nothing
-// depends on a new ticket yet, so none can close a loop; the targets are
-// checked again under linkMu, as one may have been deleted meanwhile.
+// depends on t before its blocks links, which come last, so only those can
+// close a loop; the targets are checked again under linkMu, as one may have
+// been deleted meanwhile.
 func (o *Orchestrator) addNewLinks(ctx context.Context, t domain.Ticket, links []NewLink) error {
 	o.linkMu.Lock()
 	defer o.linkMu.Unlock()
 	for _, l := range links {
-		if _, err := o.linkTarget(ctx, t, l); err != nil {
+		other, err := o.linkTarget(ctx, t, l)
+		if err != nil {
 			return err
 		}
-		if _, err := o.st.AddLink(ctx, t.ID, l.To, l.Kind, false); err != nil {
+		if l.Kind != domain.LinkBlocks {
+			if _, err := o.st.AddLink(ctx, t.ID, l.To, l.Kind, false); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := o.checkLoop(ctx, other, t); err != nil {
+			return err
+		}
+		// As in addLink: a blocked ticket whose branch is cut catches up first.
+		if _, err := o.st.AddLink(ctx, other.ID, t.ID, domain.LinkDependsOn, other.Branch != ""); err != nil {
 			return err
 		}
 	}
@@ -132,21 +144,33 @@ func (o *Orchestrator) checkLoop(ctx context.Context, dependent, dependency doma
 	if err != nil {
 		return err
 	}
-	// Breadth-first from dependency; prev records the path back.
-	prev := map[int64]int64{dependency.ID: 0}
-	queue := []int64{dependency.ID}
+	if path := depPath(deps, dependency.ID, dependent.ID); path != nil {
+		return invalid("that would make a dependency loop: %s", loopText(o.ticketNames(ctx, path)))
+	}
+	return nil
+}
+
+// depPath returns a shortest dependency path from from to to, both
+// included, or nil when from does not depend on to.
+func depPath[N comparable](deps map[N][]N, from, to N) []N {
+	// Breadth-first from from; prev records the path back.
+	prev := map[N]N{}
+	seen := map[N]bool{from: true}
+	queue := []N{from}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		if cur == dependent.ID {
-			path := []int64{}
-			for n := cur; n != 0; n = prev[n] {
-				path = append([]int64{n}, path...)
+		if cur == to {
+			path := []N{cur}
+			for n := cur; n != from; {
+				n = prev[n]
+				path = append([]N{n}, path...)
 			}
-			return invalid("that would make a dependency loop: %s", o.loopText(ctx, path))
+			return path
 		}
 		for _, next := range deps[cur] {
-			if _, seen := prev[next]; !seen {
+			if !seen[next] {
+				seen[next] = true
 				prev[next] = cur
 				queue = append(queue, next)
 			}
@@ -155,15 +179,21 @@ func (o *Orchestrator) checkLoop(ctx context.Context, dependent, dependency doma
 	return nil
 }
 
-// loopText renders a dependency path as "#A depends on #B, which depends on #C".
-func (o *Orchestrator) loopText(ctx context.Context, path []int64) string {
-	names := make([]string, len(path))
-	for i, id := range path {
+// ticketNames names tickets the way the user sees them.
+func (o *Orchestrator) ticketNames(ctx context.Context, ids []int64) []string {
+	names := make([]string, len(ids))
+	for i, id := range ids {
 		names[i] = fmt.Sprintf("ticket %d", id)
 		if t, err := o.st.Ticket(ctx, id); err == nil {
 			names[i] = ref(t)
 		}
 	}
+	return names
+}
+
+// loopText renders a dependency path of at least two names as "#A already
+// depends on #B, which depends on #C".
+func loopText(names []string) string {
 	var b strings.Builder
 	b.WriteString(names[0] + " already depends on " + names[1])
 	for _, n := range names[2:] {

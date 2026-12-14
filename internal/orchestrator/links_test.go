@@ -302,3 +302,39 @@ func TestWontDoDependencyKeepsWaiting(t *testing.T) {
 	})
 	h.noRun(100 * time.Millisecond)
 }
+
+// A new ticket that both depends on a ticket and blocks one that ticket
+// waits on is refused before anything is created.
+func TestNewTicketBlocksLoopRefused(t *testing.T) {
+	h := newHarness(t)
+	x := h.newTicket(domain.Ticket{Title: "X", Status: domain.StatusBacklog})
+	y := h.newTicket(domain.Ticket{Title: "Y", Status: domain.StatusBacklog})
+	if _, err := h.o.AddLink(h.ctx, x.ID, NewLink{To: y.ID, Kind: domain.LinkDependsOn}); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []NewTicket{
+		{Idea: "loop", DependsOn: []int64{x.ID}, Blocks: []int64{y.ID}},
+		{Idea: "self loop", DependsOn: []int64{x.ID}, Blocks: []int64{x.ID}},
+	} {
+		if _, err := h.o.CreateTicket(h.ctx, h.project.ID, in); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "dependency loop") {
+			t.Fatalf("%s: err = %v", in.Idea, err)
+		}
+	}
+	ts, _ := h.st.ProjectTickets(h.ctx, h.project.ID)
+	if len(ts) != 2 {
+		t.Fatalf("a refused ticket was created: %d tickets", len(ts))
+	}
+	// Blocking a ticket whose branch is cut makes it catch up first.
+	y.Branch = "ra/y"
+	if err := h.st.UpdateTicket(h.ctx, &y); err != nil {
+		t.Fatal(err)
+	}
+	n, err := h.o.CreateTicket(h.ctx, h.project.ID, NewTicket{Idea: "base", Blocks: []int64{y.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, _ := h.st.TicketLinks(h.ctx, y.ID)
+	if len(links) != 2 || links[1].TicketID != n.ID || links[1].Kind != domain.LinkDependsOn || !links[1].NeedsUpdate {
+		t.Fatalf("Y's links = %+v", links)
+	}
+}

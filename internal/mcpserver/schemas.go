@@ -345,7 +345,17 @@ The user's tap decides Backlog or Ready. title is one short line; idea (markdown
 what the ticket is for, in the user's terms. agent, model,
 effort and prototypes only when the user named them; leave them out for the project's
 defaults. replaces: the id of an earlier draft this one redoes (it can then no longer be
-created). Call once per ticket; several times for several tickets.`
+created); drafts linked to it follow the new one. Call once per ticket; several times for
+several tickets.
+
+links: how this ticket relates to tickets on the board (ticket: its #id) and to other
+drafts of this conversation (draft: the id propose_ticket returned). Add them yourself
+whenever they belong, not only when asked: depends_on when this ticket needs the other's
+work merged first (it waits until that one is done; "B after A" means B depends_on A),
+blocks when the other needs this one's work first, related when they touch the same
+thing but neither waits. A draft that depends on another draft can only be created
+after that one is; a dependency loop is refused. The user sees every link on the draft
+and creates them with the ticket.`
 
 const schemaProposeTicket = `{
   "type": "object",
@@ -357,6 +367,18 @@ const schemaProposeTicket = `{
     "model": {"type": "string"},
     "effort": {"type": "string"},
     "prototypes": {"type": "boolean"},
-    "replaces": {"type": "integer", "description": "Id of the draft this one redoes."}
+    "replaces": {"type": "integer", "description": "Id of the draft this one redoes."},
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["depends_on", "blocks", "related"], "description": "How the other ticket or draft relates to this one."},
+          "ticket": {"type": "integer", "description": "Ticket #id on the board."},
+          "draft": {"type": "integer", "description": "Draft id in this conversation."}
+        }
+      }
+    }
   }
 }`

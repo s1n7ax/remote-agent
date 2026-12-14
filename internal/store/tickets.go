@@ -156,7 +156,7 @@ func (s *Store) UpdateTicket(ctx context.Context, t *domain.Ticket) error {
 // ticket on it stays, marked deleted with the ticket's title and issue, so
 // that ticket keeps waiting; a related link to it goes. A draft it was
 // created from forgets it (SQLite may give its id to the next ticket) and
-// says so.
+// says so, and a draft's link to it is marked deleted.
 func (s *Store) DeleteTicket(ctx context.Context, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -168,6 +168,7 @@ func (s *Store) DeleteTicket(ctx context.Context, id int64) error {
 		args []any
 	}{
 		{`UPDATE ticket_drafts SET ticket_id = 0, error = ? WHERE ticket_id = ?`, []any{DraftTicketDeleted, id}},
+		{`UPDATE ticket_draft_links SET to_deleted = 1 WHERE to_ticket = ? AND to_deleted = 0`, []any{id}},
 		{`UPDATE ticket_links SET deleted = 1,
 			to_title = (SELECT title FROM tickets WHERE id = ?), to_issue = (SELECT issue FROM tickets WHERE id = ?)
 			WHERE to_id = ? AND deleted = 0 AND kind = ?`, []any{id, id, id, domain.LinkDependsOn}},

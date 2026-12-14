@@ -31,10 +31,11 @@ type NewTicket struct {
 	StartAt    *time.Time       `json:"startAt"`
 	// Images are upload ids (UploadImage), attached as images 1..n.
 	Images []string `json:"images"`
-	// DependsOn and Related are tickets of the same project to link the
-	// new ticket to.
+	// DependsOn, Related and Blocks are tickets of the same project to link
+	// the new ticket to; a blocked ticket depends on the new one.
 	DependsOn []int64 `json:"dependsOn"`
 	Related   []int64 `json:"related"`
+	Blocks    []int64 `json:"blocks"`
 }
 
 // links lists the new ticket's links.
@@ -46,7 +47,37 @@ func (in NewTicket) links() []NewLink {
 	for _, id := range in.Related {
 		out = append(out, NewLink{To: id, Kind: domain.LinkRelated})
 	}
+	// Last: addNewLinks checks them for loops against the dependencies.
+	for _, id := range in.Blocks {
+		out = append(out, NewLink{To: id, Kind: domain.LinkBlocks})
+	}
 	return out
+}
+
+// checkNewLoop refuses a new ticket that would depend on a ticket that
+// depends, directly or through others, on a ticket the new one blocks.
+func (o *Orchestrator) checkNewLoop(ctx context.Context, projectID int64, in NewTicket) error {
+	if len(in.Blocks) == 0 || len(in.DependsOn) == 0 {
+		return nil
+	}
+	deps, err := o.st.Dependencies(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	for _, d := range in.DependsOn {
+		for _, b := range in.Blocks {
+			path := depPath(deps, d, b)
+			if path == nil {
+				continue
+			}
+			names := o.ticketNames(ctx, path)
+			if len(path) == 1 {
+				return invalid("that would make a dependency loop: the new ticket cannot both depend on and block %s", names[0])
+			}
+			return invalid("that would make a dependency loop: %s, which would depend on the new ticket", loopText(names))
+		}
+	}
+	return nil
 }
 
 // titleFrom derives a short title from the idea's first line.
@@ -85,6 +116,9 @@ func (o *Orchestrator) CreateTicket(ctx context.Context, projectID int64, in New
 		if _, err := o.linkTarget(ctx, t, l); err != nil {
 			return domain.Ticket{}, err
 		}
+	}
+	if err := o.checkNewLoop(ctx, p.ID, in); err != nil {
+		return domain.Ticket{}, err
 	}
 	if t.Title == "" {
 		t.Title = titleFrom(t.Idea)
