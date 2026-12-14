@@ -24,6 +24,7 @@
   let dailyCap = $derived(s.settings.dailyCapUsd);
   let ticketCap = $derived(s.settings.ticketCapUsd);
   let parallel = $derived(s.settings.maxParallelRuns);
+  let lane = $derived(s.settings.questionLaneRuns);
   let skillsRepo = $derived(s.settings.skillsRepo ?? '');
   let skillsBusy = $state(false);
   let testing = $state(false);
@@ -115,6 +116,7 @@
     // never pins the server default as a Settings value.
     const patch: SettingsPatch = { dailyCapUsd: dailyCap, ticketCapUsd: ticketCap };
     if (parallel !== s.settings.maxParallelRuns) patch.maxParallelRuns = parallel;
+    if (lane !== s.settings.questionLaneRuns) patch.questionLaneRuns = lane;
     const res = await app.attempt(() => api.updateSettings(patch), 'Limits saved');
     if (res && app.state) app.state.settings = res;
   }
@@ -312,6 +314,7 @@
           <h2>Limits</h2>
           <div class="grid3">
             <label class="field">Parallel runs <input type="number" min="1" max="20" step="1" required bind:value={parallel} /></label>
+            <label class="field">Question lane <input type="number" min="0" max="5" step="1" required bind:value={lane} /></label>
             <label class="field">Daily spend cap ($) <input type="number" min="0" step="0.5" bind:value={dailyCap} /></label>
             <label class="field">Per-ticket cap ($) <input type="number" min="0" step="0.5" bind:value={ticketCap} /></label>
           </div>
@@ -322,6 +325,10 @@
               Parallel runs: {s.settings.maxParallelRuns}, from the server configuration.
             {/if}
             Lowering it stops no working run; new runs wait for a free slot. Manager replies do not count.
+          </p>
+          <p class="muted small">
+            Question lane: {s.settings.questionLaneRuns === 0 ? 'off' : s.settings.questionLaneRuns}. Explore and design runs may work this many on top of the parallel runs when
+            every slot is busy, so new questions reach you without waiting for builds. 0 turns it off; lowering it stops no working run.
           </p>
           <p class="muted small">Spend caps apply to Pi; reaching one pauses the run and asks on the card. 0 means no cap. The per-ticket cap is the default for new tickets.</p>
           <div class="row wrap">

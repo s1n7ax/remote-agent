@@ -14,7 +14,7 @@ import (
 func TestParallelLimitFromSettings(t *testing.T) {
 	h := newHarness(t) // the server config allows 2
 	for _, title := range []string{"One", "Two", "Three", "Four", "Five"} {
-		h.newTicket(domain.Ticket{Title: title})
+		h.newTicket(domain.Ticket{Title: title, Stage: domain.StageBuild}) // the question lane takes none
 	}
 	runs := []*testRun{h.nextRun(), h.nextRun()}
 	h.noRun(100 * time.Millisecond)

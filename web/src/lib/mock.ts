@@ -141,6 +141,7 @@ const settings = {
   maxParallelRuns: 5,
   maxParallelRunsDefault: 5,
   maxParallelRunsSet: false,
+  questionLaneRuns: 1,
   runTimeoutMinutes: 120,
   dailyCapUsd: 5,
   ticketCapUsd: 1.5,
@@ -208,6 +209,7 @@ const tickets: Ticket[] = [
     startAt: ahead(60 * 9),
   }),
   ticket({ id: 105, title: 'Dark-mode contrast audit', status: 'ready', stage: 'explore', model: 'sonnet', effort: 'low' }),
+  ticket({ id: 113, title: 'Show CI duration on the card', status: 'working', stage: 'explore', statusNote: 'in the question lane' }),
   ticket({
     id: 106,
     title: 'Rotate VAPID keys from settings',
@@ -1093,6 +1095,10 @@ on('PUT', '/api/settings', (_m, b) => {
     const n = b.maxParallelRuns;
     if (!Number.isInteger(n) || n < 0 || n > 20) throw new ApiError(400, 'maxParallelRuns must be 0 (the server default) to 20');
   }
+  if (b.questionLaneRuns !== undefined) {
+    const n = b.questionLaneRuns;
+    if (!Number.isInteger(n) || n < 0 || n > 5) throw new ApiError(400, 'questionLaneRuns must be 0 (no question lane) to 5');
+  }
   if (b.dailyCapUsd !== undefined) settings.dailyCapUsd = b.dailyCapUsd;
   if (b.ticketCapUsd !== undefined) settings.ticketCapUsd = b.ticketCapUsd;
   if (b.piModels !== undefined) settings.piModels = b.piModels;
@@ -1104,6 +1110,7 @@ on('PUT', '/api/settings', (_m, b) => {
     settings.maxParallelRunsSet = b.maxParallelRuns > 0;
     settings.maxParallelRuns = b.maxParallelRuns || settings.maxParallelRunsDefault;
   }
+  if (b.questionLaneRuns !== undefined) settings.questionLaneRuns = b.questionLaneRuns;
   return settings;
 });
 on('GET', '/api/skills/status', () =>

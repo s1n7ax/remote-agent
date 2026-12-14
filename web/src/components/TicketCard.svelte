@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import { clock, relative } from '../lib/format';
+  import { inQuestionLane } from '../lib/lane';
   import { defaultTab, href } from '../lib/router.svelte';
   import type { Ticket } from '../lib/types';
 
@@ -18,6 +19,7 @@
   <div class="meta">
     {#if t.wontDoAt}<span class="badge wontdo">won't do</span>{/if}
     <span class="badge">{t.kind === 'job' ? 'job' : t.stage}</span>
+    {#if inQuestionLane(t)}<span class="badge lane" title="Working on top of the parallel-run limit, so its questions reach you sooner">question lane</span>{/if}
     <span class="badge">{app.modelLabel(t.agent, t.model)} · {t.effort}</span>
     {#if t.agent !== 'claude'}<span class="badge">{app.agent(t.agent)?.label ?? t.agent}</span>{/if}
     {#if t.pr}<span class="badge">PR #{t.pr}</span>{/if}
@@ -69,7 +71,8 @@
     flex-wrap: wrap;
     gap: 4px;
   }
-  .badge.wontdo {
+  .badge.wontdo,
+  .badge.lane {
     font-weight: 600;
   }
   .note {

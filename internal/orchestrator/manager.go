@@ -142,7 +142,7 @@ func (o *Orchestrator) Ask(ctx context.Context, id int64, text string) error {
 	if blocked := o.managerBlocked(ctx, t); blocked != "" {
 		return o.reportBlocked(ctx, t, text, blocked)
 	}
-	_, err = o.startRun(runCtx, t, text)
+	_, err = o.startRun(runCtx, t, text, false)
 	return err
 }
 
@@ -889,7 +889,8 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 		}
 		limit := o.parallelLimit(ctx)
 		o.mu.Lock()
-		free := !o.draining && limit-o.slotsUsedLocked() > 0
+		regular, _ := o.slotsUsedLocked()
+		free := !o.draining && limit-regular > 0
 		o.mu.Unlock()
 		if !free {
 			return nil
@@ -928,7 +929,7 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, err := o.startRun(ctx, c, prompt); err != nil {
+		if _, err := o.startRun(ctx, c, prompt, false); err != nil {
 			o.log.Error("start board check", "project", p.ID, "err", err)
 		}
 	}
@@ -1024,7 +1025,7 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 					o.event(ctx, ar, domain.EventSystem, "the app is restarting for a deploy; ask again in a minute")
 					return
 				}
-				if _, err := o.startRun(ctx, ar.ticket, "Your previous reply was cut off by a usage limit. Continue it where it stopped."); err != nil {
+				if _, err := o.startRun(ctx, ar.ticket, "Your previous reply was cut off by a usage limit. Continue it where it stopped.", false); err != nil {
 					o.log.Error("continue Manager reply", "ticket", ar.ticket.ID, "err", err)
 					o.event(ctx, ar, domain.EventError, "could not continue the reply: "+err.Error())
 				}
