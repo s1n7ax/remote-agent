@@ -222,3 +222,57 @@ func (g *Git) run(ctx context.Context, dir string, args ...string) (string, erro
 	}
 	return stdout.String(), nil
 }
+
+// checkHTTPS refuses anything but an https URL, so a URL given by the user
+// can never be read as an option, a local path or another transport.
+func checkHTTPS(url string) error {
+	if !strings.HasPrefix(url, "https://") || strings.ContainsAny(url, " \t\n") {
+		return fmt.Errorf("%q is not an https git URL", url)
+	}
+	return nil
+}
+
+// Refs lists the branches and tags of the repository at url (any https git
+// URL; the token goes only to BaseURL), tags peeled to their commits, and
+// the branch its HEAD points at ("" when it has none).
+func (g *Git) Refs(ctx context.Context, url string) (map[string]string, string, error) {
+	if err := checkHTTPS(url); err != nil {
+		return nil, "", err
+	}
+	out, err := g.run(ctx, "", "ls-remote", "--symref", "--", url)
+	if err != nil {
+		return nil, "", err
+	}
+	refs, head := map[string]string{}, ""
+	for _, line := range strings.Split(out, "\n") {
+		if rest, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
+			if name, target, ok := strings.Cut(rest, "\t"); ok && target == "HEAD" {
+				head = name
+			}
+			continue
+		}
+		sha, ref, ok := strings.Cut(line, "\t")
+		if !ok || !(strings.HasPrefix(ref, "refs/heads/") || strings.HasPrefix(ref, "refs/tags/")) {
+			continue
+		}
+		if peeled, ok := strings.CutSuffix(ref, "^{}"); ok {
+			refs[peeled] = sha
+		} else if _, seen := refs[ref]; !seen {
+			refs[ref] = sha
+		}
+	}
+	return refs, head, nil
+}
+
+// FetchCommit fetches commit (and no history) of the repository at url into
+// the clone in dir, without updating any ref.
+func (g *Git) FetchCommit(ctx context.Context, url, dir, commit string) error {
+	if err := checkHTTPS(url); err != nil {
+		return err
+	}
+	if strings.HasPrefix(commit, "-") {
+		return fmt.Errorf("bad commit %q", commit)
+	}
+	_, err := g.run(ctx, dir, "fetch", "-q", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", url, commit)
+	return err
+}

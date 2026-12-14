@@ -59,6 +59,8 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	sk.Notify = func(ctx context.Context, title, body string) {
 		notifier.Notify(ctx, domain.NotifySkills, title, body, "/#/skills")
 	}
+	sk.ImportRemote, sk.ImportDir = &ImportGit{T: gh}, cfg.Path("skill-imports")
+	go sk.RunImportChecks(ctx, func(err error) { log.Warn("imported skills check", "err", err) })
 	bench := skills.NewBench(sk, cfg.ClaudeBin, cfg.Path("benchmarks"), func(ctx context.Context) ([]string, error) {
 		return benchEnv(ctx, st)
 	})

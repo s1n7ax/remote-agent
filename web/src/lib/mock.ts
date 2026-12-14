@@ -27,10 +27,11 @@ import type {
   RunEvent,
   Schedule,
   ServerEvent,
-  SystemSample,
+  SkillImport,
   SkillKind,
   SkillSummary,
   Status,
+  SystemSample,
   Ticket,
   TicketDraft,
   TicketLink,
@@ -1082,15 +1083,68 @@ on('GET', '/api/skills/status', () =>
       }
     : {},
 );
+// Imported skills (skills.Import); the first has a newer commit upstream.
+const importedFiles: Record<string, Record<string, string>> = {
+  'frontend-design': { 'SKILL.md': '---\nname: frontend-design\ndescription: Create distinctive, production-grade frontend interfaces.\n---\n\n# Frontend design\n' },
+};
+let imports: SkillImport[] = [
+  {
+    id: 'a1b2c3d4e5f6',
+    url: 'https://github.com/anthropics/skills/tree/main/skills/frontend-design',
+    cloneUrl: 'https://github.com/anthropics/skills.git',
+    path: 'skills/frontend-design',
+    branch: 'main',
+    commit: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
+    skills: [{ name: 'frontend-design', dir: 'skills/frontend-design' }],
+    addedAt: ago(60 * 24 * 3),
+    updatedAt: ago(60 * 24 * 3),
+    latest: 'c82f95bc9d46711013adb11f692bcd915f559ce0',
+    checkedAt: ago(2),
+    compareUrl: 'https://github.com/anthropics/skills/compare/0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c...c82f95bc9d46711013adb11f692bcd915f559ce0',
+  },
+];
 on('GET', '/api/skills', (): SkillSummary[] => [
   ...configParts.map((p) => ({ kind: p.kind, name: p.name, description: p.description, files: Object.keys(p.files), hasEvals: false })),
   ...Object.keys(skillFiles).map((name) => ({ kind: 'skill' as const, name, ...skillMeta[name], files: Object.keys(skillFiles[name]) })),
+  ...imports.flatMap((imp) =>
+    imp.skills.map((sk) => ({
+      kind: 'imported' as const,
+      name: sk.name,
+      description: 'Create distinctive, production-grade frontend interfaces.',
+      files: Object.keys(importedFiles[sk.name] ?? { 'SKILL.md': '' }),
+      hasEvals: false,
+      import: imp.id,
+      source: imp.url,
+      commit: imp.commit,
+    })),
+  ),
 ]);
+on('GET', '/api/skills/imports', () => imports);
+on('POST', '/api/skills/imports/check', () => imports);
+on('POST', '/api/skills/imports', (_m, b: { url: string }) => {
+  if (!/^https:\/\//.test(b.url)) throw new ApiError(400, `invalid skill request: "${b.url}" is not an https git URL`);
+  const name = b.url.replace(/\/+$/, '').split('/').pop() ?? 'skill';
+  const commit = 'c82f95bc9d46711013adb11f692bcd915f559ce0';
+  imports = [
+    ...imports,
+    { id: Math.random().toString(16).slice(2, 14), url: b.url, cloneUrl: b.url, branch: 'main', commit, latest: commit, skills: [{ name, dir: name }], addedAt: ago(0), updatedAt: ago(0), checkedAt: ago(0) },
+  ];
+  return imports;
+});
+on('POST', '/api/skills/imports/([^/]+)/update', (m) => {
+  imports = imports.map((i) => (i.id === m[1] ? { ...i, commit: i.latest ?? i.commit, compareUrl: undefined, updatedAt: ago(0) } : i));
+  return imports;
+});
+on('DELETE', '/api/skills/imports/([^/]+)', (m) => {
+  imports = imports.filter((i) => i.id !== m[1]);
+  return imports;
+});
 on('GET', '/api/skills/([^/]+)/files/(.+)', (m, _b, q) => {
   const name = decodeURIComponent(m[1]);
   const path = m[2].split('/').map(decodeURIComponent).join('/');
   const kind = q.get('kind');
-  const content = kind ? configParts.find((p) => p.kind === kind)?.files[path] : skillFiles[name]?.[path];
+  const content =
+    kind === 'imported' ? (importedFiles[name]?.[path] ?? '') : kind ? configParts.find((p) => p.kind === kind)?.files[path] : skillFiles[name]?.[path];
   if (content === undefined) throw new ApiError(404, 'not found');
   return { content };
 });
