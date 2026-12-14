@@ -33,6 +33,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - It has the usual agent config layout ([ADR 0013](docs/adr/0013-agent-config-repo-uses-the-usual-layout.md)): `AGENTS.md` (personal instructions), `skills/<name>/`, `agents/` (subagents) and `commands/`; every Claude Code and pi run gets all four.
   - Change them through tickets and PRs on that repo; the Skills tab shows the version runs use, read-only.
   - Without an Agent config repo, runs use the built-in [`skills/`](skills/) and [`agents/`](agents/).
+  - Import third-party skills (e.g. Anthropic's `frontend-design`) by pasting a git URL on the Skills tab; every run gets them next to your own skills, each held at one commit until you press Update, with a link to GitHub's compare view when upstream moves on ([ADR 0014](docs/adr/0014-imported-skills-are-pinned-and-kept-in-the-app.md)).
   - Run with/without benchmarks via `claude plugin eval`.
 - **MCP servers:**
   - Configured in the NixOS module, including Playwright.

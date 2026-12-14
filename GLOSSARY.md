@@ -118,6 +118,10 @@ _Avoid_: skills repo, skills project (the board entry for it), skills source, sk
 The `AGENTS.md` at the root of the agent config repo, given to every run as the user's own instructions across projects; the app's rules win when they clash.
 _Avoid_: global instructions, user CLAUDE.md, system prompt
 
+**Imported skill**:
+A skill from a third-party git repository that the user added by URL on the Skills tab, kept in the app and held at one commit until the user updates it; every run gets it next to the agent config repo's own skills (or the built-in skills), which win when the names clash.
+_Avoid_: external skill, third-party skill, vendored skill, remote skill
+
 **Built-in skills**:
 The skills and subagents that ship with the app, in this repository's `skills/` and `agents/` folders; runs use them when no agent config repo is set, or when its commits lack the stage skills.
 _Avoid_: seed skills, default skills, local skills

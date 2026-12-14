@@ -494,8 +494,8 @@ export interface AnswerResult {
   ticket: Ticket;
 }
 
-/** What a Skills tab entry is (skills.Kind): a skill under skills/, AGENTS.md, agents/ or commands/. */
-export type SkillKind = 'skill' | 'instructions' | 'agents' | 'commands';
+/** What a Skills tab entry is (skills.Kind): a skill under skills/, AGENTS.md, agents/, commands/ or an imported skill. */
+export type SkillKind = 'skill' | 'instructions' | 'agents' | 'commands' | 'imported';
 
 /** GET /api/skills (skills.Skill): one Skills tab entry. files is empty when the version has no such part. */
 export interface SkillSummary {
@@ -504,6 +504,35 @@ export interface SkillSummary {
   description: string;
   files: string[];
   hasEvals: boolean;
+  /** On an imported skill: the import's id, the URL it was added by, and the commit runs get. */
+  import?: string;
+  source?: string;
+  commit?: string;
+}
+
+/** GET /api/skills/imports (skills.Import): one source of imported skills, held at commit until Update. */
+export interface SkillImport {
+  id: string;
+  /** What the user pasted. */
+  url: string;
+  cloneUrl: string;
+  path?: string;
+  /** The branch Update moves to. */
+  branch: string;
+  /** The commit runs get. */
+  commit: string;
+  skills: { name: string; dir: string }[];
+  addedAt: string;
+  updatedAt: string;
+  /** The branch's tip at the last check; differs from commit when a newer commit is available. */
+  latest?: string;
+  checkedAt?: string;
+  /** Why the last check failed. */
+  warning?: string;
+  /** GitHub's compare view from commit to latest, when they differ. */
+  compareUrl?: string;
+  /** Which of its skills runs do not get, and why. */
+  notes?: string[];
 }
 
 /** GET /api/skills/status (skills.Status): the version runs use. Empty when they use the built-in skills. */

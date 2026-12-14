@@ -24,6 +24,7 @@ import type {
   ServerEvent,
   Settings,
   SettingsPatch,
+  SkillImport,
   SkillKind,
   SkillSummary,
   SkillsStatus,
@@ -215,10 +216,20 @@ export const api = {
 
   // skills
   skills: () => call<SkillSummary[]>('GET', '/api/skills'),
-  /** A file of a skill, or of AGENTS.md, agents/ or commands/ when kind says so (name is then not used). */
-  skillFile: (name: string, path: string, kind: SkillKind = 'skill') =>
-    call<{ content: string }>('GET', `/api/skills/${e(name)}/files/${encPath(path)}${kind === 'skill' ? '' : `?kind=${kind}`}`),
+  /** A file of a skill, of AGENTS.md, agents/ or commands/ when kind says so (name is then not used), or of an imported skill of the import id. */
+  skillFile: (name: string, path: string, kind: SkillKind = 'skill', id = '') =>
+    call<{ content: string }>(
+      'GET',
+      `/api/skills/${e(name)}/files/${encPath(path)}${kind === 'skill' ? '' : `?kind=${kind}`}${kind === 'imported' ? `&import=${e(id)}` : ''}`,
+    ),
   skillsStatus: () => call<SkillsStatus>('GET', '/api/skills/status'),
+  skillImports: () => call<SkillImport[]>('GET', '/api/skills/imports'),
+  /** Fetches the URL and adds it; refused with the reason when it cannot be imported. */
+  addSkillImport: (url: string) => call<SkillImport[]>('POST', '/api/skills/imports', { url }),
+  /** Looks for newer commits (at most once a minute) and returns the imports. */
+  checkSkillImports: () => call<SkillImport[]>('POST', '/api/skills/imports/check', {}),
+  updateSkillImport: (id: string) => call<SkillImport[]>('POST', `/api/skills/imports/${e(id)}/update`, {}),
+  removeSkillImport: (id: string) => call<SkillImport[]>('DELETE', `/api/skills/imports/${e(id)}`),
   /** Starts a background benchmark; poll benchmarkResults. */
   benchmark: (skills: string[] = []) => call<{ started: string[] }>('POST', '/api/skills/benchmark', { skills }),
   benchmarkResults: () => call<BenchmarkResult[] | null>('GET', '/api/skills/benchmark'),

@@ -110,3 +110,58 @@ func TestSkillsAPIIsReadOnly(t *testing.T) {
 		t.Fatalf("settings = %s", body)
 	}
 }
+
+// unreachableImports is an import remote that reaches nothing.
+type unreachableImports struct{}
+
+func (unreachableImports) Refs(context.Context, string) (map[string]string, string, error) {
+	return nil, "", errors.New("repository not found")
+}
+func (unreachableImports) FetchCommit(context.Context, string, string, string) error {
+	return errors.New("repository not found")
+}
+
+// The imports API lists, refuses a URL that cannot be imported with its
+// reason, and refuses unknown imports.
+func TestSkillImportsAPI(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	root := t.TempDir()
+	sk := skills.New(t.TempDir(), filepath.Join(root, "clone"), filepath.Join(root, "snaps"), noGitHub{}, st)
+	sk.ImportRemote, sk.ImportDir = unreachableImports{}, filepath.Join(root, "imports")
+	h := (&Server{Auth: &Auth{Token: "tok", Secret: []byte("s")}, Store: st, Skills: sk}).Handler()
+	do := func(method, path, body string) (int, string) {
+		t.Helper()
+		r := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
+		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("Authorization", "Bearer tok")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	if code, body := do("GET", "/api/skills/imports", ""); code != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("list = %d %s", code, body)
+	}
+	if code, body := do("POST", "/api/skills/imports", `{"url":"https://github.com/nobody/missing"}`); code != http.StatusBadRequest || !strings.Contains(body, "repository not found") {
+		t.Fatalf("add unreachable = %d %s", code, body)
+	}
+	if code, body := do("POST", "/api/skills/imports", `{"url":"file:///etc"}`); code != http.StatusBadRequest || !strings.Contains(body, "not an https git URL") {
+		t.Fatalf("add file URL = %d %s", code, body)
+	}
+	if code, body := do("POST", "/api/skills/imports/check", ""); code != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("check = %d %s", code, body)
+	}
+	if code, body := do("POST", "/api/skills/imports/nope/update", ""); code != http.StatusBadRequest {
+		t.Fatalf("update unknown = %d %s", code, body)
+	}
+	if code, body := do("DELETE", "/api/skills/imports/nope", ""); code != http.StatusBadRequest {
+		t.Fatalf("remove unknown = %d %s", code, body)
+	}
+	if code, body := do("GET", "/api/skills/x/files/SKILL.md?kind=imported&import=nope", ""); code != http.StatusBadRequest {
+		t.Fatalf("read unknown = %d %s", code, body)
+	}
+}

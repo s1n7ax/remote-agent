@@ -5,7 +5,7 @@
   import { app } from '../lib/app.svelte';
   import { errorText, relative } from '../lib/format';
   import { href } from '../lib/router.svelte';
-  import type { BenchmarkResult, SkillSummary, SkillsStatus } from '../lib/types';
+  import type { BenchmarkResult, SkillImport, SkillSummary, SkillsStatus } from '../lib/types';
 
   let { skill, file }: { skill?: string; file?: string } = $props();
 
@@ -19,19 +19,32 @@
   let content = $state('');
   let loadingFile = $state(false);
 
+  let imports = $state<SkillImport[]>([]);
+  let importUrl = $state('');
+  let adding = $state(false);
+  let busy = $state<string | null>(null);
+
   // A skill is routed by its name; AGENTS.md, Subagents and Commands by
-  // ~<kind>, which no skill name can be.
-  const key = (s: SkillSummary) => (s.kind === 'skill' ? s.name : `~${s.kind}`);
+  // ~<kind>, and an imported skill by @<import id>:<name>, which no skill
+  // name can be.
+  const key = (s: SkillSummary) => (s.kind === 'skill' ? s.name : s.kind === 'imported' ? `@${s.import}:${s.name}` : `~${s.kind}`);
   const current = $derived(skills?.find((s) => key(s) === skill));
   const path = $derived(file ?? (current?.files.includes('SKILL.md') ? 'SKILL.md' : current?.files[0]));
-  const parts = $derived(skills?.filter((s) => s.kind !== 'skill') ?? []);
+  const parts = $derived(skills?.filter((s) => s.kind !== 'skill' && s.kind !== 'imported') ?? []);
   const skillList = $derived(skills?.filter((s) => s.kind === 'skill') ?? []);
+  const importedOf = (id: string) => skills?.filter((s) => s.kind === 'imported' && s.import === id) ?? [];
+  const short = (c: string) => c.slice(0, 7);
 
-  // Everything here is read-only: it comes from the Agent config repo
-  // (changed through PRs on it) or is the built-in skills of this app version.
+  // The agent config is read-only here: it comes from the Agent config repo
+  // (changed through PRs on it) or is the built-in skills of this app
+  // version. Only the list of imported skills is edited on this tab.
   async function load() {
     try {
-      [skills, status] = await Promise.all([api.skills().then((l) => l ?? []), api.skillsStatus()]);
+      [skills, status, imports] = await Promise.all([
+        api.skills().then((l) => l ?? []),
+        api.skillsStatus(),
+        api.skillImports().then((l) => l ?? []),
+      ]);
       error = null;
     } catch (e) {
       error = errorText(e);
@@ -42,13 +55,50 @@
     load();
   });
 
+  // Opening the tab looks for newer commits of the imports.
+  onMount(() => {
+    api
+      .checkSkillImports()
+      .then((l) => (imports = l ?? []))
+      .catch(() => {});
+  });
+
+  async function addImport(ev: SubmitEvent) {
+    ev.preventDefault();
+    const url = importUrl.trim();
+    if (!url) return;
+    adding = true;
+    const res = await app.attempt(() => api.addSkillImport(url), 'Imported. Runs that start from now on get it.');
+    adding = false;
+    if (res) {
+      importUrl = '';
+      await load();
+    }
+  }
+
+  async function updateImport(imp: SkillImport) {
+    busy = imp.id;
+    const res = await app.attempt(() => api.updateSkillImport(imp.id), `Updated to ${short(imp.latest ?? '')}. Runs that start from now on get it.`);
+    busy = null;
+    if (res) await load();
+  }
+
+  async function removeImport(imp: SkillImport) {
+    if (!confirm(`Remove the import ${imp.url}? Runs that start from now on won't get its skills.`)) return;
+    busy = imp.id;
+    const res = await app.attempt(() => api.removeSkillImport(imp.id), 'Import removed.');
+    busy = null;
+    if (res) await load();
+  }
+
   $effect(() => {
     if (!current || !path) return;
     const { name, kind } = current;
+    const id = current.import ?? '';
     const p = path;
     loadingFile = true;
     api
-      .skillFile(name, p, kind)
+      .skillFile(name, p, kind, id)
       .then((f) => (content = f.content))
       .catch((e) => app.notify(errorText(e), 'error'))
       .finally(() => (loadingFile = false));
@@ -114,6 +164,11 @@
   {:else if skill && current}
     <a class="back" href={href({ name: 'skills' })}><Icon name="back" size={18} /> Skills</a>
     <h1>{current.name}</h1>
+    {#if current.kind === 'imported'}
+      <p class="muted small source-line">
+        Imported from <span class="mono">{current.source}</span> at <span class="mono">{short(current.commit ?? '')}</span>. Read-only.
+      </p>
+    {/if}
     {#if current.files.length}
       <nav class="files" aria-label="Files">
         {#each current.files as f (f)}
@@ -188,6 +243,62 @@
         <li class="muted">No skills in this version.</li>
       {/each}
     </ul>
+    <section class="panel imports" aria-label="Imported skills">
+      <h2>Imported skills</h2>
+      <p class="muted small">
+        Skills from other git repositories, for every run of every project. Each stays at the commit it was added at until you press Update.
+      </p>
+      <form class="add" onsubmit={addImport}>
+        <input
+          type="url"
+          bind:value={importUrl}
+          placeholder="https://github.com/anthropics/skills/tree/main/skills/frontend-design"
+          aria-label="Git URL of a skill or a folder of skills"
+          disabled={adding}
+          required
+        />
+        <button class="btn small" type="submit" disabled={adding || !importUrl.trim()}>{adding ? 'Adding…' : 'Add'}</button>
+      </form>
+      <p class="muted small">
+        Paste a GitHub folder, SKILL.md or repository URL. Other hosts: <span class="mono">https://host/repo.git#branch:folder</span>.
+      </p>
+      {#each imports as imp (imp.id)}
+        <article class="import" aria-label="Import {imp.url}">
+          <div class="row spread">
+            <a class="mono small url" href={imp.cloneUrl.replace(/\.git$/, '')} target="_blank" rel="noreferrer">{imp.url}</a>
+            <button class="btn small ghost" type="button" disabled={busy === imp.id} onclick={() => removeImport(imp)}>Remove</button>
+          </div>
+          <p class="muted small">
+            Commit <span class="mono">{short(imp.commit)}</span> of {imp.branch}{#if imp.checkedAt}, checked <time datetime={imp.checkedAt} title={imp.checkedAt}>{relative(imp.checkedAt)}</time>{/if}.
+          </p>
+          {#if imp.latest && imp.latest !== imp.commit}
+            <p class="newer small">
+              A newer commit is available on {imp.branch}:
+              {#if imp.compareUrl}
+                <a href={imp.compareUrl} target="_blank" rel="noreferrer">see the changes on GitHub</a>
+              {:else}
+                <span class="mono">{short(imp.commit)}</span> → <span class="mono">{short(imp.latest)}</span>
+              {/if}
+              <button class="btn small" type="button" disabled={busy === imp.id} onclick={() => updateImport(imp)}>{busy === imp.id ? 'Updating…' : 'Update'}</button>
+            </p>
+          {/if}
+          {#if imp.warning}<p class="warning small" role="alert">{imp.warning}</p>{/if}
+          {#each imp.notes ?? [] as note (note)}<p class="warning small" role="alert">{note}</p>{/each}
+          <ul class="list" aria-label="Skills of {imp.url}">
+            {#each importedOf(imp.id) as s (s.name)}
+              <li>
+                <a href={href({ name: 'skills', skill: key(s) })} class="grow">
+                  <strong>{s.name}</strong>
+                  <span class="muted small">{s.description}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </article>
+      {:else}
+        <p class="muted small">No imported skills.</p>
+      {/each}
+    </section>
   {/if}
 </div>
 
@@ -240,6 +351,42 @@
   }
   .source p {
     margin: 0;
+  }
+  .source-line {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .imports {
+    display: grid;
+    gap: 8px;
+  }
+  .imports h2,
+  .imports p {
+    margin: 0;
+  }
+  .add {
+    display: flex;
+    gap: 8px;
+  }
+  .add input {
+    flex: 1;
+    min-width: 0;
+  }
+  .import {
+    display: grid;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .import .url {
+    overflow-wrap: anywhere;
+    color: var(--ink);
+  }
+  .newer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
   .warning {
     padding: 8px 10px;
