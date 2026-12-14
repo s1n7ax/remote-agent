@@ -23,6 +23,7 @@ const detail = (extra: { ticket?: Partial<Ticket>; rounds?: Round[]; runs?: Run[
   prototypes: Array.from({ length: extra.prototypes ?? 0 }, (_, i) => ({ name: `p${i}`, branch: `b${i}`, description: '' })) as TicketDetail['prototypes'],
   links: [],
   images: [],
+  changeRequests: [],
 });
 
 describe('canRewind', () => {

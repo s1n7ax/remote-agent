@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { isOpen } from '../lib/merge';
   import { href } from '../lib/router.svelte';
   import type { Check, PullRequest } from '../lib/types';
@@ -10,7 +11,18 @@
     projectId,
     ticketId,
     onmerged,
-  }: { pr: PullRequest; projectId: number; ticketId?: number; onmerged: () => void } = $props();
+    merge = true,
+    actions,
+  }: {
+    pr: PullRequest;
+    projectId: number;
+    ticketId?: number;
+    onmerged: () => void;
+    /** Whether Merge… is offered; a ticket's PR offers it only while the ticket is In review. */
+    merge?: boolean;
+    /** More controls beside Merge… (the ticket's Request changes…). */
+    actions?: Snippet;
+  } = $props();
 
   const checks = $derived(pr.checks ?? []);
   const conflicted = $derived(pr.mergeableState === 'dirty');
@@ -50,8 +62,13 @@
     </ul>
   {/if}
   {#if isOpen(pr)}
-    <div class="row">
-      <MergeButton {pr} {projectId} {onmerged} />
+    <div class="row wrap">
+      {#if merge}
+        <MergeButton {pr} {projectId} {onmerged} />
+      {:else}
+        <span class="muted small">Merge is offered once the ticket is In review.</span>
+      {/if}
+      {@render actions?.()}
     </div>
   {/if}
 </article>

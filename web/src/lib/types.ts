@@ -484,6 +484,15 @@ export interface TicketImage {
   createdAt: string;
 }
 
+/** What the user asked to change on a ticket in review; `images` are ticket image numbers. */
+export interface ChangeRequest {
+  ticketId: number;
+  n: number;
+  note: string;
+  images: number[];
+  createdAt: string;
+}
+
 /** GET /api/tickets/{id}. */
 export interface TicketDetail {
   ticket: Ticket;
@@ -492,6 +501,8 @@ export interface TicketDetail {
   prototypes: Prototype[];
   links: TicketLink[];
   images: TicketImage[];
+  /** Oldest first. */
+  changeRequests: ChangeRequest[];
   proof?: Proof;
   preview?: PreviewInfo;
   /** The Manager conversation the ticket was drafted in. */

@@ -13,6 +13,7 @@ import type {
   Answer,
   AppState,
   BenchmarkResult,
+  ChangeRequest,
   EventKind,
   Issue,
   NotifyEvent,
@@ -227,6 +228,7 @@ const tickets: Ticket[] = [
     issue: 36,
     pr: 52,
     branch: 'ra/107-ci-names',
+    verifiedSha: 'a1b2c3d',
   }),
   ticket({
     id: 108,
@@ -690,6 +692,7 @@ function detail(id: number) {
     prototypes: prototypes[id] ?? [],
     links: linksOf(id),
     images: (images[id] ?? []).filter((im) => !im.removed).map(({ removed: _, ...im }) => im),
+    changeRequests: changeRequests[id] ?? [],
   };
   if (proofs[id]) out.proof = proofs[id];
   if (preview?.ticketId === id) out.preview = preview;
@@ -697,6 +700,10 @@ function detail(id: number) {
   if (from) out.fromConversation = from.conversationId;
   return out;
 }
+
+// ---------- change requests ----------
+
+const changeRequests: Record<number, ChangeRequest[]> = {};
 
 // ---------- images ----------
 
@@ -927,6 +934,31 @@ on('POST', '/api/tickets/(\\d+)/wont-do', (m, b: { reason?: string }) => {
   t.wontDoClosedPr = !!t.pr;
   t.statusNote = "won't do";
   touch(t);
+  return t;
+});
+on('POST', '/api/tickets/(\\d+)/request-changes', (m, b: { note?: string; images?: string[] }) => {
+  const t = find(tickets, (x) => x.id === +m[1], 'ticket');
+  const note = b?.note?.trim() ?? '';
+  if (!note) throw new ApiError(400, 'invalid request: the note is required: say what should change');
+  if (t.status !== 'in_review' || t.wontDoAt) throw new ApiError(400, `invalid request: ticket is ${t.status}; changes can be requested only on a ticket in review`);
+  const ups = b.images ?? [];
+  if (ups.some((id) => !uploads[id])) throw new ApiError(400, 'invalid request: an image upload is missing or expired; add the image again');
+  if ((images[t.id] ?? []).filter((x) => !x.removed).length + ups.length > MAX_IMAGES)
+    throw new ApiError(400, `invalid request: a ticket can have at most ${MAX_IMAGES} images; remove an image from the ticket first`);
+  const nums = ups.map((id) => {
+    const im = attach(t.id, uploads[id]);
+    delete uploads[id];
+    return im.n;
+  });
+  const list = (changeRequests[t.id] ??= []);
+  list.push({ ticketId: t.id, n: list.length + 1, note, images: nums, createdAt: new Date().toISOString() });
+  t.status = 'ready';
+  t.stage = 'fix';
+  t.fixRounds = 0;
+  delete t.verifiedSha;
+  t.statusNote = 'changes requested';
+  touch(t);
+  emit({ type: 'board', projectId: t.projectId });
   return t;
 });
 on('POST', '/api/tickets/(\\d+)/reopen', (m) => {
