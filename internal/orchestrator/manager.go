@@ -328,9 +328,7 @@ const managerDrafts = `
 
 // draftLinkText says what a draft's link is, for the Manager.
 func draftLinkText(l domain.DraftLink) string {
-	verb := map[domain.LinkKind]string{
-		domain.LinkDependsOn: "depends on", domain.LinkBlocks: "blocks", domain.LinkRelated: "related to",
-	}[l.Kind]
+	verb := strings.ToLower(linkVerb[l.Kind])
 	switch {
 	case l.DraftID != 0:
 		return fmt.Sprintf("%s draft %d", verb, l.DraftID)

@@ -267,6 +267,11 @@ func (o *Orchestrator) syncLinkComment(ctx context.Context, t domain.Ticket) {
 	}
 }
 
+// linkVerb says how a linked ticket relates to the one it is seen from.
+var linkVerb = map[domain.LinkKind]string{
+	domain.LinkDependsOn: "Depends on", domain.LinkBlocks: "Blocks", domain.LinkRelated: "Related to",
+}
+
 // linkComment is the issue comment listing a ticket's links.
 func linkComment(links []domain.TicketLink) string {
 	var b strings.Builder
@@ -275,15 +280,12 @@ func linkComment(links []domain.TicketLink) string {
 		b.WriteString("No linked tickets.\n")
 		return b.String()
 	}
-	verb := map[domain.LinkKind]string{
-		domain.LinkDependsOn: "Depends on", domain.LinkBlocks: "Blocks", domain.LinkRelated: "Related to",
-	}
 	for _, kind := range []domain.LinkKind{domain.LinkDependsOn, domain.LinkBlocks, domain.LinkRelated} {
 		for _, l := range links {
 			if l.Kind != kind {
 				continue
 			}
-			fmt.Fprintf(&b, "- %s %s — %s", verb[kind], l.Ref(), l.Title)
+			fmt.Fprintf(&b, "- %s %s — %s", linkVerb[kind], l.Ref(), l.Title)
 			if l.Deleted {
 				b.WriteString(" (deleted ticket)")
 			}

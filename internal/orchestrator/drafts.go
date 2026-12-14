@@ -238,7 +238,8 @@ func (o *Orchestrator) checkDraftLoop(ctx context.Context, projectID int64, set 
 		}
 	}
 	for _, e := range set.edges() {
-		if e.kind == domain.LinkDependsOn {
+		// A deleted ticket's id may be another ticket's now.
+		if e.kind == domain.LinkDependsOn && !e.row.ToDeleted {
 			deps[e.from] = append(deps[e.from], e.to)
 		}
 	}
