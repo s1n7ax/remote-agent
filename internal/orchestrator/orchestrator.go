@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -209,12 +210,16 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 	for _, run := range append(runs, paused...) {
 		run.Status = domain.RunFailed
 		run.Error = interruptedPrefix + "a restart"
-		fin := o.now()
+		fin, err := o.cutOffAt(ctx, run)
+		if err != nil {
+			return err
+		}
 		run.FinishedAt = &fin
+		run.Unpause(fin)
 		if err := o.st.UpdateRun(ctx, run); err != nil {
 			return err
 		}
-		_, err := o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
+		_, err = o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
 			if t.Status != domain.StatusWorking {
 				return errUnchanged
 			}
@@ -233,6 +238,23 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// cutOffAt is when a run that died with the process ended: its last log
+// line, so the downtime until the restart is not counted as working time,
+// or the restart when it logged nothing. It is never before the run started
+// or before an open pause began.
+func (o *Orchestrator) cutOffAt(ctx context.Context, run domain.Run) (time.Time, error) {
+	last, ok, err := o.st.LastEventAt(ctx, run.ID)
+	if err != nil || !ok {
+		return o.now(), err
+	}
+	for _, floor := range []*time.Time{run.StartedAt, run.PausedAt} {
+		if floor != nil && last.Before(*floor) {
+			last = *floor
+		}
+	}
+	return last, nil
 }
 
 // step runs one scheduler pass. Errors are logged; the next pass retries.
@@ -293,20 +315,34 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 	return nil
 }
 
-// startReady starts runs for ready tickets while slots are free.
+// startReady starts runs for ready tickets while slots are free. Question
+// stages (explore, design) go before the other stages, each group oldest
+// first; a question stage takes a regular slot when one is free and the
+// question lane only when every regular slot is busy.
 func (o *Orchestrator) startReady(ctx context.Context) error {
 	limit := o.parallelLimit(ctx)
+	laneSize := o.questionLane(ctx)
 	o.mu.Lock()
 	draining := o.draining
-	free := limit - o.slotsUsedLocked()
+	regular, lane := o.slotsUsedLocked()
 	o.mu.Unlock()
 	if draining {
 		return nil
 	}
+	free, laneFree := limit-regular, laneSize-lane
 	ready, err := o.st.TicketsByStatus(ctx, domain.StatusReady, domain.StatusReadyForTesting)
 	if err != nil {
 		return err
 	}
+	slices.SortStableFunc(ready, func(a, b domain.Ticket) int {
+		switch qa := isQuestionStage(a); {
+		case qa == isQuestionStage(b):
+			return 0
+		case qa:
+			return -1
+		}
+		return 1
+	})
 	// Every ready ticket's hold is checked, slot or not, so a held card
 	// says what it waits on even while all slots are busy.
 	for _, t := range ready {
@@ -319,10 +355,15 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 			}
 			continue
 		}
-		if free <= 0 {
+		inLane := false
+		switch {
+		case free > 0:
+		case laneFree > 0 && isQuestionStage(t):
+			inLane = true
+		default:
 			continue
 		}
-		started, err := o.startRun(ctx, t, "")
+		started, err := o.startRun(ctx, t, "", inLane)
 		if err != nil {
 			o.log.Error("start run", "ticket", t.ID, "err", err)
 			msg := err.Error()
@@ -339,23 +380,31 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 			}
 			continue
 		}
-		if started {
+		switch {
+		case !started:
+		case inLane:
+			laneFree--
+		default:
 			free--
 		}
 	}
 	return nil
 }
 
-// slotsUsedLocked counts the active runs that take a run slot: every run but
-// a Manager conversation's reply. Callers hold o.mu.
-func (o *Orchestrator) slotsUsedLocked() int {
-	n := 0
+// slotsUsedLocked counts the active runs that take a regular run slot and
+// those working in the question lane. A Manager conversation's reply takes
+// neither. Callers hold o.mu.
+func (o *Orchestrator) slotsUsedLocked() (regular, lane int) {
 	for _, ar := range o.active {
-		if ar.ticket.Stage != domain.StageManager {
-			n++
+		switch {
+		case ar.ticket.Stage == domain.StageManager:
+		case ar.lane:
+			lane++
+		default:
+			regular++
 		}
 	}
-	return n
+	return regular, lane
 }
 
 func (o *Orchestrator) isActive(ticketID int64) bool {

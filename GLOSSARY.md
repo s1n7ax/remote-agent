@@ -74,6 +74,10 @@ _Avoid_: reopen (a won't-do ticket is reopened), edit answers, undo
 One agent process working one stage of one ticket.
 _Avoid_: session, execution
 
+**Working time**:
+How long a run worked: from the moment it started until it ended, or until now while it is live, leaving out the time it sat paused; it is the clock a run's time limit counts, and the duration the Log tab shows for each run and, summed, for the ticket.
+_Avoid_: duration (alone), elapsed time, wall-clock time, runtime
+
 **Account**:
 A Claude Pro/Max subscription login the app rotates between when one hits its usage limit.
 _Avoid_: profile, credential
@@ -83,8 +87,16 @@ The point where a Claude account's subscription quota is exhausted until its res
 _Avoid_: rate limit (for the subscription quota), throttle
 
 **Parallel-run limit**:
-The most runs the app lets work at once across every project; Manager replies are outside it. The server config sets its default, and a value set in Settings replaces that default.
+The most runs the app lets work at once across every project; Manager replies and runs in the question lane are outside it. The server config sets its default, and a value set in Settings replaces that default.
 _Avoid_: max runs, concurrency, slots (a slot is one place under the limit)
+
+**Question stage**:
+A stage that ends by asking the user a round: explore or design.
+_Avoid_: requirement stage, early stage
+
+**Question lane**:
+Extra places on top of the parallel-run limit, one by default, that only question stages may use, and only while every slot under the limit is busy.
+_Avoid_: VIP slot, VIP agent, requirement lane, reserved slot
 
 **Spend cap**:
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.

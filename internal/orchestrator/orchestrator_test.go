@@ -328,26 +328,90 @@ func TestPauseResume(t *testing.T) {
 	if got := h.ticket(tk.ID).Status; got != domain.StatusWorking {
 		t.Fatalf("ticket status while paused = %s", got)
 	}
+	if h.run(r.ID()).PausedAt == nil {
+		t.Fatal("paused run has no open pause")
+	}
 
+	h.clock.Advance(2 * time.Hour) // sits paused
 	if err := h.o.Resume(h.ctx, tk.ID); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "process continued", func() bool { return procState(t, pid) != 'T' })
-	if st := h.run(r.ID()).Status; st != domain.RunRunning {
-		t.Fatalf("run status after resume = %s", st)
+	run := h.run(r.ID())
+	if run.Status != domain.RunRunning {
+		t.Fatalf("run status after resume = %s", run.Status)
+	}
+	if run.PausedAt != nil || run.PausedMs < (2*time.Hour).Milliseconds() {
+		t.Fatalf("after resume: paused %d ms, open pause %v; want 2h and none", run.PausedMs, run.PausedAt)
 	}
 
 	if err := h.o.Pause(h.ctx, tk.ID); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "process stopped again", func() bool { return procState(t, pid) == 'T' })
+	h.clock.Advance(time.Hour) // paused again, then stopped
 	if err := h.o.Stop(h.ctx, tk.ID); err != nil {
 		t.Fatal(err)
 	}
 	h.waitState(tk.ID, domain.StatusBacklog, domain.StageExplore)
 	h.waitInactive(tk.ID)
-	if st := h.run(r.ID()).Status; st != domain.RunStopped {
-		t.Fatalf("run status = %s", st)
+	run = h.run(r.ID())
+	if run.Status != domain.RunStopped {
+		t.Fatalf("run status = %s", run.Status)
+	}
+	// Working time leaves out the 3 hours paused: only the test's own seconds.
+	if run.PausedAt != nil || run.StartedAt == nil || run.FinishedAt == nil {
+		t.Fatalf("stopped run = %+v", run)
+	}
+	if worked := run.FinishedAt.Sub(*run.StartedAt) - time.Duration(run.PausedMs)*time.Millisecond; worked < 0 || worked > time.Minute {
+		t.Fatalf("working time = %s, want the seconds the test ran", worked)
+	}
+}
+
+// Runs cut off by a restart end at their last log line, not at the restart,
+// and an open pause is closed there.
+func TestRecoverEndsRunsAtTheirLastLine(t *testing.T) {
+	h := newHarness(t, withoutRun())
+	ctx := h.ctx
+	working := h.newTicket(domain.Ticket{Status: domain.StatusWorking, Stage: domain.StageBuild})
+	paused := h.newTicket(domain.Ticket{Status: domain.StatusWorking, Stage: domain.StageBuild})
+	silent := h.newTicket(domain.Ticket{Status: domain.StatusWorking, Stage: domain.StageBuild})
+	start := h.clock.Now().Add(-time.Minute)
+	newRun := func(tk domain.Ticket, st domain.RunStatus, line string) domain.Run {
+		run := domain.Run{TicketID: tk.ID, Stage: domain.StageBuild, Agent: domain.AgentFake, Status: st, StartedAt: &start}
+		if st == domain.RunPaused {
+			run.Pause(h.clock.Now())
+		}
+		run, err := h.st.CreateRun(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line != "" {
+			if _, err := h.st.AddEvent(ctx, domain.RunEvent{RunID: run.ID, Kind: domain.EventSystem, Text: line}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return run
+	}
+	r1 := newRun(working, domain.RunRunning, "working")
+	r2 := newRun(paused, domain.RunPaused, "paused")
+	r3 := newRun(silent, domain.RunRunning, "")
+
+	h.clock.Advance(3 * time.Hour) // the app was down
+	if err := h.o.recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []domain.Run{r1, r2} {
+		got := h.run(r.ID)
+		if got.Status != domain.RunFailed || got.FinishedAt == nil || got.PausedAt != nil {
+			t.Fatalf("run %d = %+v", r.ID, got)
+		}
+		if d := got.FinishedAt.Sub(start) - time.Duration(got.PausedMs)*time.Millisecond; d > 5*time.Minute {
+			t.Fatalf("run %d worked %s, counting the downtime", r.ID, d)
+		}
+	}
+	if got := h.run(r3.ID); got.FinishedAt == nil || got.FinishedAt.Sub(start) < 3*time.Hour {
+		t.Fatalf("run without lines ends at %v, want the restart", got.FinishedAt)
 	}
 }
 
@@ -933,17 +997,23 @@ func TestSkillsWarningInRunLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
-	evs, err := h.st.TicketEvents(h.ctx, tk.ID, 0, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The run logs its start and the warning after the ticket turns
+	// Working, which is all nextRun waits for.
 	var texts []string
-	for _, ev := range evs {
-		if ev.RunID == r.ID() && ev.Kind == domain.EventSystem {
-			texts = append(texts, ev.Text)
+	eventually(t, "the run's start and warning in its log", func() bool {
+		evs, err := h.st.TicketEvents(h.ctx, tk.ID, 0, 10)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(texts) < 2 || !strings.HasPrefix(texts[0], "started explore stage") ||
+		texts = nil
+		for _, ev := range evs {
+			if ev.RunID == r.ID() && ev.Kind == domain.EventSystem {
+				texts = append(texts, ev.Text)
+			}
+		}
+		return len(texts) >= 2
+	})
+	if !strings.HasPrefix(texts[0], "started explore stage") ||
 		texts[1] != "Agent config warning: Could not update from the Agent config repo me/skills: timeout." {
 		t.Fatalf("run log = %q", texts)
 	}

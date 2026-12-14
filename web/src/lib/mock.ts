@@ -142,6 +142,7 @@ const settings = {
   maxParallelRuns: 5,
   maxParallelRunsDefault: 5,
   maxParallelRunsSet: false,
+  questionLaneRuns: 1,
   runTimeoutMinutes: 120,
   dailyCapUsd: 5,
   ticketCapUsd: 1.5,
@@ -209,6 +210,7 @@ const tickets: Ticket[] = [
     startAt: ahead(60 * 9),
   }),
   ticket({ id: 105, title: 'Dark-mode contrast audit', status: 'ready', stage: 'explore', model: 'sonnet', effort: 'low' }),
+  ticket({ id: 113, title: 'Show CI duration on the card', status: 'working', stage: 'explore', statusNote: 'in the question lane' }),
   ticket({
     id: 106,
     title: 'Rotate VAPID keys from settings',
@@ -282,6 +284,22 @@ const tickets: Ticket[] = [
     model: 'deepseek/deepseek-v4.1-flash',
     effort: 'medium',
   }),
+  // Older merged work: Done shows only the newest 10 tickets, so the two
+  // oldest of these are left out and the board says so.
+  ...[
+    'Project settings page',
+    'Pair a phone with a QR code',
+    'Store tickets in SQLite',
+    'Stream run logs to the ticket',
+    'Push notifications for questions',
+    'Dark theme',
+    'Schedule jobs with cron',
+    'Fake agent for the e2e tests',
+    'Spend cap per ticket',
+    'First board prototype',
+  ].map((title, i) =>
+    ticket({ id: 120 + i, title, status: 'done', stage: 'merged', issue: 2 + i, pr: 3 + i, updatedAt: ago(60 * 24 * (2 + i)) }),
+  ),
 ];
 
 const round1: Round = {
@@ -448,7 +466,7 @@ const rounds: Round[] = [round1, round2, round111];
 
 const runs: Run[] = [
   { id: 900, ticketId: 101, stage: 'explore', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(320), finishedAt: ago(300), createdAt: ago(320), summary: 'Posted round 1.' },
-  { id: 901, ticketId: 101, stage: 'design', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(170), finishedAt: ago(25), createdAt: ago(170), summary: 'Posted round 2 with 2 prototypes.' },
+  { id: 901, ticketId: 101, stage: 'design', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(170), finishedAt: ago(25), createdAt: ago(170), pausedMs: 60 * 60_000, summary: 'Posted round 2 with 2 prototypes.' },
   { id: 910, ticketId: 102, stage: 'build', agent: 'claude', model: 'sonnet', effort: 'medium', status: 'running', costUsd: 0, accountId: 1, startedAt: ago(14), createdAt: ago(14) },
   { id: 920, ticketId: 108, stage: 'fix', agent: 'claude', model: 'opus', effort: 'high', status: 'failed', costUsd: 0, startedAt: ago(90), finishedAt: ago(70), createdAt: ago(90), error: 'CI still red after 2 fix rounds' },
   { id: 930, ticketId: 107, stage: 'verify', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(60), finishedAt: ago(40), createdAt: ago(60) },
@@ -772,14 +790,28 @@ on('DELETE', '/api/projects/(\\d+)', (m) => {
   projects.splice(projects.findIndex((p) => p.id === +m[1]), 1);
   return { deleted: true };
 });
+/** As the server: Done holds the newest 10 tickets and, on their own, the newest 10 jobs. */
+const DONE_LIMIT = 10;
 on('GET', '/api/projects/(\\d+)/board', (m) => {
   const projectId = +m[1];
   const columns = Object.fromEntries(STATUSES.map((s) => [s, [] as Ticket[]])) as Record<Status, Ticket[]>;
+  const done: Partial<Record<Ticket['kind'], number>> = {};
+  let olderDone = false;
   tickets
     .filter((t) => t.projectId === projectId)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .forEach((t) => columns[t.status].push(t));
-  return { projectId, columns };
+    .forEach((t) => {
+      if (t.status === 'done') {
+        const n = done[t.kind] ?? 0;
+        if (n === DONE_LIMIT) {
+          olderDone = true;
+          return;
+        }
+        done[t.kind] = n + 1;
+      }
+      columns[t.status].push(t);
+    });
+  return { projectId, columns, doneLimit: DONE_LIMIT, olderDone };
 });
 on('POST', '/api/projects/(\\d+)/tickets', (m, b) => {
   if (!String(b.idea ?? '').trim()) throw new ApiError(400, 'invalid request: an idea is required');
@@ -846,6 +878,12 @@ on('DELETE', '/api/tickets/(\\d+)', (m) => {
   emit({ type: 'board', projectId: t.projectId });
   return { deleted: true };
 });
+/** Closes a run's open pause, adding it to the time it sat paused. */
+function unpause(run: Run) {
+  if (run.pausedAt) run.pausedMs = (run.pausedMs ?? 0) + Date.now() - new Date(run.pausedAt).getTime();
+  delete run.pausedAt;
+}
+
 on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   const run = activeRun(t.id);
@@ -857,15 +895,23 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
     case 'pause':
       if (!run) throw new ApiError(409, 'no active run');
       run.status = 'paused';
+      run.pausedAt ??= new Date().toISOString();
       t.statusNote = 'Paused by you.';
+      emit({ type: 'run', projectId: t.projectId, ticketId: t.id, data: { ...run } });
       break;
     case 'resume':
       if (!run) throw new ApiError(409, 'no active run');
       run.status = 'running';
+      unpause(run);
       delete t.statusNote;
+      emit({ type: 'run', projectId: t.projectId, ticketId: t.id, data: { ...run } });
       break;
     case 'stop':
-      if (run) run.status = 'stopped';
+      if (run) {
+        run.status = 'stopped';
+        run.finishedAt = new Date().toISOString();
+        unpause(run);
+      }
       t.status = 'backlog';
       t.statusNote = 'Stopped by you.';
       break;
@@ -1059,6 +1105,10 @@ on('PUT', '/api/settings', (_m, b) => {
     const n = b.maxParallelRuns;
     if (!Number.isInteger(n) || n < 0 || n > 20) throw new ApiError(400, 'maxParallelRuns must be 0 (the server default) to 20');
   }
+  if (b.questionLaneRuns !== undefined) {
+    const n = b.questionLaneRuns;
+    if (!Number.isInteger(n) || n < 0 || n > 5) throw new ApiError(400, 'questionLaneRuns must be 0 (no question lane) to 5');
+  }
   if (b.dailyCapUsd !== undefined) settings.dailyCapUsd = b.dailyCapUsd;
   if (b.ticketCapUsd !== undefined) settings.ticketCapUsd = b.ticketCapUsd;
   if (b.piModels !== undefined) settings.piModels = b.piModels;
@@ -1070,6 +1120,7 @@ on('PUT', '/api/settings', (_m, b) => {
     settings.maxParallelRunsSet = b.maxParallelRuns > 0;
     settings.maxParallelRuns = b.maxParallelRuns || settings.maxParallelRunsDefault;
   }
+  if (b.questionLaneRuns !== undefined) settings.questionLaneRuns = b.questionLaneRuns;
   return settings;
 });
 on('GET', '/api/skills/status', () =>

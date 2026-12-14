@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
-  import { clock, errorText } from '../lib/format';
+  import { clock, duration, errorText, workingMs } from '../lib/format';
   import type { Run, RunEvent } from '../lib/types';
   import Icon from './Icon.svelte';
 
@@ -10,6 +10,21 @@
 
   const ordered = $derived([...runs].sort((a, b) => b.id - a.id));
   const live = $derived(ordered.find((r) => ['queued', 'running', 'paused'].includes(r.status)));
+
+  // Running runs count up once a second; paused and ended runs stand still.
+  let now = $state(Date.now());
+  const ticking = $derived(ordered.some((r) => r.status === 'running'));
+  $effect(() => {
+    if (!ticking) return;
+    now = Date.now();
+    const id = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(id);
+  });
+  const worked = $derived(new Map(ordered.map((r) => [r.id, workingMs(r, now)])));
+  const timed = $derived([...worked.values()].filter((ms) => ms !== undefined));
+  // Whole seconds, as the chips show them, so the total is their sum.
+  const total = $derived(timed.reduce((sum, ms) => sum + Math.floor(ms / 1000) * 1000, 0));
+
   let selected = $state<number | null>(null);
   const runId = $derived(selected ?? ordered[0]?.id ?? null);
   const run = $derived(ordered.find((r) => r.id === runId));
@@ -106,13 +121,17 @@
 </script>
 
 <div class="logtab">
-  {#if ordered.length > 1}
-    <div class="runs" role="tablist" aria-label="Runs">
-      {#each ordered as r (r.id)}
-        <button class={{ on: r.id === runId }} type="button" role="tab" aria-selected={r.id === runId} onclick={() => (selected = r.id)}>
-          {r.stage}<span class="muted"> · {r.status}</span>
-        </button>
-      {/each}
+  {#if ordered.length}
+    <div class="runs">
+      {#if timed.length}<span class="total">Total {duration(total)}</span>{/if}
+      <div class="chips" role="tablist" aria-label="Runs">
+        {#each ordered as r (r.id)}
+          {@const ms = worked.get(r.id)}
+          <button class={{ on: r.id === runId }} type="button" role="tab" aria-selected={r.id === runId} onclick={() => (selected = r.id)}>
+            {r.stage}<span class="muted"> · {r.status}{#if ms !== undefined} · {duration(ms)}{/if}</span>
+          </button>
+        {/each}
+      </div>
     </div>
   {/if}
 
@@ -160,7 +179,20 @@
   }
   .runs {
     display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .total {
+    flex: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+  .chips {
+    display: flex;
     gap: 6px;
+    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
   }

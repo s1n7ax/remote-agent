@@ -40,6 +40,9 @@ type activeRun struct {
 	// followUp, when set, runs once the run is no longer active: a Manager
 	// reply cut off by a usage limit continues on another account.
 	followUp func()
+	// lane is set when the run works in the question lane, on top of the
+	// parallel-run limit; it stays set until the run ends.
+	lane bool
 	// startSHA is the PR head (as GitHub reported it) that a verify run's
 	// checkout was put at before the run started: the commit it tests, and
 	// the only one a PASS may mark verified.
@@ -89,9 +92,10 @@ func usesBrowser(t domain.Ticket) bool {
 }
 
 // startRun starts the agent for a ready ticket, or for a Manager
-// conversation with its message ask. started is false when the run must wait
-// (no account with quota, browser slot taken).
-func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string) (started bool, err error) {
+// conversation with its message ask; lane starts it in the question lane.
+// started is false when the run must wait (no account with quota, browser
+// slot taken).
+func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string, lane bool) (started bool, err error) {
 	p, err := o.st.Project(ctx, t.ProjectID)
 	if err != nil {
 		return false, err
@@ -153,7 +157,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		releaseBrowser()
 		return false, err
 	}
-	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA, ask: ask}
+	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA, ask: ask, lane: lane}
 	if isConversation(t) && t.Stage == domain.StageManager {
 		o.event(ctx, ar, domain.EventUser, ask)
 	}
@@ -212,6 +216,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		}
 		c.Status = domain.StatusWorking
 		c.StatusNote = ""
+		if lane {
+			c.StatusNote = laneNote
+		}
 		c.Branch = t.Branch // set by prepareWorkspace
 		return nil
 	})
@@ -235,6 +242,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		o.event(ctx, ar, domain.EventSystem, strings.TrimSpace(fmt.Sprintf("answering with %s %s %s", kind, t.Model, t.Effort)))
 	} else {
 		o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
+	}
+	if lane {
+		o.event(ctx, ar, domain.EventSystem, "started in the question lane: every run slot is busy")
 	}
 	if ar.skillsWarning != "" {
 		o.event(ctx, ar, domain.EventSystem, "Agent config warning: "+ar.skillsWarning)
@@ -697,7 +707,8 @@ func (o *Orchestrator) finishRunRecord(ctx context.Context, ar *activeRun, st do
 	ar.run.Status = st
 	ar.run.Error = msg
 	ar.run.FinishedAt = &fin
-	if err := o.st.UpdateRun(ctx, ar.run); err != nil {
+	ar.run.Unpause(fin) // a run never counts time it sat paused
+	if err := o.saveRun(ctx, ar); err != nil {
 		o.log.Error("update run", "err", err)
 	}
 }
@@ -746,13 +757,25 @@ func (o *Orchestrator) signal(ctx context.Context, ticketID int64, sig syscall.S
 	ar.mu.Unlock()
 	if pause {
 		ar.run.Status = domain.RunPaused
+		ar.run.Pause(o.now())
 		o.event(ctx, ar, domain.EventSystem, "paused")
 		o.notify(ctx, domain.NotifyPaused, ar.ticket, "Run paused")
 	} else {
 		ar.run.Status = domain.RunRunning
+		ar.run.Unpause(o.now())
 		o.event(ctx, ar, domain.EventSystem, "resumed")
 	}
-	return o.st.UpdateRun(ctx, ar.run)
+	return o.saveRun(ctx, ar)
+}
+
+// saveRun writes the run's record and tells the UI, so its working time
+// freezes and resumes as it pauses, resumes and ends.
+func (o *Orchestrator) saveRun(ctx context.Context, ar *activeRun) error {
+	if err := o.st.UpdateRun(ctx, ar.run); err != nil {
+		return err
+	}
+	o.bus.Publish(Message{Type: "run", ProjectID: ar.ticket.ProjectID, TicketID: ar.ticket.ID, Data: ar.run})
+	return nil
 }
 
 // pauseTimeout stops the run's timeout when it pauses and restarts it with

@@ -6,6 +6,7 @@
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { errorText } from '../lib/format';
+  import { href } from '../lib/router.svelte';
   import { STATUS_LABEL, STATUSES, type Board, type Project, type Status } from '../lib/types';
 
   let { project }: { project: Project } = $props();
@@ -102,6 +103,12 @@
             {:else}
               <p class="none">{board ? 'Nothing here' : 'Loading…'}</p>
             {/each}
+            {#if s === 'done' && board?.olderDone}
+              <p class="older muted small">
+                Done shows the latest {board.doneLimit} tickets and {board.doneLimit} jobs. Ask the
+                <a href={href({ name: 'manager', projectId: project.id })}>Manager</a> about older ones.
+              </p>
+            {/if}
           </div>
         </section>
       {/each}
@@ -210,6 +217,11 @@
     text-align: center;
     color: var(--muted);
     font-size: 0.86rem;
+  }
+  .older {
+    margin: 0;
+    padding: 4px 8px;
+    text-align: center;
   }
   .fab {
     position: fixed;

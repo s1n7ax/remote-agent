@@ -3,21 +3,25 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
 const runCols = `id, ticket_id, stage, agent, model, effort, account_id, session_id, status, summary, error,
-	cost_usd, started_at, finished_at, created_at`
+	cost_usd, started_at, finished_at, created_at, paused_ms, paused_at`
 
 func scanRun(r interface{ Scan(...any) error }) (domain.Run, error) {
 	var run domain.Run
-	var started, finished sql.NullTime
+	var started, finished, paused sql.NullTime
 	err := r.Scan(&run.ID, &run.TicketID, &run.Stage, &run.Agent, &run.Model, &run.Effort, &run.AccountID,
-		&run.SessionID, &run.Status, &run.Summary, &run.Error, &run.CostUSD, &started, &finished, &run.CreatedAt)
+		&run.SessionID, &run.Status, &run.Summary, &run.Error, &run.CostUSD, &started, &finished, &run.CreatedAt,
+		&run.PausedMs, &paused)
 	run.StartedAt = timePtr(started)
 	run.FinishedAt = timePtr(finished)
+	run.PausedAt = timePtr(paused)
 	return run, err
 }
 
@@ -25,10 +29,11 @@ func scanRun(r interface{ Scan(...any) error }) (domain.Run, error) {
 func (s *Store) CreateRun(ctx context.Context, run domain.Run) (domain.Run, error) {
 	run.CreatedAt = now()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO runs(ticket_id, stage, agent, model, effort, account_id,
-		session_id, status, summary, error, cost_usd, started_at, finished_at, created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		session_id, status, summary, error, cost_usd, started_at, finished_at, created_at, paused_ms, paused_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		run.TicketID, run.Stage, run.Agent, run.Model, run.Effort, run.AccountID, run.SessionID, run.Status,
-		run.Summary, run.Error, run.CostUSD, nullTime(run.StartedAt), nullTime(run.FinishedAt), run.CreatedAt)
+		run.Summary, run.Error, run.CostUSD, nullTime(run.StartedAt), nullTime(run.FinishedAt), run.CreatedAt,
+		run.PausedMs, nullTime(run.PausedAt))
 	if err != nil {
 		return run, fmt.Errorf("create run: %w", err)
 	}
@@ -39,9 +44,9 @@ func (s *Store) CreateRun(ctx context.Context, run domain.Run) (domain.Run, erro
 // UpdateRun writes every mutable field of run.
 func (s *Store) UpdateRun(ctx context.Context, run domain.Run) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE runs SET account_id=?, session_id=?, status=?, summary=?, error=?,
-		cost_usd=?, started_at=?, finished_at=? WHERE id=?`,
+		cost_usd=?, started_at=?, finished_at=?, paused_ms=?, paused_at=? WHERE id=?`,
 		run.AccountID, run.SessionID, run.Status, run.Summary, run.Error, run.CostUSD,
-		nullTime(run.StartedAt), nullTime(run.FinishedAt), run.ID)
+		nullTime(run.StartedAt), nullTime(run.FinishedAt), run.PausedMs, nullTime(run.PausedAt), run.ID)
 	if err != nil {
 		return fmt.Errorf("update run: %w", err)
 	}
@@ -82,6 +87,21 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]domain.R
 		out = append(out, run)
 	}
 	return out, rows.Err()
+}
+
+// LastEventAt returns when a run logged its last line; ok is false when it
+// logged nothing.
+func (s *Store) LastEventAt(ctx context.Context, runID int64) (at time.Time, ok bool, err error) {
+	var last sql.NullTime
+	err = s.db.QueryRowContext(ctx, `SELECT created_at FROM run_events WHERE run_id = ? ORDER BY id DESC LIMIT 1`,
+		runID).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return at, false, nil
+	}
+	if err != nil {
+		return at, false, fmt.Errorf("last event of run %d: %w", runID, err)
+	}
+	return last.Time.UTC(), last.Valid, nil
 }
 
 // AddEvent appends a run log line and returns it with its id.

@@ -73,4 +73,21 @@ func TestSettingsParallelLimit(t *testing.T) {
 
 	_, _, s = do("PUT", `{"maxParallelRuns":0}`)
 	want(s, 3, 3, false)
+
+	// The question lane: 1 by default, 0 turns it off, out of range refused.
+	if s.QuestionLaneRuns != 1 {
+		t.Fatalf("question lane = %d, want 1 by default", s.QuestionLaneRuns)
+	}
+	if _, _, s = do("PUT", `{"questionLaneRuns":0}`); s.QuestionLaneRuns != 0 {
+		t.Fatalf("question lane = %d, want 0 after setting it off", s.QuestionLaneRuns)
+	}
+	for _, bad := range []string{`{"questionLaneRuns":6,"dailyCapUsd":9}`, `{"questionLaneRuns":-1,"dailyCapUsd":9}`} {
+		code, body, _ := do("PUT", bad)
+		if code != http.StatusBadRequest || !strings.Contains(body, "0 (no question lane) to 5") {
+			t.Fatalf("PUT %s = %d %s, want 400 with the allowed range", bad, code, body)
+		}
+	}
+	if _, _, s = do("PUT", `{"questionLaneRuns":3}`); s.QuestionLaneRuns != 3 || s.DailyCapUSD != 0 {
+		t.Fatalf("settings = %+v, want lane 3 and the refused requests' cap unsaved", s)
+	}
 }

@@ -256,6 +256,10 @@ export interface Run {
   startedAt?: string;
   finishedAt?: string;
   createdAt: string;
+  /** Time the run sat paused, in ms, not counting a pause still open. */
+  pausedMs?: number;
+  /** When the open pause began, while the run is paused. */
+  pausedAt?: string;
 }
 
 export type EventKind = 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'user' | 'system' | 'error';
@@ -378,6 +382,8 @@ export interface Settings {
   maxParallelRunsDefault: number;
   /** Whether a parallel-run limit is set in Settings. */
   maxParallelRunsSet: boolean;
+  /** The question lane: how many explore and design runs may work on top of the parallel-run limit; 0 is off. */
+  questionLaneRuns: number;
   /** Default minutes a run may take, from the server configuration. */
   runTimeoutMinutes: number;
   dailyCapUsd: number;
@@ -435,7 +441,11 @@ export type CIState = 'pending' | 'success' | 'failure' | 'none';
 /** GET /api/projects/{id}/board. */
 export interface Board {
   projectId: number;
+  /** Done holds only the newest `doneLimit` tickets and the newest `doneLimit` jobs. */
   columns: Record<Status, Ticket[]>;
+  doneLimit: number;
+  /** Done left older tickets or jobs out; the Manager can find them. */
+  olderDone: boolean;
 }
 
 export interface Check {
@@ -628,11 +638,15 @@ export interface SettingsPatch {
   skillsRepo?: string;
   /** Sets the parallel-run limit (1–20); 0 goes back to the server configuration's. */
   maxParallelRuns?: number;
+  /** Sets the question lane's size (0–5); 0 turns it off. */
+  questionLaneRuns?: number;
 }
 
 /** Server-sent events on /api/events: `event: <type>`, data = orchestrator.Message. */
 export type ServerEvent =
   | { type: 'ticket'; projectId: number; ticketId: number; data: Ticket }
+  /** A run's record changed: it paused, resumed or ended. */
+  | { type: 'run'; projectId: number; ticketId: number; data: Run }
   | { type: 'run_event'; projectId: number; ticketId: number; data: RunEvent }
   | { type: 'board'; projectId: number; ticketId?: number; data?: unknown }
   | { type: 'links'; projectId: number; ticketId: number }
