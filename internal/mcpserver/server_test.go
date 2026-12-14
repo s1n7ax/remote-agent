@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -570,11 +571,19 @@ func TestManagerRunIsReadOnly(t *testing.T) {
 	if strings.Contains(schemaProposeTicket, `"start"`) {
 		t.Error("propose_ticket still takes start")
 	}
-	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "Fix flaky e2e", "idea": "It fails 1 in 5.", "start": true, "model": "haiku"}); isErr {
+	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "Fix flaky e2e", "idea": "It fails 1 in 5.", "start": true, "model": "haiku",
+		"links": []any{map[string]any{"kind": "depends_on", "ticket": 7}, map[string]any{"kind": "related", "draft": 3}}}); isErr {
 		t.Error("propose_ticket failed")
 	}
-	if c := e.host.last(t); c.tool != ToolProposeTicket || c.arg != (TicketDraft{Title: "Fix flaky e2e", Idea: "It fails 1 in 5.", Model: "haiku"}) {
+	wantDraft := TicketDraft{Title: "Fix flaky e2e", Idea: "It fails 1 in 5.", Model: "haiku", Links: []domain.NewDraftLink{
+		{Kind: domain.LinkDependsOn, Ticket: 7}, {Kind: domain.LinkRelated, Draft: 3},
+	}}
+	if c := e.host.last(t); c.tool != ToolProposeTicket || !reflect.DeepEqual(c.arg, wantDraft) {
 		t.Errorf("host call = %+v", c)
+	}
+	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "t", "idea": "i",
+		"links": []any{map[string]any{"kind": "parent", "ticket": 7}}}); !isErr {
+		t.Error("propose_ticket with an unknown link kind was accepted")
 	}
 	if _, isErr := callTool(t, cs, ToolProposeTicket, map[string]any{"title": "No idea"}); !isErr {
 		t.Error("propose_ticket without an idea was accepted")

@@ -323,7 +323,20 @@ const managerDrafts = `
   - Set agent, model, effort or prototypes only when the user named them. Otherwise leave them out: the project's defaults apply.
   - You cannot start a ticket or choose Backlog: when the user asks to start it, tell them to tap Create & start.
   - One draft per ticket; several drafts when the user asks for several tickets.
+  - Give each draft its links (propose_ticket's links) to tickets on the board and to other drafts of this conversation, on your own judgment as well as when asked: depends_on when it needs the other's work merged first ("B after A": B depends on A), blocks when the other needs its work first, related when they touch the same thing but neither waits. Draft the ticket depended on first, so the later draft can link to its id. The user sees the links on the draft and creates them with the ticket; a draft that depends on a draft can only be created after that one.
   - To change a draft, call propose_ticket again with replaces set to its id; the old one can then no longer be created.`
+
+// draftLinkText says what a draft's link is, for the Manager.
+func draftLinkText(l domain.DraftLink) string {
+	verb := strings.ToLower(linkVerb[l.Kind])
+	switch {
+	case l.DraftID != 0:
+		return fmt.Sprintf("%s draft %d", verb, l.DraftID)
+	case l.Deleted:
+		return fmt.Sprintf("%s #%d, which was deleted", verb, l.TicketID)
+	}
+	return fmt.Sprintf("%s #%d", verb, l.TicketID)
+}
 
 // managerPrompt builds a Manager run's first message and system prompt. A
 // run that resumes the previous run's session gets the message alone; any
@@ -348,7 +361,7 @@ func (o *Orchestrator) managerPrompt(ctx context.Context, ar *activeRun, resumed
 	var b strings.Builder
 	b.WriteString("## Our conversation so far\n\n")
 	b.WriteString(history)
-	drafts, err := o.st.Drafts(ctx, ar.ticket.ID)
+	drafts, err := o.Drafts(ctx, ar.ticket.ID)
 	if err != nil {
 		return "", "", err
 	}
@@ -361,6 +374,9 @@ func (o *Orchestrator) managerPrompt(ctx context.Context, ar *activeRun, resumed
 				state = fmt.Sprintf("created as #%d", d.TicketID)
 			case d.ReplacedBy != 0:
 				state = fmt.Sprintf("replaced by draft %d", d.ReplacedBy)
+			}
+			for _, l := range d.Links {
+				state += "; " + draftLinkText(l)
 			}
 			fmt.Fprintf(&b, "- draft %d: %s (%s)\n", d.ID, d.Title, state)
 		}

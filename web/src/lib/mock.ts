@@ -1271,6 +1271,30 @@ const drafts: TicketDraft[] = [
     prototypes: false,
     createdAt: ago(12),
   },
+  {
+    id: 3,
+    conversationId: 503,
+    title: 'Retry the smoke test once on CI',
+    idea: 'Until the flake is fixed, retry the smoke test once so CI stays green.',
+    prototypes: false,
+    createdAt: ago(11),
+    links: [
+      { kind: 'blocks', draftId: 4, title: 'Drop the smoke test retry' },
+      { kind: 'related', ticketId: 102, title: 'Retry pushes when GitHub returns 502', issue: 44, status: 'working' },
+    ],
+  },
+  {
+    id: 4,
+    conversationId: 503,
+    title: 'Drop the smoke test retry',
+    idea: 'Once the flake is fixed, remove the retry again.',
+    prototypes: false,
+    createdAt: ago(11),
+    links: [
+      { kind: 'depends_on', draftId: 3, title: 'Retry the smoke test once on CI' },
+      { kind: 'depends_on', ticketId: 104, title: 'Export run log as markdown', status: 'backlog' },
+    ],
+  },
 ];
 const convEvents: Record<number, RunEvent[]> = {
   501: [
@@ -1368,6 +1392,8 @@ on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m, b) => {
   const d = find(drafts, (x) => x.id === +m[2] && x.conversationId === +m[1], 'draft');
   if (d.ticketId) return d;
   if (d.replacedBy) throw new ApiError(400, 'invalid request: this draft was redone; create the newer one');
+  const first = (d.links ?? []).filter((l) => l.kind === 'depends_on' && l.draftId);
+  if (first.length) throw new ApiError(400, `invalid request: create "${first[0].title}" first: this draft depends on it`);
   const c = find(conversations, (x) => x.id === d.conversationId, 'conversation');
   const p = find(projects, (x) => x.id === c.projectId, 'project');
   const t = ticket({
@@ -1387,6 +1413,12 @@ on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m, b) => {
   d.ticketId = t.id;
   emit({ type: 'board', projectId: t.projectId });
   emit({ type: 'draft', projectId: t.projectId, ticketId: c.id, data: d });
+  // Drafts linked to it now link to its ticket.
+  for (const o of drafts) {
+    const ls = (o.links ?? []).filter((l) => l.draftId === d.id);
+    for (const l of ls) Object.assign(l, { draftId: undefined, ticketId: t.id, status: t.status });
+    if (ls.length) emit({ type: 'draft', projectId: t.projectId, ticketId: c.id, data: o });
+  }
   return d;
 });
 on('PATCH', '/api/manager/(\\d+)', (m, b) => Object.assign(find(conversations, (c) => c.id === +m[1], 'conversation'), b));

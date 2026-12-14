@@ -22,17 +22,76 @@ func scanDraft(r interface{ Scan(...any) error }) (domain.TicketDraft, error) {
 	return d, err
 }
 
+// DraftLinkRow is a stored link of a ticket draft, as the Manager wrote it:
+// Kind is how the other end relates to the draft, which is ToTicket (with
+// the title and issue it had when linked) or ToDraft.
+type DraftLinkRow struct {
+	DraftID   int64
+	Kind      domain.LinkKind
+	ToTicket  int64
+	ToDraft   int64
+	ToTitle   string
+	ToIssue   int
+	ToDeleted bool
+}
+
 // CreateDraft inserts d and returns it with its id.
 func (s *Store) CreateDraft(ctx context.Context, d domain.TicketDraft) (domain.TicketDraft, error) {
+	return s.ProposeDraft(ctx, d, nil, 0)
+}
+
+// ProposeDraft inserts d with its links and, when replaces is set, marks
+// that draft replaced by it, all at once. It returns d with its id.
+func (s *Store) ProposeDraft(ctx context.Context, d domain.TicketDraft, links []DraftLinkRow, replaces int64) (domain.TicketDraft, error) {
 	d.CreatedAt = now()
-	res, err := s.db.ExecContext(ctx, `INSERT INTO ticket_drafts(conversation_id, title, idea, agent, model, effort,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return d, fmt.Errorf("create draft: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `INSERT INTO ticket_drafts(conversation_id, title, idea, agent, model, effort,
 		prototypes, created_at) VALUES(?,?,?,?,?,?,?,?)`,
 		d.ConversationID, d.Title, d.Idea, d.Agent, d.Model, d.Effort, d.Prototypes, d.CreatedAt)
 	if err != nil {
 		return d, fmt.Errorf("create draft: %w", err)
 	}
 	d.ID, _ = res.LastInsertId()
+	for _, l := range links {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_draft_links(draft_id, kind, to_ticket, to_draft, to_title,
+			to_issue) VALUES(?,?,?,?,?,?)`, d.ID, l.Kind, l.ToTicket, l.ToDraft, l.ToTitle, l.ToIssue); err != nil {
+			return d, fmt.Errorf("create draft link: %w", err)
+		}
+	}
+	if replaces != 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE ticket_drafts SET replaced_by = ? WHERE id = ?`, d.ID, replaces); err != nil {
+			return d, fmt.Errorf("replace draft: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return d, fmt.Errorf("create draft: %w", err)
+	}
 	return d, nil
+}
+
+// DraftLinks lists the links of every draft of a conversation, in the
+// order they were written.
+func (s *Store) DraftLinks(ctx context.Context, conversationID int64) ([]DraftLinkRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT l.draft_id, l.kind, l.to_ticket, l.to_draft, l.to_title, l.to_issue,
+		l.to_deleted FROM ticket_draft_links l JOIN ticket_drafts d ON d.id = l.draft_id
+		WHERE d.conversation_id = ? ORDER BY l.id`, conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("list draft links: %w", err)
+	}
+	defer rows.Close()
+	var out []DraftLinkRow
+	for rows.Next() {
+		var l DraftLinkRow
+		if err := rows.Scan(&l.DraftID, &l.Kind, &l.ToTicket, &l.ToDraft, &l.ToTitle, &l.ToIssue, &l.ToDeleted); err != nil {
+			return nil, fmt.Errorf("scan draft link: %w", err)
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
 
 // Draft returns one ticket draft.
@@ -60,14 +119,6 @@ func (s *Store) Drafts(ctx context.Context, conversationID int64) ([]domain.Tick
 		out = append(out, d)
 	}
 	return out, rows.Err()
-}
-
-// ReplaceDraft marks draft id replaced by draft by.
-func (s *Store) ReplaceDraft(ctx context.Context, id, by int64) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE ticket_drafts SET replaced_by = ? WHERE id = ?`, by, id); err != nil {
-		return fmt.Errorf("replace draft: %w", err)
-	}
-	return nil
 }
 
 // SetDraftResult records what creating draft id gave: the ticket, or why it

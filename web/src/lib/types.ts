@@ -161,6 +161,23 @@ export interface TicketDraft {
   /** Why the last Create failed. */
   error?: string;
   createdAt: string;
+  /** Its links as seen from it: its own and the ones other drafts have to it. */
+  links?: DraftLink[];
+}
+
+/**
+ * One link of a ticket draft; the fields describe the other end: a ticket
+ * (ticketId), or a draft of the conversation that is not a ticket yet (draftId).
+ */
+export interface DraftLink {
+  kind: LinkKind;
+  ticketId?: number;
+  draftId?: number;
+  title: string;
+  issue?: number;
+  status?: Status;
+  /** The linked ticket was deleted; creating the draft fails until the Manager redoes it. */
+  deleted?: boolean;
 }
 
 export interface ConversationInput {

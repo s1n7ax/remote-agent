@@ -248,3 +248,20 @@ CREATE TABLE IF NOT EXISTS ticket_drafts (
 );
 CREATE INDEX IF NOT EXISTS ticket_drafts_conversation ON ticket_drafts(conversation_id, id);
 CREATE INDEX IF NOT EXISTS ticket_drafts_ticket ON ticket_drafts(ticket_id);
+
+-- A ticket draft's links (ADR 0014), as the Manager wrote them: kind is how
+-- the other end relates to the draft, which is to_ticket (a ticket, with
+-- its title and issue when linked, kept once it is deleted) or to_draft
+-- (another draft of the conversation, read through replaced_by).
+CREATE TABLE IF NOT EXISTS ticket_draft_links (
+	id INTEGER PRIMARY KEY,
+	draft_id INTEGER NOT NULL REFERENCES ticket_drafts(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL,
+	to_ticket INTEGER NOT NULL DEFAULT 0,
+	to_draft INTEGER NOT NULL DEFAULT 0,
+	to_title TEXT NOT NULL DEFAULT '',
+	to_issue INTEGER NOT NULL DEFAULT 0,
+	to_deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ticket_draft_links_draft ON ticket_draft_links(draft_id);
+CREATE INDEX IF NOT EXISTS ticket_draft_links_ticket ON ticket_draft_links(to_ticket);
