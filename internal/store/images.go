@@ -73,22 +73,34 @@ func (s *Store) CreateTicketWithImages(ctx context.Context, t domain.Ticket, upl
 	if err != nil {
 		return t, err
 	}
-	for i, id := range uploads {
-		var u Upload
-		err := tx.QueryRowContext(ctx, `DELETE FROM uploads WHERE id = ? AND project_id = ? RETURNING name, mime, size`, id, t.ProjectID).
-			Scan(&u.Name, &u.MIME, &u.Size)
-		if err != nil {
-			return t, notFound(err, "upload "+id)
-		}
-		a := domain.Artifact{ID: id, TicketID: t.ID, Name: u.Name, MIME: u.MIME, Size: u.Size}
-		if _, err := attachImage(ctx, tx, a, i+1); err != nil {
-			return t, err
-		}
+	if _, err := attachUploads(ctx, tx, t, uploads, 1); err != nil {
+		return t, err
 	}
 	if err := tx.Commit(); err != nil {
 		return t, fmt.Errorf("create ticket: %w", err)
 	}
 	return t, nil
+}
+
+// attachUploads moves uploads (of t's project) into t's images, numbered
+// from first, and returns their numbers. It returns ErrNotFound for an
+// upload that is missing.
+func attachUploads(ctx context.Context, tx *sql.Tx, t domain.Ticket, uploads []string, first int) ([]int, error) {
+	ns := make([]int, 0, len(uploads))
+	for i, id := range uploads {
+		var u Upload
+		err := tx.QueryRowContext(ctx, `DELETE FROM uploads WHERE id = ? AND project_id = ? RETURNING name, mime, size`, id, t.ProjectID).
+			Scan(&u.Name, &u.MIME, &u.Size)
+		if err != nil {
+			return nil, notFound(err, "upload "+id)
+		}
+		a := domain.Artifact{ID: id, TicketID: t.ID, Name: u.Name, MIME: u.MIME, Size: u.Size}
+		if _, err := attachImage(ctx, tx, a, first+i); err != nil {
+			return nil, err
+		}
+		ns = append(ns, first+i)
+	}
+	return ns, nil
 }
 
 // AddTicketImage records a stored file as the ticket's next image.

@@ -363,7 +363,9 @@ func writeChangeRequests(line func(string, ...any), t domain.Ticket, goal string
 		}
 		line("%s", head)
 		line("")
-		line("%s", cr.Note)
+		// Quoted, so a heading in the note cannot open a section of the
+		// message.
+		line("%s", quote(cr.Note))
 		var refs []string
 		for _, n := range cr.Images {
 			if im, ok := images[n]; ok {

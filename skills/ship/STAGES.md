@@ -102,7 +102,7 @@ After review the user sent the ticket back with these change requests, typed in 
 
 ### Change request <n> — <date> [(latest)]
 
-<note, verbatim>
+> <note, quoted>
 
 Images sent with it: image <n>: .ship/<goal>/images/<n>.<ext>; …]
 

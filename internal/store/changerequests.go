@@ -30,19 +30,8 @@ func (s *Store) RequestChanges(ctx context.Context, t *domain.Ticket, note strin
 	if active+len(uploads) > domain.MaxTicketImages {
 		return cr, ErrTooManyImages
 	}
-	for _, id := range uploads {
-		var u Upload
-		err := tx.QueryRowContext(ctx, `DELETE FROM uploads WHERE id = ? AND project_id = ? RETURNING name, mime, size`, id, t.ProjectID).
-			Scan(&u.Name, &u.MIME, &u.Size)
-		if err != nil {
-			return cr, notFound(err, "upload "+id)
-		}
-		last++
-		a := domain.Artifact{ID: id, TicketID: t.ID, Name: u.Name, MIME: u.MIME, Size: u.Size}
-		if _, err := attachImage(ctx, tx, a, last); err != nil {
-			return cr, err
-		}
-		cr.Images = append(cr.Images, last)
+	if cr.Images, err = attachUploads(ctx, tx, *t, uploads, last+1); err != nil {
+		return cr, err
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(n), 0) + 1 FROM change_requests WHERE ticket_id = ?`, t.ID).Scan(&cr.N); err != nil {
 		return cr, fmt.Errorf("number change request: %w", err)

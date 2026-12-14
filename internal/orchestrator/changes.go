@@ -36,8 +36,8 @@ func (o *Orchestrator) RequestChanges(ctx context.Context, ticketID int64, in Ch
 	}
 	if problem := o.postChangeRequest(ctx, t, cr); problem != "" {
 		t, err = o.update(ctx, ticketID, func(c *domain.Ticket) error {
-			if c.Status != domain.StatusReady || c.Stage != domain.StageFix {
-				return errUnchanged // the fix run already started; its own note shows
+			if c.Stage != domain.StageFix || c.Status == domain.StatusFailed {
+				return errUnchanged // the fix is over; a later note says more
 			}
 			c.StatusNote = "changes requested; " + problem
 			return nil
