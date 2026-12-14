@@ -269,12 +269,16 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, map[string]bool{"deleted": true})
 }
 
+// boardDoneLimit is how many tickets, and how many jobs, Done shows on the
+// board: the newest ones. Older ones are not sent; the Manager finds them.
+const boardDoneLimit = 10
+
 func (s *Server) board(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
 	if err != nil {
 		return err
 	}
-	ts, err := s.Store.ProjectTickets(r.Context(), id)
+	ts, olderDone, err := s.Store.BoardTickets(r.Context(), id, boardDoneLimit)
 	if err != nil {
 		return err
 	}
@@ -285,7 +289,7 @@ func (s *Server) board(w http.ResponseWriter, r *http.Request) error {
 	for _, t := range ts {
 		cols[t.Status] = append(cols[t.Status], t)
 	}
-	return ok(w, map[string]any{"projectId": id, "columns": cols})
+	return ok(w, map[string]any{"projectId": id, "columns": cols, "doneLimit": boardDoneLimit, "olderDone": olderDone})
 }
 
 func (s *Server) createTicket(w http.ResponseWriter, r *http.Request) error {

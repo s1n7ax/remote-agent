@@ -60,7 +60,12 @@ func (s *Store) Ticket(ctx context.Context, id int64) (domain.Ticket, error) {
 }
 
 func (s *Store) tickets(ctx context.Context, where string, args ...any) ([]domain.Ticket, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+ticketCols+` FROM tickets WHERE `+where, args...)
+	return s.queryTickets(ctx, `SELECT `+ticketCols+` FROM tickets WHERE `+where, args...)
+}
+
+// queryTickets runs a query that selects ticketCols.
+func (s *Store) queryTickets(ctx context.Context, query string, args ...any) ([]domain.Ticket, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list tickets: %w", err)
 	}
@@ -84,6 +89,39 @@ const onBoard = `kind != '` + string(domain.KindManager) + `'`
 // conversations), most recently updated first.
 func (s *Store) ProjectTickets(ctx context.Context, projectID int64) ([]domain.Ticket, error) {
 	return s.tickets(ctx, onBoard+` AND project_id = ? ORDER BY updated_at DESC`, projectID)
+}
+
+// BoardTickets lists what a project's board shows, most recently updated
+// first: every ticket and job outside Done, and in Done only the newest
+// doneLimit tickets and, counted on their own, the newest doneLimit jobs.
+// older reports whether Done holds more tickets or jobs than that.
+func (s *Store) BoardTickets(ctx context.Context, projectID int64, doneLimit int) (ts []domain.Ticket, older bool, err error) {
+	// One statement, so a ticket that reaches Done meanwhile is not read twice.
+	// Each kind's Done fetches one more row than it shows, to tell whether
+	// older ones were left out.
+	done := `SELECT * FROM (SELECT ` + ticketCols + ` FROM tickets
+		WHERE kind = ? AND project_id = ? AND status = ? ORDER BY updated_at DESC, id DESC LIMIT ?)`
+	all, err := s.queryTickets(ctx, `SELECT `+ticketCols+` FROM tickets WHERE `+onBoard+` AND project_id = ? AND status != ?
+		UNION ALL `+done+` UNION ALL `+done+` ORDER BY updated_at DESC, id DESC`,
+		projectID, domain.StatusDone,
+		domain.KindTicket, projectID, domain.StatusDone, doneLimit+1,
+		domain.KindJob, projectID, domain.StatusDone, doneLimit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	ts = all[:0]
+	shown := map[domain.Kind]int{}
+	for _, t := range all {
+		if t.Status == domain.StatusDone {
+			if shown[t.Kind] == doneLimit {
+				older = true
+				continue
+			}
+			shown[t.Kind]++
+		}
+		ts = append(ts, t)
+	}
+	return ts, older, nil
 }
 
 // Conversations lists a project's Manager conversations of a stage
