@@ -156,6 +156,14 @@ _Avoid_: mockup, variant
 A dev server for a ticket or prototype, proxied to the user over the tailnet.
 _Avoid_: demo, staging
 
+**Request changes**:
+The user's action on an In review ticket that sends it back to work: a fix run changes the same branch and PR, and the ticket returns to In review through CI and testing with new proof.
+_Avoid_: send back, reject, reopen (a won't-do ticket is reopened)
+
+**Change request**:
+What the user sends with Request changes: a required note and optional ticket images, kept on the ticket in order with every earlier one; the note's text is also posted on the PR.
+_Avoid_: feedback, review comment (comments on GitHub are never read), revision
+
 **Verified SHA**:
 The PR head commit that passed final validation; only that commit may reach in review.
 
