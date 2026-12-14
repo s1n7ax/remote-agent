@@ -16,6 +16,7 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/skills"
 	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/remote-agent/internal/sysstat"
 )
 
 // Push is the push-notification side the API needs.
@@ -54,6 +55,9 @@ type Server struct {
 	OpenRouterConfigured func() bool
 	// RunTimeoutMinutes reads the default run time limit.
 	RunTimeoutMinutes func() int
+	// System reads the server's latest CPU, RAM and disk sample; nil means
+	// every value is unavailable.
+	System func() sysstat.Sample
 }
 
 // Handler returns the HTTP handler.

@@ -257,7 +257,7 @@ export type EventSourceFactory = (onEvent: (ev: ServerEvent) => void) => () => v
 
 /** Subscribes to /api/events; returns an unsubscribe function. EventSource reconnects by itself. */
 export const sseEvents: EventSourceFactory = (onEvent) => {
-  const kinds = ['ticket', 'run', 'run_event', 'board', 'conversation', 'draft'] as const;
+  const kinds = ['ticket', 'run', 'run_event', 'board', 'conversation', 'draft', 'system'] as const;
   let es: EventSource;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;

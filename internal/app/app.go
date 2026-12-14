@@ -25,6 +25,7 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/sandbox"
 	"github.com/s1n7ax/remote-agent/internal/skills"
 	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/remote-agent/internal/sysstat"
 )
 
 // Serve runs the app until ctx ends.
@@ -109,6 +110,12 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	orch := orchestrator.New(opts)
 	host.O = orch
 	go loadPiImageModels(ctx, cfg, orch, log)
+	// The header's CPU, RAM and disk readout: sampled once here, pushed to
+	// every open device.
+	sys := &sysstat.Sampler{Dir: cfg.DataDir, Log: log, Publish: func(s sysstat.Sample) {
+		orch.Bus().Publish(orchestrator.Message{Type: "system", Data: s})
+	}}
+	go sys.Run(ctx)
 
 	auth, err := loadAuth(ctx, st, cfg.LoginTokenFile)
 	if err != nil {
@@ -124,6 +131,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 			return err == nil && k != ""
 		},
 		RunTimeoutMinutes: func() int { return cfg.RunTimeoutMinutes },
+		System:            sys.Latest,
 	}
 
 	servers := []*http.Server{

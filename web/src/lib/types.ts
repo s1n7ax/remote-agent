@@ -421,6 +421,19 @@ export interface AppState {
   /** Waiting on you: per project id, the count of tickets and jobs in each waiting status (absent = 0). */
   waiting: Record<number, Partial<Record<WaitingStatus, number>>>;
   notifyEvents: Record<NotifyEvent, boolean>;
+  /** The server's latest CPU, RAM and disk reading, shown in the header. */
+  system: SystemSample;
+}
+
+/** One reading of the server's load; null when that value could not be read. */
+export interface SystemSample {
+  /** Whole-machine CPU use over the last interval, percent. */
+  cpu: number | null;
+  /** Memory in use (cache that can be dropped counts as free), percent. */
+  ram: number | null;
+  /** Bytes used and total on the file system holding the app's data. */
+  diskUsed: number | null;
+  diskTotal: number | null;
 }
 
 export type CIState = 'pending' | 'success' | 'failure' | 'none';
@@ -640,4 +653,6 @@ export type ServerEvent =
   /** A Manager conversation changed; no data when it was deleted. */
   | { type: 'conversation'; projectId: number; ticketId: number; data?: Ticket }
   /** A ticket draft of conversation ticketId was added or changed. */
-  | { type: 'draft'; projectId: number; ticketId: number; data: TicketDraft };
+  | { type: 'draft'; projectId: number; ticketId: number; data: TicketDraft }
+  /** A new server load reading, about every 10 s; not tied to a project. */
+  | { type: 'system'; projectId?: undefined; ticketId?: undefined; data: SystemSample };

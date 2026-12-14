@@ -4,6 +4,7 @@
   import MoreSheet, { type NavItem } from './components/MoreSheet.svelte';
   import ProjectSwitcher from './components/ProjectSwitcher.svelte';
   import ReadAloud from './components/ReadAloud.svelte';
+  import SystemStats from './components/SystemStats.svelte';
   import WaitingCounts from './components/WaitingCounts.svelte';
   import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
@@ -102,6 +103,7 @@
     <Icon name="chevron" size={16} />
     <span class="elsewhere" title="Waiting on you in other projects"><WaitingCounts counts={elsewhere} compact /></span>
   </button>
+  {#if app.state}<SystemStats sample={app.state.system} />{/if}
   <nav class="topnav" aria-label="Main">
     {#each nav as n (n.name)}
       <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}>{n.label}</a>
@@ -201,6 +203,8 @@
     font-size: 1rem;
     cursor: pointer;
     min-width: 0;
+    /* Phones: the project name gives way to the server load. */
+    flex: 0 1 auto;
   }
   .elsewhere {
     display: inline-flex;
@@ -223,7 +227,6 @@
   .topnav {
     display: none;
     gap: 4px;
-    margin-left: auto;
   }
   .topnav a {
     padding: 8px 12px;
