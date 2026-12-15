@@ -95,7 +95,12 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await sheet.getByRole('button', { name: 'Add project' }).click();
   await sheet.getByRole('radio', { name: 'other' }).check();
   await sheet.getByRole('button', { name: 'Add project' }).click();
-  await expect(page.getByRole('banner').getByRole('button', { name: /other/ })).toBeVisible();
+  // The switcher's name also holds "Waiting on you in other projects", so
+  // match the project name at its start, and wait for the add to land on
+  // e2e/other's board before going anywhere else.
+  await expect(page.getByRole('banner').getByRole('button', { name: /^other/ })).toBeVisible();
+  const otherId = (await (await request.get('/api/projects', { headers })).json()).find((p: { repo: string }) => p.repo === 'e2e/other').id;
+  await expect(page).toHaveURL(new RegExp(`#/p/${otherId}/board$`));
   const state = (await (await request.get(`${GH}/_control/state`)).json()) as Record<string, { tokens: Record<string, number> }>;
   expect(Object.keys(state['e2eorg/app'].tokens)).toEqual(['org-token']);
   expect(Object.keys(state['e2e/other'].tokens)).toEqual(['fake-token']);
