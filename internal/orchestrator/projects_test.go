@@ -169,3 +169,38 @@ func TestDeletingProjectStartsNothing(t *testing.T) {
 	h.o.Kick()
 	h.nextRun()
 }
+
+// A run still starting (cloning into the project's folder) holds the delete
+// back until it is through, so it cannot recreate the folder afterwards.
+func TestDeleteProjectWaitsForStartingRun(t *testing.T) {
+	h := newHarness(t)
+	h.newTicket(domain.Ticket{})
+	h.nextRun()
+	h.o.mu.Lock()
+	h.o.launching[h.project.ID]++ // a second run inside startRun
+	h.o.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- h.o.DeleteProject(h.ctx, h.project.ID) }()
+	select {
+	case err := <-done:
+		t.Fatalf("delete finished while a run was starting: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if _, err := os.Stat(h.o.projectDir(h.project.ID)); err != nil {
+		t.Fatalf("folder moved while a run was starting: %v", err)
+	}
+	h.o.mu.Lock()
+	delete(h.o.launching, h.project.ID)
+	h.o.mu.Unlock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(waitFor):
+		t.Fatal("delete never finished")
+	}
+	if _, err := os.Stat(h.o.projectDir(h.project.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("folder left: %v", err)
+	}
+}

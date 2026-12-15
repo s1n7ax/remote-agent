@@ -110,7 +110,10 @@ type Orchestrator struct {
 	byRun    map[int64]*activeRun
 	starting map[int64]bool // conversations whose reply is starting
 	deleting map[int64]bool // projects being deleted: nothing new starts
-	draining bool
+	// launching counts, by project, the runs inside startRun: they write
+	// into the project's folder before they are active.
+	launching map[int64]int
+	draining  bool
 	// runCtx is Run's context: runs the API starts (Manager replies) live
 	// on it, not on the request that asked.
 	runCtx context.Context
@@ -149,14 +152,15 @@ func New(o Options) *Orchestrator {
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
 		skills: o.Skills, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke,
-		kick:     make(chan struct{}, 1),
-		browser:  make(chan struct{}, 1),
-		active:   map[int64]*activeRun{},
-		byRun:    map[int64]*activeRun{},
-		starting: map[int64]bool{},
-		deleting: map[int64]bool{},
-		lastCI:   map[int64]time.Time{},
-		repoMu:   map[int64]*sync.Mutex{},
+		kick:      make(chan struct{}, 1),
+		browser:   make(chan struct{}, 1),
+		active:    map[int64]*activeRun{},
+		byRun:     map[int64]*activeRun{},
+		starting:  map[int64]bool{},
+		deleting:  map[int64]bool{},
+		launching: map[int64]int{},
+		lastCI:    map[int64]time.Time{},
+		repoMu:    map[int64]*sync.Mutex{},
 	}
 }
 

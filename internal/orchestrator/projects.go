@@ -55,6 +55,13 @@ func (o *Orchestrator) projectRunsLocked(projectID int64) []*activeRun {
 	return out
 }
 
+// launchingFor counts the project's runs inside startRun.
+func (o *Orchestrator) launchingFor(projectID int64) int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.launching[projectID]
+}
+
 // isDeleting reports whether the project is being deleted.
 func (o *Orchestrator) isDeleting(projectID int64) bool {
 	o.mu.Lock()
@@ -96,6 +103,14 @@ func (o *Orchestrator) DeleteProject(ctx context.Context, id int64) error {
 		}
 	}
 	deadline := time.Now().Add(projectStopTimeout)
+	// A run still starting writes into the folder; once it is through it
+	// is either among runs (stopped above) or gave up on seeing the mark.
+	for o.launchingFor(id) > 0 {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: a run of the project is still starting; nothing was deleted, try again", ErrBusy)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	for _, ar := range runs {
 		if !o.waitStopped(ar.ticket.ID, deadline) {
 			return fmt.Errorf("%w: the run of #%d did not stop within %s; nothing was deleted, try again",
