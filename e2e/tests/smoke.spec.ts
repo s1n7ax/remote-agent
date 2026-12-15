@@ -56,7 +56,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   // Settings shows one tab at a time; each tab has its own link.
   const settingsTabs = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(page).toHaveURL(/#\/settings\/accounts$/); // plain #/settings opens Accounts
-  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Projects', 'Notifications', 'Appearance']);
+  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Project', 'Notifications', 'Appearance']);
   await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
   const headings = page.locator('main h2');
   await expect(headings).toHaveText(['Claude accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
@@ -105,17 +105,17 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(Object.keys(state['e2eorg/app'].tokens)).toEqual(['org-token']);
   expect(Object.keys(state['e2e/other'].tokens)).toEqual(['fake-token']);
 
-  // Delete e2e/other from its section in Settings → Projects: the sheet
-  // says what goes, Delete stays off until the exact name is typed, and the
-  // app lands on the remaining project's board. GitHub is not touched.
+  // Delete e2e/other from Settings → Project, which shows only the project
+  // open now (e2e/other, just added), not every project. The sheet says what
+  // goes, Delete stays off until the exact name is typed, and the app lands
+  // on the remaining project's board. GitHub is not touched.
   // Every write GitHub has seen (issues, PRs, comments, merges); reads only count calls.
   const writes = async () =>
     JSON.stringify(Object.values((await (await request.get(`${GH}/_control/state`)).json()) as Record<string, object>).map((r) => ({ ...r, tokens: undefined })));
   const before = await writes();
-  await page.goto('/#/settings/projects');
-  await expect(headings).toHaveText(['app', 'other']);
-  const other = page.locator('section').filter({ has: page.getByRole('heading', { name: 'other' }) });
-  await other.getByRole('button', { name: 'Delete project' }).click();
+  await page.goto('/#/settings/project');
+  await expect(headings).toHaveText(['other']);
+  await page.getByRole('button', { name: 'Delete project' }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete other?' });
   await expect(confirm.getByText("This can't be undone.")).toBeVisible();
   await expect(confirm.getByText('0 tickets, 0 jobs, 0 schedules and 0 Manager conversations')).toBeVisible();

@@ -130,7 +130,7 @@
   {:else if !app.state}
     <div class="page"><p class="muted">Loading…</p></div>
   {:else if route.name === 'settings'}
-    <Settings tab={route.tab} />
+    <Settings tab={route.tab} project={fallback} />
   {:else if route.name === 'skills'}
     <Skills skill={route.skill} file={route.file} />
   {:else if 'projectId' in route && !project}

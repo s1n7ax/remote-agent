@@ -4,7 +4,7 @@ import type { Account, GitHubToken } from './types';
 export const SETTINGS_TABS = [
   { id: 'accounts', label: 'Accounts', hint: 'Claude, GitHub, OpenRouter' },
   { id: 'runs', label: 'Runs', hint: 'Agent config repo, limits' },
-  { id: 'projects', label: 'Projects', hint: 'Time limit, delete' },
+  { id: 'project', label: 'Project', hint: 'Time limit, delete' },
   { id: 'notifications', label: 'Notifications', hint: 'Push to this device' },
   { id: 'appearance', label: 'Appearance', hint: 'Theme' },
 ] as const;
