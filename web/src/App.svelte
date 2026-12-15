@@ -58,6 +58,12 @@
     app.load();
   });
 
+  // The project on screen was deleted (here or on another device): go to
+  // another project's board, or the empty "add a project" state.
+  $effect(() => {
+    if ('projectId' in route && app.deleted.includes(route.projectId)) router.go({ name: 'home' }, true);
+  });
+
   // A project added elsewhere (another device, the API) is not in the loaded
   // state yet: reload once per unknown id before showing "not found".
   let reloadedFor = -1;

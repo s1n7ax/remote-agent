@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { accountProblems, SETTINGS_TABS, settingsTab } from './settings';
+import { accountProblems, count, nameMatches, SETTINGS_TABS, settingsTab } from './settings';
 import { href, parse } from './routes';
 import type { Account, GitHubToken } from './types';
 
 describe('settings tabs', () => {
-  it('has Accounts, Runs, Notifications and Appearance, in that order', () => {
-    expect(SETTINGS_TABS.map((t) => t.label)).toEqual(['Accounts', 'Runs', 'Notifications', 'Appearance']);
+  it('has Accounts, Runs, Projects, Notifications and Appearance, in that order', () => {
+    expect(SETTINGS_TABS.map((t) => t.label)).toEqual(['Accounts', 'Runs', 'Projects', 'Notifications', 'Appearance']);
   });
   it('opens the named tab, and Accounts for none or an unknown one', () => {
     expect(settingsTab('runs')).toBe('runs');
+    expect(settingsTab('projects')).toBe('projects');
     expect(settingsTab('appearance')).toBe('appearance');
     expect(settingsTab(undefined)).toBe('accounts');
     expect(settingsTab('')).toBe('accounts');
@@ -37,5 +38,27 @@ describe('accountProblems', () => {
   });
   it('counts a token expiring within 7 days and an account nearing its limit as warnings', () => {
     expect(accountProblems([token({ expiresAt: iso(now + 6 * day) })], [account({ warning: true })], now)).toEqual({ blocking: 0, warnings: 2 });
+  });
+});
+
+describe('nameMatches', () => {
+  it('accepts the exact name, ignoring spaces at the ends', () => {
+    expect(nameMatches('my-app', 'my-app')).toBe(true);
+    expect(nameMatches('  my-app ', 'my-app')).toBe(true);
+  });
+  it('refuses a partial, different or differently cased name, and an empty one', () => {
+    expect(nameMatches('my-ap', 'my-app')).toBe(false);
+    expect(nameMatches('My-App', 'my-app')).toBe(false);
+    expect(nameMatches('other', 'my-app')).toBe(false);
+    expect(nameMatches('', 'my-app')).toBe(false);
+    expect(nameMatches(' ', ' ')).toBe(false);
+  });
+});
+
+describe('count', () => {
+  it('names one and many', () => {
+    expect(count(1, 'ticket')).toBe('1 ticket');
+    expect(count(0, 'ticket')).toBe('0 tickets');
+    expect(count(2, 'Manager conversation')).toBe('2 Manager conversations');
   });
 });

@@ -10,6 +10,7 @@ import type {
   Conversation,
   ConversationDetail,
   ConversationInput,
+  DeleteSummary,
   GitHubRepoGroup,
   GitHubToken,
   GitHubView,
@@ -131,6 +132,7 @@ export const api = {
   createProject: (p: ProjectInput) => call<Project>('POST', '/api/projects', p),
   updateProject: (id: number, p: Partial<ProjectInput>) => call<Project>('PATCH', `/api/projects/${id}`, p),
   deleteProject: (id: number) => call<Done<'deleted'>>('DELETE', `/api/projects/${id}`),
+  deleteSummary: (id: number) => call<DeleteSummary>('GET', `/api/projects/${id}/delete-summary`),
   board: (projectId: number) => call<Board>('GET', `/api/projects/${projectId}/board`),
 
   // tickets

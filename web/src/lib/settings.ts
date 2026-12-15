@@ -3,7 +3,8 @@ import type { Account, GitHubToken } from './types';
 /** The Settings page's tabs, in order; the first one opens when the link names none. */
 export const SETTINGS_TABS = [
   { id: 'accounts', label: 'Accounts', hint: 'Claude, GitHub, OpenRouter' },
-  { id: 'runs', label: 'Runs', hint: 'Agent config repo, limits, time limit' },
+  { id: 'runs', label: 'Runs', hint: 'Agent config repo, limits' },
+  { id: 'projects', label: 'Projects', hint: 'Time limit, delete' },
   { id: 'notifications', label: 'Notifications', hint: 'Push to this device' },
   { id: 'appearance', label: 'Appearance', hint: 'Theme' },
 ] as const;
@@ -32,3 +33,9 @@ export function accountProblems(tokens: GitHubToken[], accounts: Account[], nowM
     warnings: tokens.filter((t) => !t.broken && expiresSoon(t, nowMs)).length + accounts.filter((a) => !atLimit(a, nowMs) && a.warning).length,
   };
 }
+
+/** The delete confirmation's typed name matches the project's: exact and case-sensitive, spaces at the ends ignored. */
+export const nameMatches = (typed: string, name: string) => typed.trim() === name.trim() && name.trim() !== '';
+
+/** "1 ticket", "3 tickets": a count with its noun. */
+export const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;

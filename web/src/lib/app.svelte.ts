@@ -82,6 +82,7 @@ class App {
     subscribe((ev) => {
       if (ev.type === 'board' || ev.type === 'ticket') soon();
       else if (ev.type === 'system' && this.state) this.state.system = ev.data;
+      else if (ev.type === 'projects') this.dropProject(ev.projectId);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') soon();
@@ -105,6 +106,17 @@ class App {
   /** A project's waiting-on-you counts. */
   waiting(projectId: number): StatusCounts {
     return this.state?.waiting[projectId] ?? {};
+  }
+
+  /** Projects deleted while the app was open; a screen showing one leaves it. */
+  deleted = $state<number[]>([]);
+
+  /** Forgets a deleted project (this device deleted it, or another one did). */
+  dropProject(id: number): void {
+    if (!this.deleted.includes(id)) this.deleted.push(id);
+    if (!this.state) return;
+    this.state.projects = this.state.projects.filter((p) => p.id !== id);
+    delete this.state.waiting[id];
   }
 
   project(id: number): Project | undefined {

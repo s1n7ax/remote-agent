@@ -56,7 +56,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   // Settings shows one tab at a time; each tab has its own link.
   const settingsTabs = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(page).toHaveURL(/#\/settings\/accounts$/); // plain #/settings opens Accounts
-  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Notifications', 'Appearance']);
+  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Projects', 'Notifications', 'Appearance']);
   await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
   const headings = page.locator('main h2');
   await expect(headings).toHaveText(['Claude accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
@@ -64,7 +64,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await page.getByPlaceholder('Max — personal').fill('Unsaved label');
   await settingsTabs.getByRole('link', { name: 'Runs' }).click();
   await expect(page).toHaveURL(/#\/settings\/runs$/);
-  await expect(headings).toHaveText(['Agent config repo', 'Limits', 'Run time limit']);
+  await expect(headings).toHaveText(['Agent config repo', 'Limits']);
   await page.goBack();
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
   await expect(page.getByPlaceholder('Max — personal')).toHaveValue('Unsaved label');
@@ -100,14 +100,46 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(Object.keys(state['e2eorg/app'].tokens)).toEqual(['org-token']);
   expect(Object.keys(state['e2e/other'].tokens)).toEqual(['fake-token']);
 
+  // Delete e2e/other from its section in Settings → Projects: the sheet
+  // says what goes, Delete stays off until the exact name is typed, and the
+  // app lands on the remaining project's board. GitHub is not touched.
+  // Every write GitHub has seen (issues, PRs, comments, merges); reads only count calls.
+  const writes = async () =>
+    JSON.stringify(Object.values((await (await request.get(`${GH}/_control/state`)).json()) as Record<string, object>).map((r) => ({ ...r, tokens: undefined })));
+  const before = await writes();
+  await page.goto('/#/settings/projects');
+  await expect(headings).toHaveText(['app', 'other']);
+  const other = page.locator('section').filter({ has: page.getByRole('heading', { name: 'other' }) });
+  await other.getByRole('button', { name: 'Delete project' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete other?' });
+  await expect(confirm.getByText("This can't be undone.")).toBeVisible();
+  await expect(confirm.getByText('0 tickets, 0 jobs, 0 schedules and 0 Manager conversations')).toBeVisible();
+  await expect(confirm.getByText('No run is working right now')).toBeVisible();
+  await expect(confirm.getByText(/Work that was never pushed is lost/)).toBeVisible();
+  await expect(confirm.getByText(/GitHub is not touched/)).toBeVisible();
+  const remove = confirm.getByRole('button', { name: 'Delete project' });
+  await expect(remove).toBeDisabled();
+  await confirm.getByRole('textbox').fill('othe');
+  await expect(remove).toBeDisabled();
+  await confirm.getByRole('textbox').fill('Other');
+  await expect(remove).toBeDisabled();
+  await confirm.getByRole('textbox').fill('other');
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect(page.getByRole('banner').getByRole('button', { name: /app/ })).toBeVisible();
+  await expect(page).toHaveURL(/#\/p\/\d+\/board$/);
+  const names = (await (await request.get('/api/projects', { headers })).json()).map((p: { name: string }) => p.name);
+  expect(names).toEqual(['app']);
+  expect(await writes()).toBe(before);
+
   // The demo project (fake agent) via the API.
 
   const res = await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } });
   expect(res.ok()).toBeTruthy();
   const project = await res.json();
 
-  // A hash-only goto keeps the page that just added e2e/other through the UI,
-  // and that page could still move back to e2e/other's board after the demo
+  // A hash-only goto keeps the page that just deleted e2e/other through the
+  // UI, and that page could still move back to e2e/app's board after the demo
   // board showed (CI created the ticket there). Reload on the demo board so
   // the ticket is created from a fresh page, then wait for that board.
   await page.goto(`/#/p/${project.id}/board`);
