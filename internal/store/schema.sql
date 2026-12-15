@@ -212,6 +212,17 @@ CREATE TABLE IF NOT EXISTS ticket_images (
 	PRIMARY KEY (ticket_id, n)
 );
 
+-- What the user asked to change on a ticket in review, oldest first. images
+-- holds the numbers of the ticket images sent with it (a JSON array).
+CREATE TABLE IF NOT EXISTS change_requests (
+	ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+	n INTEGER NOT NULL,
+	note TEXT NOT NULL,
+	images TEXT NOT NULL DEFAULT '[]',
+	created_at TIMESTAMP NOT NULL,
+	PRIMARY KEY (ticket_id, n)
+);
+
 -- Problems the Manager's board checks reported, one row per problem key.
 -- A key a check no longer reports is deleted, so the problem notifies again
 -- if it comes back.

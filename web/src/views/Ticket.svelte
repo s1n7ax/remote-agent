@@ -12,8 +12,11 @@
   import ProofTab from '../components/ProofTab.svelte';
   import Prototypes from '../components/Prototypes.svelte';
   import QuestionsTab from '../components/QuestionsTab.svelte';
+  import RequestChangesButton from '../components/RequestChangesButton.svelte';
+  import Gallery from '../components/Gallery.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { api, subscribe } from '../lib/api';
+  import { inReview, requestImages } from '../lib/changes';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
@@ -43,6 +46,7 @@
       d.prototypes ??= [];
       d.links ??= [];
       d.images ??= [];
+      d.changeRequests ??= [];
       detail = d;
       error = null;
     } catch (e) {
@@ -177,6 +181,8 @@
     if ((tab === 'pr' || (tab === 'proof' && proofAllowsMerge(detail?.proof))) && detail?.ticket.pr) loadPr();
   });
   const proofMerge = $derived(proofOffersMerge(detail?.proof, detail?.ticket.pr, pr));
+  // Merge and Request changes are offered only while the ticket is In review.
+  const reviewing = $derived(!!t && inReview(t));
   const onmerged = () => (load(), loadPr());
 
   // The ID badge says "Copied" for a moment after a copy.
@@ -215,6 +221,12 @@
       detail.ticket = res;
       load();
     }
+  }
+
+  function changesSent(res: Ticket) {
+    if (!detail) return;
+    detail.ticket = res;
+    load();
   }
 
   async function patch(v: { agent: Ticket['agent']; model: string; effort: string }) {
@@ -265,6 +277,12 @@
 </script>
 
 <svelte:document {onpaste} />
+
+{#snippet requestChanges()}
+  {#if reviewing && detail}
+    <RequestChangesButton ticket={detail.ticket} images={detail.images.length} onsent={changesSent} />
+  {/if}
+{/snippet}
 
 {#snippet notMerged()}
   <p class="note bad">Not merged yet: {unmerged.map(ticketRef).join(', ')}, which this ticket depends on. Merging is still your call.</p>
@@ -369,12 +387,15 @@
       <LogTab {ticketId} runs={detail.runs} />
     {:else if tab === 'proof'}
       <ProofTab proof={detail.proof}>
-        {#if proofMerge && pr}
+        {#if reviewing}
           <section class="panel" aria-label="Merge">
-            {#if unmerged.length}{@render notMerged()}{/if}
+            {#if proofMerge && pr && unmerged.length}{@render notMerged()}{/if}
             <div class="row wrap">
-              <CiBadge pr={pr.number} ci={pr.ci} />
-              <MergeButton {pr} projectId={project.id} {onmerged} />
+              {#if proofMerge && pr}
+                <CiBadge pr={pr.number} ci={pr.ci} />
+                <MergeButton {pr} projectId={project.id} {onmerged} />
+              {/if}
+              {@render requestChanges()}
             </div>
           </section>
         {/if}
@@ -392,12 +413,31 @@
         <h2>Decisions</h2>
         {#if t.decisions}<Markdown src={t.decisions} />{:else}<p class="muted">Written during the design stage.</p>{/if}
       </section>
+      {#if detail.changeRequests.length}
+        <section class="panel" aria-label="Change requests">
+          <h2>Change requests</h2>
+          <ol class="changes">
+            {#each detail.changeRequests as cr (cr.n)}
+              {@const ims = requestImages(cr, detail.images)}
+              <li>
+                <p class="small muted">Change request {cr.n} · sent {clock(cr.createdAt)}</p>
+                <Markdown src={cr.note} />
+                {#if ims.length}
+                  <Gallery ids={ims.map((im) => im.artifactId)} numbers={ims.map((im) => im.n)} label="Image" aspect="1" min="84px" />
+                {/if}
+              </li>
+            {/each}
+          </ol>
+        </section>
+      {/if}
     {:else if tab === 'pr'}
       {#if !t.pr}
         <div class="empty"><p>No pull request yet.</p><p class="small">The build stage opens a draft PR.</p></div>
       {:else if pr}
         {#if unmerged.length}{@render notMerged()}{/if}
-        <PrPanel {pr} projectId={project.id} {onmerged} />
+        <PrPanel {pr} projectId={project.id} {onmerged} merge={reviewing}>
+          {#snippet actions()}{@render requestChanges()}{/snippet}
+        </PrPanel>
       {:else if prError}
         <div class="empty">
           <p>{prError}</p>
@@ -604,6 +644,21 @@
     font-weight: 600;
     display: inline-grid;
     place-items: center;
+  }
+  .changes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 16px;
+  }
+  .changes li {
+    display: grid;
+    gap: 8px;
+  }
+  .changes li + li {
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
   }
   .idea {
     white-space: pre-wrap;

@@ -175,8 +175,12 @@ func (s *Store) TicketsByStatus(ctx context.Context, statuses ...domain.Status) 
 
 // UpdateTicket writes every mutable field of t.
 func (s *Store) UpdateTicket(ctx context.Context, t *domain.Ticket) error {
+	return updateTicket(ctx, s.db, t)
+}
+
+func updateTicket(ctx context.Context, db execer, t *domain.Ticket) error {
 	t.UpdatedAt = now()
-	_, err := s.db.ExecContext(ctx, `UPDATE tickets SET title=?, idea=?, status=?, stage=?, agent=?, model=?,
+	_, err := db.ExecContext(ctx, `UPDATE tickets SET title=?, idea=?, status=?, stage=?, agent=?, model=?,
 		effort=?, prototypes=?, issue=?, branch=?, pr=?, verified_sha=?, requirement=?, decisions=?, status_note=?, start_at=?,
 		wait_until=?, fix_rounds=?, fix_trigger=?, spend_usd=?, spend_cap_usd=?, job_prompt=?, wont_do_at=?,
 		wont_do_reason=?, wont_do_closed_issue=?, wont_do_closed_pr=?, updated_at=? WHERE id=?`,

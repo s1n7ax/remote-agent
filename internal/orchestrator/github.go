@@ -48,7 +48,8 @@ type GitHub interface {
 	// reason its state_reason (completed | not_planned | reopened, "" for
 	// GitHub's default).
 	SetIssueState(ctx context.Context, repo string, number int, state, reason string) error
-	// UpsertComment edits the comment containing marker, or creates one.
+	// UpsertComment edits the comment containing marker, or creates one; an
+	// empty marker always creates a new comment.
 	UpsertComment(ctx context.Context, repo string, number int, marker, body string) error
 	CreatePull(ctx context.Context, repo, head, base, title, body string, draft bool) (number int, url string, err error)
 	UpdatePullBody(ctx context.Context, repo string, number int, body string) error

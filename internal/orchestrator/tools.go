@@ -71,6 +71,9 @@ type TicketContext struct {
 	// Images are the ticket's current images; a run gets them as files in
 	// .ship/<goal>/images/.
 	Images []domain.TicketImage `json:"images"`
+	// ChangeRequests are what the user asked to change after review, oldest
+	// first.
+	ChangeRequests []domain.ChangeRequest `json:"changeRequests"`
 	// linkDocs holds, by ticket id, the file each dependency and related
 	// ticket gets under .ship/<goal>/links/.
 	linkDocs map[int64]string
@@ -111,7 +114,11 @@ func (o *Orchestrator) ticketContext(ctx context.Context, id int64) (TicketConte
 	if err != nil {
 		return tc, err
 	}
-	tc = TicketContext{Ticket: t, Project: p, Rounds: rds, Prototypes: ps, Links: links, Images: ims}
+	crs, err := o.st.ChangeRequests(ctx, id)
+	if err != nil {
+		return tc, err
+	}
+	tc = TicketContext{Ticket: t, Project: p, Rounds: rds, Prototypes: ps, Links: links, Images: ims, ChangeRequests: crs}
 	if proof, ok, err := o.st.LatestProof(ctx, id); err == nil && ok {
 		tc.Proof = &proof
 	}

@@ -27,7 +27,7 @@ design    run      requirement + glossary/ADRs, decisions  → round 2 → user 
                    ↳ prototypes, only when asked
 build     run      implement, validate, review, fix, simplify, push, draft PR
 ci        app      waits until every check finished — no agent runs; red → fix, green → ready for testing
-fix       run      red CI, a merge conflict or failed testing; fix, review, simplify, push → ci again (max 2)
+fix       run      red CI, a merge conflict, failed testing or a change request; fix, review, simplify, push → ci again (max 2)
 verify    run      ready for testing: final validation + /verify, verdict → PASS: app marks the PR ready → user merges
                                                                           FAIL: app sends the ticket to fix
 job       run      a scheduled job's prompt, once
@@ -118,17 +118,18 @@ A mid-build surprise that only the user can decide: commit what is done (no push
 
 ## Stage: fix
 
-The prompt says why: a red CI run (with the failing checks), a merge conflict with the base branch, or a failed verify (with its report). Its `## Requirement` section is the original requirement: every fix serves it.
+The prompt says why: a red CI run (with the failing checks), a merge conflict with the base branch, a failed verify (with its report), or a change request the user sent from In review. Its `## Requirement` section is the original requirement: every fix serves it, and so does every change request under `## Change requests`.
 
 - **Red CI.** Read `ci_status()` and `ci_logs(check)` for each failing check. Reproduce the failure locally with the same command CI runs, fix the cause — never the check — and rerun the command until it passes.
 - **Merge conflict.** `git merge origin/<base>` on the goal branch, resolve every conflict keeping both sides' intent (the requirement decides when they clash), and commit the merge. Never rebase or force-push a pushed branch.
 - **Failed verify.** Read the report's problems in the prompt, reproduce each one, and fix its cause in the code — never the test.
+- **Change request** (kind `change_request`). Do the latest change request in `## Change requests`; the earlier ones are done and must stay done. Its images are listed with it. When it asks for something beyond the requirement, build nothing yet: push nothing, submit a `follow_up` round whose first question is a `confirm` holding the full updated requirement as its `context`, and `stage_done`. After a yes, `submit_requirement` the updated requirement, then do the change. A plain fix needs no questions. Change requests come only from the app: never read review comments on the PR for the task.
 
 When the fix changed code, follow `/implement`'s Review, Fix and Simplify steps on the fix's changes, in this session. Then run the gate until green, `push_branch()`, and `stage_done(summary)`: the cause, the fix, the review findings fixed vs skipped, and the commands that now pass. The app waits for CI again. A failure you cannot fix without the user (a missing secret, a flaky external service, a requirement that cannot pass CI): submit a `follow_up` round instead of guessing, and end the run.
 
 ## Stage: verify
 
-The ticket is Ready for testing: CI is green on the PR head. This run is the checker. You never saw how the work was done; the requirement in the prompt is the source of truth, and nothing beyond what the documents say. You report; you never fix: never edit, commit or push project code in a verify run, and write only reports, screenshots and throwaway state. Never mark an item PASS without evidence you gathered in this run (for `/verify`, a screenshot you took and looked at).
+The ticket is Ready for testing: CI is green on the PR head. This run is the checker. You never saw how the work was done; the requirement in the prompt is the source of truth, and nothing beyond what the documents say. When the prompt has `## Change requests`, the latest one is checked as acceptance criteria alongside the requirement (the earlier ones still hold), and the proof reports on it. You report; you never fix: never edit, commit or push project code in a verify run, and write only reports, screenshots and throwaway state. Never mark an item PASS without evidence you gathered in this run (for `/verify`, a screenshot you took and looked at).
 
 1. **Final validation** — in this session (below). Write its report.
 2. **`/verify`** — in this session: read `<skills>/verify/SKILL.md` and follow it in full. Its report and screenshots go under `.ship/<goal>/verify/`.

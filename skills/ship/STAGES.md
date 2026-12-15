@@ -86,13 +86,25 @@ Round <n> (<purpose>) — full tree and answers: .ship/<goal>/rounds/<n>.json
 
 [## Trigger
 
-- kind: ci_failed | conflict | verify_failed
+- kind: ci_failed | conflict | verify_failed | change_request
 - head: <sha>
 - failing checks: <name> (<conclusion>), …
-- fix round: <1|2> of 2
+- fix round: <1|2> of 2                     [not for change_request]
 [Last verification report (FAIL):
 
 <the proof's report>]]
+
+[## Change requests
+
+After review the user sent the ticket back with these change requests, typed in the app (oldest first). They add to the requirement; a later one never undoes an earlier one unless it says so.
+<fix, kind change_request: do the latest now; beyond the requirement → follow_up round with the updated requirement as a confirm, push nothing>
+<verify: check the latest as acceptance criteria alongside the requirement>
+
+### Change request <n> — <date> [(latest)]
+
+> <note, quoted>
+
+Images sent with it: image <n>: .ship/<goal>/images/<n>.<ext>; …]
 
 [## Job
 
@@ -115,6 +127,8 @@ Round <n> (<purpose>) — full tree and answers: .ship/<goal>/rounds/<n>.json
 Answers list visible questions only, in tree order; a hidden question's answer is never sent.
 
 `## Linked tickets` is sent to every non-job stage when the ticket has dependencies or related tickets. A ticket runs no stage while a dependency is not merged, so every listed dependency is `done`. `update from base` is set on the first run after a dependency that was added once the goal branch existed has merged, in any stage.
+
+`## Change requests` is sent to `fix` and `verify` runs of a ticket the user sent back from In review with Request changes, listing every one of them. They come only from the app, never from comments on the PR (ADR 0015). A change request's fix run gets the kind `change_request` and a fresh budget of 2 fix rounds for the red CI or failed verify that may follow it.
 
 `## Images` is sent to every stage of a ticket that has images, never to a job. Numbers are never reused: after image 2 of 3 is removed the list is 1 and 3. An image added while a run is working reaches the next run only.
 
@@ -150,6 +164,7 @@ A run ends with its turn: the app starts Claude runs with background tasks disab
 | `ci`      | no run: the app polls until every check finished                                         | any check failed → `ready(fix)`; all green → `ready_for_testing(verify)`             |
 | `fix`     | `push_branch`                                                                           | `waiting` (CI); after 2 fix rounds still red → `failed`                              |
 | `verify`  | `submit_proof(verdict)`, `update_pr` on PASS                                             | PASS: app marks the PR ready, waits for CI once more → `in_review`; FAIL → `ready(fix)` |
+| `in_review` | no run: the user merges, or taps Request changes                                      | Request changes → `ready(fix)` with kind `change_request`; the verified commit is cleared |
 | `job`     | anything the job needs                                                                  | `done`                                                                               |
 
 - **A `follow_up` round** (`submit_questions` with `purpose: follow_up`) from any stage → `needs_input`, then `ready(<same stage>)` with `resumed: follow_up answered`.

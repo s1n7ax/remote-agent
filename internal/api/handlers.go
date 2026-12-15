@@ -346,7 +346,12 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := map[string]any{"ticket": t, "rounds": rounds, "runs": runs, "prototypes": protos, "links": links, "images": images}
+	changes, err := s.Store.ChangeRequests(ctx, id)
+	if err != nil {
+		return err
+	}
+	out := map[string]any{"ticket": t, "rounds": rounds, "runs": runs, "prototypes": protos, "links": links, "images": images,
+		"changeRequests": changes}
 	if d, found, err := s.Store.DraftOf(ctx, id); err != nil {
 		return err
 	} else if found {
@@ -476,6 +481,22 @@ func (s *Server) wontDo(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	t, err := s.Orch.WontDo(r.Context(), id, in.Reason)
+	if err != nil {
+		return err
+	}
+	return ok(w, t)
+}
+
+func (s *Server) requestChanges(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in orchestrator.ChangeRequestInput
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	t, err := s.Orch.RequestChanges(r.Context(), id, in)
 	if err != nil {
 		return err
 	}

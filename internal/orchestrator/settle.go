@@ -232,6 +232,9 @@ const (
 	fixCIFailed     = "ci_failed"
 	fixConflict     = "conflict"
 	fixVerifyFailed = "verify_failed"
+	// fixChangeRequest: the user sent an In review ticket back with a
+	// change request.
+	fixChangeRequest = "change_request"
 )
 
 // toFix sends a ticket to a fix run, or fails it when it is out of rounds.

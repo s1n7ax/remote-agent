@@ -148,6 +148,9 @@ export const api = {
   stop: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/stop`),
   retry: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/retry`),
   wontDo: (id: number, reason: string) => call<Ticket>('POST', `/api/tickets/${id}/wont-do`, { reason }),
+  /** Sends an In review ticket back to work; images are upload ids (uploadImage). */
+  requestChanges: (id: number, note: string, images: string[]) =>
+    call<Ticket>('POST', `/api/tickets/${id}/request-changes`, { note, images }),
   reopen: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/reopen`),
   answer: (id: number, round: number, qid: string, a: Answer) =>
     call<AnswerResult>('PUT', `/api/tickets/${id}/rounds/${round}/answers/${e(qid)}`, a),

@@ -44,7 +44,7 @@ A ticket's `status` is its board column; its `stage` says which `/ship` step run
 | `working`     | a run is active                                                            |
 | `waiting`     | waiting for a usage-limit reset (`waitUntil`) or for CI                    |
 | `ready_for_testing` | CI is green on the PR head; queued for the verify run                |
-| `in_review`   | PR green and out of draft, proof attached; waiting for the user to merge   |
+| `in_review`   | PR green and out of draft, proof attached; waiting for the user to merge or request changes |
 | `done`        | PR merged (or job finished)                                                |
 | `failed`      | a run failed after retries; the card shows why and offers retry            |
 
@@ -59,6 +59,8 @@ Stages, in order (a stage may post an extra round, which sends the ticket to `ne
 
 A run never waits on anything: it ends with the agent's turn. Claude runs get `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` and no subagent tool. A stage is finished by its outcome tool (`open_pr`, `push_branch`, `submit_proof`, `submit_questions`; `stage_done` for explore and job). A run that ends without it is continued once in the same conversation (`--resume`, with the reason in the prompt); a second such end fails the ticket with the agent's last message, and Retry resumes the conversation. Each run has a time limit: the project's `runTimeoutMinutes`, else the config's (default 120); a run that reaches it is stopped and the ticket fails.
 7. merged (polled) → `done`.
+
+Request changes: from `in_review` only, the user sends a note (required) and optional images. The change request is saved (`change_requests`; its images become ticket images), posted on the PR as a comment (text only), and the ticket goes to `ready(fix)` with trigger `change_request`, its verified commit cleared (Merge waits for a new verify) and a fresh budget of 2 fix rounds. Fix and verify runs list every change request under `## Change requests`; nothing is read from the PR's comments (ADR 0015). There is no limit on how often a ticket is sent back.
 
 Starting: `backlog` → `ready(explore)` by the Start button or a ticket schedule (`startAt`). Answers save as they are given; tapping Submit on a round whose every visible question is answered moves `needs_input` → `ready`.
 

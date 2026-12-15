@@ -311,13 +311,18 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 				}
 			}
 		}
-		line("- fix round: %d of %d", t.FixRounds, maxFixRounds)
+		if kind != fixChangeRequest {
+			line("- fix round: %d of %d", t.FixRounds, maxFixRounds)
+		}
 		if kind == fixVerifyFailed && tc.Proof != nil {
 			line("")
 			line("Last verification report (FAIL):")
 			line("")
 			line("%s", tc.Proof.Report)
 		}
+	}
+	if (t.Stage == domain.StageFix || t.Stage == domain.StageVerify) && len(tc.ChangeRequests) > 0 {
+		writeChangeRequests(line, t, goal, tc)
 	}
 	if job {
 		line("")
@@ -328,6 +333,52 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 		line("%s", t.JobPrompt)
 	}
 	return b.String(), systemPrompt, nil
+}
+
+// writeChangeRequests writes the prompt's "## Change requests" section:
+// every change request oldest first, with what the stage does about them.
+// The instructions are inline, so an agent config repo with an older ship
+// skill still does the right thing.
+func writeChangeRequests(line func(string, ...any), t domain.Ticket, goal string, tc TicketContext) {
+	images := map[int]domain.TicketImage{}
+	for _, im := range tc.Images {
+		images[im.N] = im
+	}
+	latest := tc.ChangeRequests[len(tc.ChangeRequests)-1].N
+	line("")
+	line("## Change requests")
+	line("")
+	line("After review the user sent the ticket back with these change requests, typed in the app (oldest first). They add to the requirement; a later one never undoes an earlier one unless it says so.")
+	switch {
+	case t.Stage == domain.StageVerify:
+		line("Check the latest change request as acceptance criteria alongside the requirement, and the earlier ones still hold: the proof reports on change request %d as well as the requirement.", latest)
+	case t.FixTrigger == fixChangeRequest:
+		line("Do change request %d now; the earlier ones are already done and must stay done. If it asks for something beyond the requirement, do not build it yet: push nothing, submit a `follow_up` round whose first question is a `confirm` holding the full updated requirement as its context, and end the run with stage_done. Once the user confirms it, submit_requirement the updated requirement, then do the change. A plain fix needs no questions: do it, run the gate, and push_branch.", latest)
+	}
+	for _, cr := range tc.ChangeRequests {
+		line("")
+		head := fmt.Sprintf("### Change request %d — %s", cr.N, cr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+		if cr.N == latest {
+			head += " (latest)"
+		}
+		line("%s", head)
+		line("")
+		// Quoted, so a heading in the note cannot open a section of the
+		// message.
+		line("%s", quote(cr.Note))
+		var refs []string
+		for _, n := range cr.Images {
+			if im, ok := images[n]; ok {
+				refs = append(refs, fmt.Sprintf("image %d: .ship/%s/%s", n, goal, imageFile(im)))
+			} else {
+				refs = append(refs, fmt.Sprintf("image %d (removed by the user)", n))
+			}
+		}
+		if len(refs) > 0 {
+			line("")
+			line("Images sent with it: %s", strings.Join(refs, "; "))
+		}
+	}
 }
 
 // answersFor reports whether a completed round belongs in a stage's prompt.

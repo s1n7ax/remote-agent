@@ -116,7 +116,7 @@ type Ticket struct {
 	WaitUntil   *time.Time `json:"waitUntil,omitempty"`
 	FixRounds   int        `json:"fixRounds"`
 	// FixTrigger says why the ticket went to fix: ci_failed | conflict |
-	// verify_failed.
+	// verify_failed | change_request.
 	FixTrigger  string  `json:"fixTrigger,omitempty"`
 	SpendUSD    float64 `json:"spendUsd"`
 	SpendCapUSD float64 `json:"spendCapUsd"`
@@ -438,6 +438,17 @@ type TicketImage struct {
 	MIME       string    `json:"mime"`
 	Size       int64     `json:"size"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// ChangeRequest is what the user asked to change on a ticket in review: a
+// note, and the numbers of the ticket images sent with it. N counts a
+// ticket's change requests from 1.
+type ChangeRequest struct {
+	TicketID  int64     `json:"ticketId"`
+	N         int       `json:"n"`
+	Note      string    `json:"note"`
+	Images    []int     `json:"images"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // MaxTicketImages is how many images a ticket may have at once, and
