@@ -3,6 +3,7 @@
 
 import { ApiError, setArtifactResolver, setEventSource, setTransport, type Transport } from './api';
 import { MAX_IMAGE_MB, MAX_IMAGES } from './images';
+import { inQuestionLane } from './lane';
 import { progress } from './questions';
 import type {
   Account,
@@ -759,7 +760,7 @@ function workingList(): AppState['working'] {
     const t = tickets.find((x) => x.id === run.ticketId);
     const p = t && projects.find((x) => x.id === t.projectId);
     if (!t || !p || t.kind === 'manager' || !run.startedAt || (run.status !== 'running' && run.status !== 'paused')) return [];
-    return [{ projectId: p.id, projectName: p.name, ticketId: t.id, title: t.title, kind: t.kind, lane: t.statusNote === 'in the question lane', run: { ...run } }];
+    return [{ projectId: p.id, projectName: p.name, ticketId: t.id, title: t.title, kind: t.kind, lane: inQuestionLane(t), run: { ...run } }];
   });
 }
 

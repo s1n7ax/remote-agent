@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import { duration, workingMs } from '../lib/format';
+  import { LANE_TITLE } from '../lib/lane';
   import { href } from '../lib/router.svelte';
   import type { WorkingRun } from '../lib/types';
   import { byWorkingTime, workLabel } from '../lib/working';
@@ -40,7 +41,7 @@
             <span class="title">{w.title}</span>
             <span class="meta">
               <span class="badge">{workLabel(w)}</span>
-              {#if w.lane}<span class="badge strong" title="Working on top of the parallel-run limit, so its questions reach you sooner">question lane</span>{/if}
+              {#if w.lane}<span class="badge strong" title={LANE_TITLE}>question lane</span>{/if}
               {#if w.run.status === 'paused'}<span class="badge strong">paused</span>{/if}
               <span class="badge">{[app.agent(w.run.agent)?.label ?? w.run.agent, w.run.model && app.modelLabel(w.run.agent, w.run.model), w.run.effort].filter(Boolean).join(' · ')}</span>
             </span>
