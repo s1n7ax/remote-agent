@@ -105,11 +105,8 @@ func (o *Orchestrator) DeleteProject(ctx context.Context, id int64) error {
 	deadline := time.Now().Add(projectStopTimeout)
 	// A run still starting writes into the folder; once it is through it
 	// is either among runs (stopped above) or gave up on seeing the mark.
-	for o.launchingFor(id) > 0 {
-		if time.Now().After(deadline) {
-			return fmt.Errorf("%w: a run of the project is still starting; nothing was deleted, try again", ErrBusy)
-		}
-		time.Sleep(50 * time.Millisecond)
+	if !pollUntil(deadline, func() bool { return o.launchingFor(id) == 0 }) {
+		return fmt.Errorf("%w: a run of the project is still starting; nothing was deleted, try again", ErrBusy)
 	}
 	for _, ar := range runs {
 		if !o.waitStopped(ar.ticket.ID, deadline) {
