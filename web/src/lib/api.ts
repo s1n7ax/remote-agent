@@ -260,13 +260,27 @@ export function artifactUrl(id: string): string {
 
 export type EventSourceFactory = (onEvent: (ev: ServerEvent) => void) => () => void;
 
+// Every named event the server sends: EventSource drops a name it has no
+// listener for, so a kind missing here never reaches the app. The Record makes
+// the compiler flag a ServerEvent kind left out.
+const eventKinds = Object.keys({
+  ticket: true,
+  run: true,
+  run_event: true,
+  board: true,
+  links: true,
+  conversation: true,
+  draft: true,
+  projects: true,
+  system: true,
+} satisfies Record<ServerEvent['type'], true>) as ServerEvent['type'][];
+
 /** Subscribes to /api/events; returns an unsubscribe function. EventSource reconnects by itself. */
 export const sseEvents: EventSourceFactory = (onEvent) => {
-  const kinds = ['ticket', 'run', 'run_event', 'board', 'conversation', 'draft', 'system'] as const;
   let es: EventSource;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  const handler = (type: (typeof kinds)[number]) => (m: MessageEvent<string>) => {
+  const handler = (type: ServerEvent['type']) => (m: MessageEvent<string>) => {
     try {
       onEvent({ ...JSON.parse(m.data), type } as ServerEvent);
     } catch {
@@ -275,7 +289,7 @@ export const sseEvents: EventSourceFactory = (onEvent) => {
   };
   const open = () => {
     es = new EventSource('/api/events');
-    for (const k of kinds) es.addEventListener(k, handler(k));
+    for (const k of eventKinds) es.addEventListener(k, handler(k));
     // EventSource retries network errors itself but gives up on an HTTP error
     // (e.g. 401 before signing in); try again a little later.
     es.onerror = () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, fetchTransport, setEventSource, setTransport, subscribe } from './api';
+import { api, ApiError, fetchTransport, setEventSource, setTransport, sseEvents, subscribe } from './api';
 import { mockTransport } from './mock';
 import type { ServerEvent } from './types';
 
@@ -199,5 +199,36 @@ describe('subscribe', () => {
     expect(closed).toBe(0);
     ub();
     expect(closed).toBe(1);
+  });
+});
+
+describe('sseEvents', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('passes on the projects and links events, not only ticket and board ones', () => {
+    const listeners = new Map<string, (m: MessageEvent<string>) => void>();
+    class FakeEventSource {
+      static CLOSED = 2;
+      readyState = 1;
+      onerror: (() => void) | null = null;
+      addEventListener(type: string, fn: (m: MessageEvent<string>) => void) {
+        listeners.set(type, fn);
+      }
+      close() {}
+    }
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const got: ServerEvent[] = [];
+    const stop = sseEvents((ev) => got.push(ev));
+    for (const [type, data] of [
+      ['projects', { projectId: 2 }],
+      ['links', { projectId: 1, ticketId: 7 }],
+    ] as const) {
+      listeners.get(type)?.({ data: JSON.stringify(data) } as MessageEvent<string>);
+    }
+    stop();
+    expect(got).toEqual([
+      { type: 'projects', projectId: 2 },
+      { type: 'links', projectId: 1, ticketId: 7 },
+    ]);
   });
 });
