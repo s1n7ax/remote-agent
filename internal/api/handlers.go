@@ -90,6 +90,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	if s.Push != nil {
 		vapid = s.Push.PublicKey()
 	}
+	working, err := s.Orch.Working(ctx)
+	if err != nil {
+		return err
+	}
 	system := sysstat.Sample{}
 	if s.System != nil {
 		system = s.System()
@@ -102,7 +106,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 		"imageModels": map[domain.AgentKind][]string{domain.AgentPi: s.Orch.PiImageModels()},
 		"activeRuns":  s.Orch.ActiveRuns(), "draining": s.Orch.Draining(),
 		"statuses": domain.Statuses, "notifyEvents": domain.NotifyEvents, "waiting": waiting,
-		"system": system,
+		"system": system, "working": working,
 	})
 }
 

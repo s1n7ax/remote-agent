@@ -10,3 +10,6 @@ export const LANE_NOTE = 'in the question lane';
 export function inQuestionLane(t: Pick<Ticket, 'status' | 'statusNote'>): boolean {
   return t.status === 'working' && t.statusNote === LANE_NOTE;
 }
+
+/** The tooltip of a run's "question lane" mark. */
+export const LANE_TITLE = 'Working on top of the parallel-run limit, so its questions reach you sooner';

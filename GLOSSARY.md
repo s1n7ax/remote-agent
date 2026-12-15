@@ -78,6 +78,10 @@ _Avoid_: session, execution
 How long a run worked: from the moment it started until it ended, or until now while it is live, leaving out the time it sat paused; it is the clock a run's time limit counts, and the duration the Log tab shows for each run and, summed, for the ticket.
 _Avoid_: duration (alone), elapsed time, wall-clock time, runtime
 
+**Working list**:
+The one list, opened from the header's “N working” count, of every run working right now (running or paused) in any project, Manager replies left out; it is for looking only, and each row leads to its ticket.
+_Avoid_: activity feed, run list, agents page, dashboard
+
 **Account**:
 A Claude Pro/Max subscription login the app rotates between when one hits its usage limit.
 _Avoid_: profile, credential

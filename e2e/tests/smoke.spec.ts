@@ -204,6 +204,22 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(submit).toBeEnabled();
   await submit.click();
 
+  // While the build works, the header counts it; the working list shows it
+  // and its row opens the ticket's Log tab. The list has no run controls.
+  await page.goto(`/#/p/${project.id}/board`);
+  const count = page.getByRole('banner').getByRole('button', { name: '1 working' });
+  await expect(count).toBeVisible({ timeout: 30_000 });
+  await count.click();
+  const list = page.getByRole('dialog', { name: 'Working now' });
+  const row = list.getByRole('link', { name: new RegExp(`#${id}\\b`) });
+  await expect(row).toContainText('demo');
+  await expect(row).toContainText('build');
+  await expect(row).toContainText('fake'); // the agent; the fake one has no model or effort
+  await expect(list.getByRole('button', { name: /pause|resume|stop|send/i })).toHaveCount(0);
+  await row.click();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/${id}/log$`));
+  await expect(list).toHaveCount(0);
+
   // The app builds, opens a PR, waits for CI, verifies and marks it ready.
   await expect.poll(async () => (await ticket(request, id)).status, { timeout: 60_000 }).toBe('in_review');
   const t = await ticket(request, id);

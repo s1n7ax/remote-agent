@@ -40,6 +40,10 @@ func TestStateSystem(t *testing.T) {
 	if want := `"system":{"cpu":null,"ram":64,"diskUsed":17179869184,"diskTotal":26843545600}`; !strings.Contains(get(), want) {
 		t.Fatalf("state lacks %s", want)
 	}
+	// Nothing works: the working list is empty, not null.
+	if want := `"working":[]`; !strings.Contains(get(), want) {
+		t.Fatalf("state lacks %s", want)
+	}
 	srv.System = nil
 	if want := `"system":{"cpu":null,"ram":null,"diskUsed":null,"diskTotal":null}`; !strings.Contains(get(), want) {
 		t.Fatalf("state lacks %s", want)

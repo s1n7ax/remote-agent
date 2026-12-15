@@ -6,6 +6,7 @@
   import ReadAloud from './components/ReadAloud.svelte';
   import SystemStats from './components/SystemStats.svelte';
   import WaitingCounts from './components/WaitingCounts.svelte';
+  import WorkingNow from './components/WorkingNow.svelte';
   import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
   import { href, router } from './lib/router.svelte';
@@ -109,7 +110,7 @@
     <Icon name="chevron" size={16} />
     <span class="elsewhere" title="Waiting on you in other projects"><WaitingCounts counts={elsewhere} compact /></span>
   </button>
-  {#if app.state}<SystemStats sample={app.state.system} />{/if}
+  {#if app.state}<SystemStats sample={app.state.system} /><WorkingNow working={app.state.working} />{/if}
   <nav class="topnav" aria-label="Main">
     {#each nav as n (n.name)}
       <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}>{n.label}</a>
@@ -191,7 +192,7 @@
     height: var(--topbar-h);
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 10px;
     padding: 0 8px;
     background: var(--surface);
     border-bottom: 1px solid var(--line);
@@ -211,6 +212,9 @@
     min-width: 0;
     /* Phones: the project name gives way to the server load. */
     flex: 0 1 auto;
+  }
+  .switcher > :global(svg) {
+    flex: none;
   }
   .elsewhere {
     display: inline-flex;
@@ -323,6 +327,7 @@
   }
   @media (min-width: 900px) {
     .topbar {
+      gap: 16px;
       padding: 0 16px;
     }
     .topnav {

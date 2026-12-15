@@ -47,6 +47,10 @@
     font-size: 0.72rem;
     font-variant-numeric: tabular-nums;
   }
+  /* The header: one line, however narrow; the project name gives way. */
+  .compact {
+    flex-wrap: nowrap;
+  }
   .compact .pill {
     padding: 0;
     height: auto;
