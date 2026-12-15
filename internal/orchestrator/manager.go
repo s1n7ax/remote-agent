@@ -115,6 +115,10 @@ func (o *Orchestrator) Ask(ctx context.Context, id int64, text string) error {
 		return err
 	}
 	o.mu.Lock()
+	if o.deleting[t.ProjectID] {
+		o.mu.Unlock()
+		return errProjectDeleting
+	}
 	if o.active[id] != nil {
 		o.mu.Unlock()
 		return o.SendMessage(ctx, id, text)
@@ -268,7 +272,12 @@ func (o *Orchestrator) DeleteConversations(ctx context.Context, projectID int64,
 
 // waitStopped reports whether the ticket's run ended by deadline.
 func (o *Orchestrator) waitStopped(id int64, deadline time.Time) bool {
-	for o.isActive(id) {
+	return pollUntil(deadline, func() bool { return !o.isActive(id) })
+}
+
+// pollUntil reports whether done held by deadline, checking it every 50 ms.
+func pollUntil(deadline time.Time, done func() bool) bool {
+	for !done() {
 		if time.Now().After(deadline) {
 			return false
 		}
@@ -896,7 +905,7 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 	}
 	now := o.now()
 	for _, p := range ps {
-		if !p.ManagerChecks {
+		if !p.ManagerChecks || o.isDeleting(p.ID) {
 			continue
 		}
 		st := o.checkState(ctx, p)

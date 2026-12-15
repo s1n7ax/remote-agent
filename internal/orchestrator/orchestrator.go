@@ -109,7 +109,11 @@ type Orchestrator struct {
 	active   map[int64]*activeRun // by ticket id
 	byRun    map[int64]*activeRun
 	starting map[int64]bool // conversations whose reply is starting
-	draining bool
+	deleting map[int64]bool // projects being deleted: nothing new starts
+	// launching counts, by project, the runs inside startRun: they write
+	// into the project's folder before they are active.
+	launching map[int64]int
+	draining  bool
 	// runCtx is Run's context: runs the API starts (Manager replies) live
 	// on it, not on the request that asked.
 	runCtx context.Context
@@ -148,13 +152,15 @@ func New(o Options) *Orchestrator {
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
 		skills: o.Skills, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke,
-		kick:     make(chan struct{}, 1),
-		browser:  make(chan struct{}, 1),
-		active:   map[int64]*activeRun{},
-		byRun:    map[int64]*activeRun{},
-		starting: map[int64]bool{},
-		lastCI:   map[int64]time.Time{},
-		repoMu:   map[int64]*sync.Mutex{},
+		kick:      make(chan struct{}, 1),
+		browser:   make(chan struct{}, 1),
+		active:    map[int64]*activeRun{},
+		byRun:     map[int64]*activeRun{},
+		starting:  map[int64]bool{},
+		deleting:  map[int64]bool{},
+		launching: map[int64]int{},
+		lastCI:    map[int64]time.Time{},
+		repoMu:    map[int64]*sync.Mutex{},
 	}
 }
 
@@ -346,7 +352,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 	// Every ready ticket's hold is checked, slot or not, so a held card
 	// says what it waits on even while all slots are busy.
 	for _, t := range ready {
-		if o.isActive(t.ID) {
+		if o.isActive(t.ID) || o.isDeleting(t.ProjectID) {
 			continue
 		}
 		if held, err := o.held(ctx, t); err != nil || held {

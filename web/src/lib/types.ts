@@ -682,5 +682,17 @@ export type ServerEvent =
   | { type: 'conversation'; projectId: number; ticketId: number; data?: Ticket }
   /** A ticket draft of conversation ticketId was added or changed. */
   | { type: 'draft'; projectId: number; ticketId: number; data: TicketDraft }
+  /** A project was deleted: every device drops it. */
+  | { type: 'projects'; projectId: number; ticketId?: undefined; data?: undefined }
   /** A new server load reading, about every 10 s; not tied to a project. */
   | { type: 'system'; projectId?: undefined; ticketId?: undefined; data: SystemSample };
+
+/** GET /api/projects/{id}/delete-summary: what deleting the project removes. */
+export interface DeleteSummary {
+  tickets: number;
+  jobs: number;
+  schedules: number;
+  conversations: number;
+  /** Runs working right now (Manager replies included); deleting stops them. */
+  workingRuns: number;
+}

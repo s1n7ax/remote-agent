@@ -263,16 +263,24 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	files, err := s.Store.ProjectFiles(r.Context(), id)
+	// Stopping the runs can take a while; a phone that drops the request
+	// meanwhile must not leave the delete half done.
+	if err := s.Orch.DeleteProject(context.WithoutCancel(r.Context()), id); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"deleted": true})
+}
+
+func (s *Server) deleteSummary(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
 	if err != nil {
 		return err
 	}
-	if err := s.Store.DeleteProject(r.Context(), id); err != nil {
+	sum, err := s.Orch.DeleteSummary(r.Context(), id)
+	if err != nil {
 		return err
 	}
-	// The rows cascade; the files (images, uploads, run artifacts) do not.
-	s.Orch.RemoveArtifactFiles(files...)
-	return ok(w, map[string]bool{"deleted": true})
+	return ok(w, sum)
 }
 
 // boardDoneLimit is how many tickets, and how many jobs, Done shows on the

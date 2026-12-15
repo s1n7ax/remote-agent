@@ -29,7 +29,7 @@ func (o *Orchestrator) fireSchedules(ctx context.Context) error {
 	}
 	now := o.now()
 	for _, sc := range scs {
-		if !sc.Enabled {
+		if !sc.Enabled || o.isDeleting(sc.ProjectID) {
 			continue
 		}
 		if sc.NextRunAt == nil {

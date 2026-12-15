@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Chips from '../components/Chips.svelte';
+  import DeleteProjectSheet from '../components/DeleteProjectSheet.svelte';
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
@@ -11,7 +12,8 @@
   import { applyTheme, getTheme, type Theme } from '../lib/theme';
   import { NOTIFY_LABEL, type Account, type GitHubToken, type NotificationPrefs, type NotifyEvent, type Project, type SettingsPatch } from '../lib/types';
 
-  let { tab }: { tab?: string } = $props();
+  // project: the project open in the app; the Project tab manages only that one.
+  let { tab, project }: { tab?: string; project?: Project } = $props();
 
   const s = $derived(app.state!);
   // Writable deriveds: follow the server state, overridable by local edits.
@@ -34,6 +36,21 @@
   let theme = $state<Theme>(getTheme());
   // Per-project run time limits in minutes; 0 uses the server default.
   let timeouts = $derived(Object.fromEntries(s.projects.map((p) => [p.id, p.runTimeoutMinutes])) as Record<number, number>);
+  // The project whose delete confirmation is open.
+  let toDelete = $state<Project | null>(null);
+  let deleteOpen = $state(false);
+
+  function askDelete(p: Project) {
+    toDelete = p;
+    deleteOpen = true;
+  }
+
+  // The project is gone: land on another project's board, or the empty
+  // "add a project" state when it was the last one.
+  function deleted(p: Project) {
+    app.dropProject(p.id);
+    router.go({ name: 'home' });
+  }
 
   onMount(() => {
     // Token status (not working, owner, repositories) changes on the server
@@ -338,19 +355,24 @@
             {/if}
           </div>
         </form>
-
-        <section class="panel">
-          <h2>Run time limit</h2>
-          <p class="muted small">A run that takes longer is stopped, and its ticket fails with the reason; Retry continues it. 0 uses the default of {s.settings.runTimeoutMinutes} minutes, set in the server configuration.</p>
-          {#each s.projects as p (p.id)}
+      {:else if current === 'project'}
+        {#if project}
+          {@const p = project}
+          <section class="panel">
+            <h2>{p.name}</h2>
+            <p class="muted small">{p.repo} · the project open now; switch projects at the top to manage another.</p>
             <form class="timeout" onsubmit={(e) => saveTimeout(e, p)}>
-              <label class="field">{p.name} (minutes) <input type="number" min="0" max="10080" step="1" bind:value={timeouts[p.id]} /></label>
+              <label class="field">Run time limit (minutes) <input type="number" min="0" max="10080" step="1" bind:value={timeouts[p.id]} /></label>
               <button class="btn" type="submit">Save</button>
             </form>
-          {:else}
-            <p class="muted small">No projects yet.</p>
-          {/each}
-        </section>
+            <p class="muted small">A run that takes longer is stopped, and its ticket fails with the reason; Retry continues it. 0 uses the default of {s.settings.runTimeoutMinutes} minutes, set in the server configuration.</p>
+            <div class="row wrap">
+              <button class="btn danger" type="button" onclick={() => askDelete(p)}><Icon name="trash" size={18} /> Delete project</button>
+            </div>
+          </section>
+        {:else}
+          <section class="panel"><p class="muted small">No projects yet.</p></section>
+        {/if}
       {:else if current === 'notifications'}
         <section class="panel">
           <h2>Notifications</h2>
@@ -397,6 +419,11 @@
     </div>
   </div>
 </div>
+
+{#if toDelete}
+  {@const p = toDelete}
+  <DeleteProjectSheet bind:open={deleteOpen} project={p} ondeleted={() => deleted(p)} />
+{/if}
 
 <style>
   .tabs {

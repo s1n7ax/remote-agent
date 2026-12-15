@@ -21,9 +21,14 @@ func (s *Store) CreateProject(ctx context.Context, p domain.Project) (domain.Pro
 	if p.ManagerCheckHours <= 0 {
 		p.ManagerChecks, p.ManagerCheckHours = true, domain.DefaultManagerCheckHours
 	}
+	// The id comes after every id ever used, deleted ones included: a device
+	// that saw a project deleted drops its id, so a new project must not get it.
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects(name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks,
-		manager_check_hours, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO projects(id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks,
+		manager_check_hours, created_at) VALUES(
+		MAX(COALESCE((SELECT MAX(id) FROM projects), 0),
+			COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '`+lastProjectIDKey+`'), 0)) + 1,
+		?,?,?,?,?,?,?,?,?,?)`,
 		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ManagerChecks,
 		p.ManagerCheckHours, p.CreatedAt)
 	if err != nil {
@@ -73,10 +78,69 @@ func (s *Store) UpdateProject(ctx context.Context, p domain.Project) error {
 	return nil
 }
 
-// DeleteProject removes a project and everything under it.
+// lastProjectIDKey is the settings key holding the highest deleted project
+// id, so CreateProject never reuses it.
+const lastProjectIDKey = "last_project_id"
+
+// DeleteProject removes a project and everything under it, and remembers its
+// id so no later project gets it.
 func (s *Store) DeleteProject(ctx context.Context, id int64) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("delete project: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("delete project: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))`,
+		lastProjectIDKey, id); err != nil {
+		return fmt.Errorf("delete project: remember id: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("delete project: %w", err)
 	}
 	return nil
+}
+
+// ProjectCounts is how much a project holds, for the delete confirmation.
+type ProjectCounts struct {
+	Tickets       int `json:"tickets"`
+	Jobs          int `json:"jobs"`
+	Schedules     int `json:"schedules"`
+	Conversations int `json:"conversations"`
+}
+
+// CountProject counts a project's tickets, jobs, schedules and Manager
+// conversations.
+func (s *Store) CountProject(ctx context.Context, id int64) (ProjectCounts, error) {
+	var c ProjectCounts
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, COUNT(*) FROM tickets WHERE project_id = ? GROUP BY kind`, id)
+	if err != nil {
+		return c, fmt.Errorf("count project tickets: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind domain.Kind
+		var n int
+		if err := rows.Scan(&kind, &n); err != nil {
+			return c, fmt.Errorf("scan project ticket count: %w", err)
+		}
+		switch kind {
+		case domain.KindTicket:
+			c.Tickets = n
+		case domain.KindJob:
+			c.Jobs = n
+		case domain.KindManager:
+			c.Conversations = n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return c, fmt.Errorf("count project tickets: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schedules WHERE project_id = ?`, id).Scan(&c.Schedules); err != nil {
+		return c, fmt.Errorf("count project schedules: %w", err)
+	}
+	return c, nil
 }

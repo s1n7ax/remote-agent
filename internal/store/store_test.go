@@ -362,3 +362,32 @@ func TestLastEventAt(t *testing.T) {
 		t.Fatalf("last = %v, %v, %v; want %v", got, ok, err, ev.CreatedAt)
 	}
 }
+
+// A deleted project's id is never handed out again, even when it was the
+// highest: devices that saw the delete drop that id.
+func TestDeletedProjectIDNotReused(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	create := func(repo string) domain.Project {
+		t.Helper()
+		p, err := s.CreateProject(ctx, domain.Project{Name: repo, Repo: repo, DefaultBranch: "main", Agent: domain.AgentClaude})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a, b := create("o/a"), create("o/b")
+	if err := s.DeleteProject(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c := create("o/b"); c.ID <= b.ID {
+		t.Fatalf("new project got id %d, want above deleted %d", c.ID, b.ID)
+	}
+	// Deleting a lower id later keeps the higher mark.
+	if err := s.DeleteProject(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d := create("o/d"); d.ID != b.ID+2 {
+		t.Fatalf("new project got id %d, want %d", d.ID, b.ID+2)
+	}
+}

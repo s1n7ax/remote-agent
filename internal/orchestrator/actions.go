@@ -98,6 +98,9 @@ func (o *Orchestrator) CreateTicket(ctx context.Context, projectID int64, in New
 	if err != nil {
 		return domain.Ticket{}, err
 	}
+	if o.isDeleting(p.ID) {
+		return domain.Ticket{}, errProjectDeleting
+	}
 	// It is created in the backlog with no start time, so the scheduler
 	// cannot start it before its links exist.
 	t := domain.Ticket{
