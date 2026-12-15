@@ -80,3 +80,44 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 	}
 	return nil
 }
+
+// ProjectCounts is how much a project holds, for the delete confirmation.
+type ProjectCounts struct {
+	Tickets       int `json:"tickets"`
+	Jobs          int `json:"jobs"`
+	Schedules     int `json:"schedules"`
+	Conversations int `json:"conversations"`
+}
+
+// CountProject counts a project's tickets, jobs, schedules and Manager
+// conversations.
+func (s *Store) CountProject(ctx context.Context, id int64) (ProjectCounts, error) {
+	var c ProjectCounts
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, COUNT(*) FROM tickets WHERE project_id = ? GROUP BY kind`, id)
+	if err != nil {
+		return c, fmt.Errorf("count project tickets: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind domain.Kind
+		var n int
+		if err := rows.Scan(&kind, &n); err != nil {
+			return c, fmt.Errorf("scan project ticket count: %w", err)
+		}
+		switch kind {
+		case domain.KindTicket:
+			c.Tickets = n
+		case domain.KindJob:
+			c.Jobs = n
+		case domain.KindManager:
+			c.Conversations = n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return c, fmt.Errorf("count project tickets: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schedules WHERE project_id = ?`, id).Scan(&c.Schedules); err != nil {
+		return c, fmt.Errorf("count project schedules: %w", err)
+	}
+	return c, nil
+}

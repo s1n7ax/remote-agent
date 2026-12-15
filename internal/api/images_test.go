@@ -105,6 +105,12 @@ func TestImageUploadEndpoints(t *testing.T) {
 	body, ct = form("pending.png", png)
 	_, out = do("POST", "/api/projects/"+itoa(p.ID)+"/uploads", body, ct)
 	pending := out["id"].(string)
+	// The confirmation's counts come from the server.
+	code, out = do("GET", "/api/projects/"+itoa(p.ID)+"/delete-summary", nil, "")
+	if code != http.StatusOK || out["tickets"] != 1.0 || out["jobs"] != 0.0 || out["schedules"] != 0.0 ||
+		out["conversations"] != 0.0 || out["workingRuns"] != 0.0 {
+		t.Fatalf("delete summary = %d %v", code, out)
+	}
 	if code, out = do("DELETE", "/api/projects/"+itoa(p.ID), nil, ""); code != http.StatusOK {
 		t.Fatalf("delete project = %d %v", code, out)
 	}
@@ -112,6 +118,9 @@ func TestImageUploadEndpoints(t *testing.T) {
 		if _, err := os.Stat(o.ArtifactPath(id)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("file %s survived its project: %v", id, err)
 		}
+	}
+	if code, _ = do("GET", "/api/projects/"+itoa(p.ID)+"/delete-summary", nil, ""); code != http.StatusNotFound {
+		t.Fatalf("summary of a deleted project = %d", code)
 	}
 }
 

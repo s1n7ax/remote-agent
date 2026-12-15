@@ -86,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/projects", s.createProject)
 	h("PATCH /api/projects/{id}", s.patchProject)
 	h("DELETE /api/projects/{id}", s.deleteProject)
+	h("GET /api/projects/{id}/delete-summary", s.deleteSummary)
 	h("GET /api/projects/{id}/board", s.board)
 	h("POST /api/projects/{id}/tickets", s.createTicket)
 	h("POST /api/projects/{id}/uploads", s.uploadImage)

@@ -361,6 +361,7 @@ type testSession struct {
 	ended      bool
 	sent       []string
 	interrupts int
+	stuck      bool      // Stop does not end it
 	cmd        *exec.Cmd // a real process, for pause/resume
 }
 
@@ -412,8 +413,20 @@ func (s *testSession) Interrupt(context.Context) error {
 }
 
 func (s *testSession) Stop() error {
-	s.Finish(agent.Event{Err: agent.ErrStopped})
+	s.mu.Lock()
+	stuck := s.stuck
+	s.mu.Unlock()
+	if !stuck {
+		s.Finish(agent.Event{Err: agent.ErrStopped})
+	}
 	return nil
+}
+
+// setStuck makes Stop leave the session running (an agent that ignores it).
+func (s *testSession) setStuck(on bool) {
+	s.mu.Lock()
+	s.stuck = on
+	s.mu.Unlock()
 }
 
 func (s *testSession) PID() int {

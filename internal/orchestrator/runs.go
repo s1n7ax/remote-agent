@@ -96,6 +96,9 @@ func usesBrowser(t domain.Ticket) bool {
 // started is false when the run must wait (no account with quota, browser
 // slot taken).
 func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string, lane bool) (started bool, err error) {
+	if o.isDeleting(t.ProjectID) {
+		return false, nil // the project is going; its ticket waits with it
+	}
 	p, err := o.st.Project(ctx, t.ProjectID)
 	if err != nil {
 		return false, err
@@ -180,7 +183,15 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	}
 
 	// Register before starting so the agent's first MCP call finds its run.
+	// A project delete that began meanwhile has already collected the
+	// project's runs, so this one must not start.
 	o.mu.Lock()
+	if o.deleting[t.ProjectID] {
+		o.mu.Unlock()
+		releaseBrowser()
+		o.finishRunRecord(ctx, ar, domain.RunFailed, errProjectDeleting.Error())
+		return false, nil
+	}
 	o.active[t.ID] = ar
 	o.byRun[run.ID] = ar
 	o.mu.Unlock()

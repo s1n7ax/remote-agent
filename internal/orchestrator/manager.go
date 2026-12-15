@@ -115,6 +115,10 @@ func (o *Orchestrator) Ask(ctx context.Context, id int64, text string) error {
 		return err
 	}
 	o.mu.Lock()
+	if o.deleting[t.ProjectID] {
+		o.mu.Unlock()
+		return errProjectDeleting
+	}
 	if o.active[id] != nil {
 		o.mu.Unlock()
 		return o.SendMessage(ctx, id, text)
@@ -896,7 +900,7 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 	}
 	now := o.now()
 	for _, p := range ps {
-		if !p.ManagerChecks {
+		if !p.ManagerChecks || o.isDeleting(p.ID) {
 			continue
 		}
 		st := o.checkState(ctx, p)
