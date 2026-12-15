@@ -440,6 +440,20 @@ export interface AppState {
   notifyEvents: Record<NotifyEvent, boolean>;
   /** The server's latest CPU, RAM and disk reading, shown in the header. */
   system: SystemSample;
+  /** The working list: every run working right now (running or paused), across all projects. */
+  working: WorkingRun[];
+}
+
+/** One run of the working list, with the ticket and project it works on. */
+export interface WorkingRun {
+  projectId: number;
+  projectName: string;
+  ticketId: number;
+  title: string;
+  kind: Kind;
+  /** The run works in the question lane. */
+  lane: boolean;
+  run: Run;
 }
 
 /** One reading of the server's load; null when that value could not be read. */

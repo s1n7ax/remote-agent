@@ -275,6 +275,8 @@ const tickets: Ticket[] = [
   ticket({ id: 202, projectId: 2, title: 'Enable zram swap on the laptop', status: 'needs_input', stage: 'explore', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium' }),
   ticket({ id: 203, projectId: 2, title: 'Pin the kernel to 6.18 LTS', status: 'needs_input', stage: 'design', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium' }),
   ticket({ id: 204, projectId: 2, title: 'Nightly flake update', kind: 'job', status: 'failed', stage: 'job', statusNote: 'run timed out' }),
+  ticket({ id: 205, projectId: 2, title: 'Weekly: prune old generations', kind: 'job', status: 'working', stage: 'job', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium', jobPrompt: 'Prune NixOS generations older than 30 days.' }),
+  ticket({ id: 206, projectId: 2, title: 'Split the host config per machine', status: 'working', stage: 'fix', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium', statusNote: 'Paused by you.' }),
   ticket({ id: 301, projectId: 3, title: 'Switch the terminal font to Iosevka', status: 'in_review', stage: 'merged', pr: 12 }),
   ticket({
     id: 201,
@@ -470,6 +472,9 @@ const runs: Run[] = [
   { id: 900, ticketId: 101, stage: 'explore', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(320), finishedAt: ago(300), createdAt: ago(320), summary: 'Posted round 1.' },
   { id: 901, ticketId: 101, stage: 'design', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(170), finishedAt: ago(25), createdAt: ago(170), pausedMs: 60 * 60_000, summary: 'Posted round 2 with 2 prototypes.' },
   { id: 910, ticketId: 102, stage: 'build', agent: 'claude', model: 'sonnet', effort: 'medium', status: 'running', costUsd: 0, accountId: 1, startedAt: ago(14), createdAt: ago(14) },
+  { id: 911, ticketId: 113, stage: 'explore', agent: 'claude', model: 'opus', effort: 'high', status: 'running', costUsd: 0, accountId: 1, startedAt: ago(3), createdAt: ago(3) },
+  { id: 912, ticketId: 205, stage: 'job', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium', status: 'running', costUsd: 0, startedAt: ago(41), createdAt: ago(41) },
+  { id: 913, ticketId: 206, stage: 'fix', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium', status: 'paused', costUsd: 0, startedAt: ago(26), createdAt: ago(26), pausedMs: 0, pausedAt: ago(8) },
   { id: 920, ticketId: 108, stage: 'fix', agent: 'claude', model: 'opus', effort: 'high', status: 'failed', costUsd: 0, startedAt: ago(90), finishedAt: ago(70), createdAt: ago(90), error: 'CI still red after 2 fix rounds' },
   { id: 930, ticketId: 107, stage: 'verify', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(60), finishedAt: ago(40), createdAt: ago(60) },
 ];
@@ -748,6 +753,16 @@ function nextSystem(): SystemSample {
   return system;
 }
 
+/** The working list: started ticket and job runs that are running or paused, as the server builds it. */
+function workingList(): AppState['working'] {
+  return runs.flatMap((run) => {
+    const t = tickets.find((x) => x.id === run.ticketId);
+    const p = t && projects.find((x) => x.id === t.projectId);
+    if (!t || !p || t.kind === 'manager' || !run.startedAt || (run.status !== 'running' && run.status !== 'paused')) return [];
+    return [{ projectId: p.id, projectName: p.name, ticketId: t.id, title: t.title, kind: t.kind, lane: t.statusNote === 'in the question lane', run: { ...run } }];
+  });
+}
+
 on('GET', '/api/state', (): AppState => ({
   version: 'mock',
   projects,
@@ -771,6 +786,7 @@ on('GET', '/api/state', (): AppState => ({
   }, {}),
   notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true },
   system,
+  working: workingList(),
 }));
 on('GET', '/api/projects', () => projects);
 on('POST', '/api/projects', (_m, b) => {

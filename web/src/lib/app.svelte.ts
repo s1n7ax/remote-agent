@@ -51,6 +51,7 @@ class App {
       st.efforts ??= {};
       st.waiting ??= {};
       st.system ??= NO_SAMPLE;
+      st.working ??= [];
       this.state = st;
       this.error = null;
       dropPairing(); // signed in already: a pairing token is not needed
@@ -66,11 +67,12 @@ class App {
   #reload: ReturnType<typeof setTimeout> | undefined;
   #refreshes = 0;
   /**
-   * Keeps the waiting counts and the server load live: refetches the counts
-   * when any board changes, takes each new load reading as it comes, and
-   * refetches both when the app comes back to the screen (events sent while a
-   * phone slept are lost). Only these are replaced, so forms derived from the
-   * rest of the state (Settings) keep what the user is typing.
+   * Keeps the waiting counts, the working list and the server load live:
+   * refetches the counts and the list when any board changes or a run
+   * pauses, resumes or ends, takes each new load reading as it comes, and
+   * refetches all three when the app comes back to the screen (events sent
+   * while a phone slept are lost). Only these are replaced, so forms derived
+   * from the rest of the state (Settings) keep what the user is typing.
    */
   watch(): void {
     if (this.#watching) return;
@@ -80,7 +82,7 @@ class App {
       this.#reload = setTimeout(() => void this.#refreshWaiting(), 400);
     };
     subscribe((ev) => {
-      if (ev.type === 'board' || ev.type === 'ticket') soon();
+      if (ev.type === 'board' || ev.type === 'ticket' || ev.type === 'run') soon();
       else if (ev.type === 'system' && this.state) this.state.system = ev.data;
       else if (ev.type === 'projects') this.dropProject(ev.projectId);
     });
@@ -96,6 +98,7 @@ class App {
       // A later refresh started meanwhile: its answer is the newer one.
       if (n === this.#refreshes && this.state) {
         this.state.waiting = st.waiting ?? {};
+        this.state.working = st.working ?? [];
         this.state.system = st.system ?? NO_SAMPLE;
       }
     } catch {
@@ -117,6 +120,7 @@ class App {
     if (!this.state) return;
     this.state.projects = this.state.projects.filter((p) => p.id !== id);
     delete this.state.waiting[id];
+    this.state.working = this.state.working.filter((w) => w.projectId !== id);
   }
 
   project(id: number): Project | undefined {
