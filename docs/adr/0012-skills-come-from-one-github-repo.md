@@ -1,5 +1,5 @@
 ---
-status: accepted; its layout and name are amended by ADR-0013
+status: accepted; its layout and name are amended by ADR-0013, its stage-skill rule superseded by ADR-0016
 ---
 
 # Skills come from one GitHub repository, and the app never edits them
