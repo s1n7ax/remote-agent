@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,7 +43,7 @@ func TestManagerSeesTicketFiles(t *testing.T) {
 	art(other.ID, "elsewhere", "secret.txt", "text/plain", "no", 20)
 	for _, p := range []domain.Proof{
 		{TicketID: tk.ID, RunID: 11, Verdict: "FAIL", Report: "![a](/api/artifacts/p1shot)", Files: []string{"p1shot"}},
-		{TicketID: tk.ID, RunID: 12, Verdict: "PASS", Report: "![b](/api/artifacts/p2shot)\n![c](shots/broken.png)",
+		{TicketID: tk.ID, RunID: 12, Verdict: "PASS", Report: "![b](/api/artifacts/p2shot)\n![c](shots/broken.png)\n![c again](shots/broken.png)",
 			Files: []string{"p2shot", "p2html", "p2zip", "nowhere"}},
 	} {
 		if _, err := h.st.AddProof(h.ctx, p); err != nil {
@@ -122,11 +123,22 @@ func TestManagerSeesTicketFiles(t *testing.T) {
 	if _, ok := byID["elsewhere"]; ok {
 		t.Error("another ticket's file is listed")
 	}
+	broken := 0
+	for _, f := range files {
+		if f.Name == "broken.png" {
+			broken++
+		}
+	}
+	if broken != 1 {
+		t.Errorf("the broken link is listed %d times, want once", broken)
+	}
 	if brokenLink == nil || !strings.Contains(brokenLink.Missing, "shots/broken.png") || !strings.Contains(brokenLink.From[0], "report of proof 2") {
 		t.Errorf("the report's broken image link is not listed as missing: %+v", files)
 	}
 
-	// Opening files.
+	// Opening files; a .ship/.gitignore already in the clone is kept.
+	mine := "*\n# the project's own\n"
+	writeFile(t, filepath.Join(r.Spec.Workdir, ".ship", ".gitignore"), mine)
 	png, err := h.o.ToolOpenFile(h.ctx, r.ID(), tk.ID, "p2shot")
 	if err != nil || png.Path == "" || !strings.HasPrefix(png.Path, r.Spec.Workdir) {
 		t.Fatalf("open png = %+v, %v", png, err)
@@ -140,6 +152,9 @@ func TestManagerSeesTicketFiles(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(html.Path); string(b) != "<h1>Report</h1>\n" {
 		t.Fatalf("copied html = %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.Spec.Workdir, ".ship", ".gitignore")); string(b) != mine {
+		t.Fatalf(".ship/.gitignore was replaced: %q", b)
 	}
 	if st := mustGit(t, r.Spec.Workdir, "status", "--porcelain"); st != "" {
 		t.Fatalf("opened files show in the Manager's clone: %q", st)

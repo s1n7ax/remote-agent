@@ -2,7 +2,9 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"mime"
 	"os"
 	"path"
@@ -70,10 +72,12 @@ func (o *Orchestrator) ticketFiles(ctx context.Context, tc TicketContext) ([]Tic
 	}
 
 	for i, p := range proofs {
-		label := fmt.Sprintf("proof %d of %d (verify run %d, %s, %s)", i+1, len(proofs), p.RunID, p.Verdict, p.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+		latest := ""
 		if i == len(proofs)-1 {
-			label = fmt.Sprintf("proof %d of %d, the latest (verify run %d, %s, %s)", i+1, len(proofs), p.RunID, p.Verdict, p.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+			latest = ", the latest"
 		}
+		label := fmt.Sprintf("proof %d of %d%s (verify run %d, %s, %s)", i+1, len(proofs), latest, p.RunID, p.Verdict,
+			p.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
 		own := make([]domain.Artifact, 0, len(p.Files))
 		for _, id := range p.Files {
 			use(id, label, id)
@@ -82,7 +86,9 @@ func (o *Orchestrator) ticketFiles(ctx context.Context, tc TicketContext) ([]Tic
 			}
 		}
 		// Every image the report shows that points at no stored file of
-		// this ticket is missing, as the Proof tab shows it unavailable.
+		// this ticket is missing, as the Proof tab shows it unavailable;
+		// each such link is listed once.
+		broken := map[string]bool{}
 		mapImages(ResolveProofImages(p.Report, own), func(r imageRef) string {
 			id, ok := strings.CutPrefix(r.url, artifactURLPrefix)
 			if ok {
@@ -90,6 +96,10 @@ func (o *Orchestrator) ticketFiles(ctx context.Context, tc TicketContext) ([]Tic
 					return r.m[0]
 				}
 			}
+			if broken[r.url] {
+				return r.m[0]
+			}
+			broken[r.url] = true
 			name := path.Base(r.url)
 			if strings.HasPrefix(r.url, "data:") || name == "." || name == "/" {
 				name = "inline image"
@@ -256,7 +266,13 @@ func (o *Orchestrator) copyToClone(workdir, rel, src string) error {
 		return err
 	}
 	defer root.Close()
-	if err := writeNew(root, filepath.Join(".ship", ".gitignore"), []byte("*\n")); err != nil {
+	// A project may track its own .ship/.gitignore; never dirty it.
+	ignore := filepath.Join(".ship", ".gitignore")
+	if _, err := root.Lstat(ignore); errors.Is(err, fs.ErrNotExist) {
+		if err := writeNew(root, ignore, []byte("*\n")); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
 	return copyImage(root, rel, src)
