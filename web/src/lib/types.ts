@@ -573,7 +573,13 @@ export interface SkillSummary {
   import?: string;
   source?: string;
   commit?: string;
+  /** Where a skill or AGENTS.md comes from; origins says it per file of agents/ and commands/. */
+  origin?: SkillOrigin;
+  origins?: Record<string, SkillOrigin>;
 }
+
+/** Where a part of the agent config runs use comes from (skills.Origin): the Agent config repo or the built-in skills. */
+export type SkillOrigin = 'repo' | 'builtin';
 
 /** GET /api/skills/imports (skills.Import): one source of imported skills, held at commit until Update. */
 export interface SkillImport {
