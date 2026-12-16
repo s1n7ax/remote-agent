@@ -144,6 +144,48 @@ func (s *Store) LatestProof(ctx context.Context, ticketID int64) (p domain.Proof
 	return p, true, nil
 }
 
+// TicketArtifacts lists every stored file of a ticket, oldest first.
+func (s *Store) TicketArtifacts(ctx context.Context, ticketID int64) ([]domain.Artifact, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, ticket_id, run_id, name, mime, size, created_at FROM artifacts
+		WHERE ticket_id = ? ORDER BY created_at, id`, ticketID)
+	if err != nil {
+		return nil, fmt.Errorf("list artifacts: %w", err)
+	}
+	defer rows.Close()
+	out := []domain.Artifact{}
+	for rows.Next() {
+		var a domain.Artifact
+		if err := rows.Scan(&a.ID, &a.TicketID, &a.RunID, &a.Name, &a.MIME, &a.Size, &a.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan artifact: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// Proofs lists every proof of a ticket, oldest first.
+func (s *Store) Proofs(ctx context.Context, ticketID int64) ([]domain.Proof, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT ticket_id, run_id, verdict, report, files, created_at FROM proofs
+		WHERE ticket_id = ? ORDER BY id`, ticketID)
+	if err != nil {
+		return nil, fmt.Errorf("list proofs: %w", err)
+	}
+	defer rows.Close()
+	out := []domain.Proof{}
+	for rows.Next() {
+		var p domain.Proof
+		var files string
+		if err := rows.Scan(&p.TicketID, &p.RunID, &p.Verdict, &p.Report, &files, &p.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan proof: %w", err)
+		}
+		if err := json.Unmarshal([]byte(files), &p.Files); err != nil {
+			return nil, fmt.Errorf("decode proof files: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // AddPushSubscription stores (or replaces) a Web Push subscription.
 func (s *Store) AddPushSubscription(ctx context.Context, endpoint, subscription string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO push_subscriptions(endpoint, subscription, created_at) VALUES(?,?,?)

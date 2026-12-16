@@ -39,7 +39,9 @@ const (
 	ToolTicket = "ticket"
 	ToolRunLog = "run_log"
 	ToolSearch = "search"
-	ToolNotify = "notify"
+	// ToolOpenFile copies one ticket file into the Manager's own clone.
+	ToolOpenFile = "open_file"
+	ToolNotify   = "notify"
 	// ToolProposeTicket drafts a ticket in a Manager conversation; only the
 	// user creates it (ADR 0010).
 	ToolProposeTicket = "propose_ticket"
@@ -56,7 +58,7 @@ var ToolNames = []string{
 
 // managerReadTools read the project's board and GitHub and change nothing.
 var managerReadTools = []string{
-	ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolCIStatus, ToolCILogs, ToolListPulls, ToolGetIssue,
+	ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolOpenFile, ToolCIStatus, ToolCILogs, ToolListPulls, ToolGetIssue,
 }
 
 // ManagerTools are the tools of a Manager conversation's run: the read
@@ -73,8 +75,8 @@ var CheckTools = append(append([]string{}, managerReadTools...), ToolNotify)
 var managerAllowed = append(append([]string{}, managerReadTools...), ToolNotify, ToolProposeTicket)
 
 // knownTools is every tool a run may be registered with.
-var knownTools = append(append([]string{}, ToolNames...), ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolNotify,
-	ToolProposeTicket)
+var knownTools = append(append([]string{}, ToolNames...), ToolBoard, ToolTicket, ToolRunLog, ToolSearch, ToolOpenFile,
+	ToolNotify, ToolProposeTicket)
 
 // tools binds the tool handlers to one run.
 type tools struct {
@@ -171,6 +173,10 @@ type (
 		Offset int    `json:"offset"`
 		Limit  int    `json:"limit"`
 		Grep   string `json:"grep"`
+	}
+	openFileIn struct {
+		Ticket int64  `json:"ticket"`
+		File   string `json:"file"`
 	}
 	searchIn struct {
 		Query string `json:"query"`
@@ -326,6 +332,15 @@ func (t *tools) defs() []toolDef {
 				return nil, err
 			}
 			return t.host.Search(ctx, t.run, in.Query)
+		}),
+		define(ToolOpenFile, descOpenFile, schemaOpenFile, true, func(ctx context.Context, in openFileIn) (any, error) {
+			if in.Ticket <= 0 {
+				return nil, errors.New("ticket (the ticket number) is required")
+			}
+			if err := required("file", in.File); err != nil {
+				return nil, err
+			}
+			return t.host.OpenFile(ctx, t.run, in.Ticket, strings.TrimSpace(in.File))
 		}),
 		define(ToolNotify, descNotify, schemaNotify, false, func(ctx context.Context, in notifyIn) (any, error) {
 			if err := errors.Join(required("title", in.Title), required("body", in.Body), required("key", in.Key)); err != nil {

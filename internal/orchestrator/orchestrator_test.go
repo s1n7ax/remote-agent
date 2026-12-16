@@ -657,6 +657,7 @@ func TestOnlyUserMerges(t *testing.T) {
 		"ToolTicketInfo": func() error { _, err := h.o.ToolTicketInfo(ctx, id, tk.ID); return err },
 		"ToolRunLog":     func() error { _, err := h.o.ToolRunLog(ctx, id, id, 0, 10, ""); return err },
 		"ToolSearch":     func() error { _, err := h.o.ToolSearch(ctx, id, "dark"); return err },
+		"ToolOpenFile":   func() error { _, err := h.o.ToolOpenFile(ctx, id, tk.ID, "x"); return err },
 		"ToolNotify":     func() error { _, err := h.o.ToolNotify(ctx, id, "t", "b", "k", nil); return err },
 		"ToolProposeTicket": func() error {
 			_, err := h.o.ToolProposeTicket(ctx, id, ProposedTicket{Title: "t", Idea: "i"})
@@ -666,7 +667,7 @@ func TestOnlyUserMerges(t *testing.T) {
 	order := []string{"ToolTicket", "ToolSubmitQuestions", "ToolSubmitRequirement", "ToolSubmitDecisions", "ToolSubmitPrototypes",
 		"ToolUploadArtifact", "ToolOpenPR", "ToolPushBranch", "ToolUpdatePR", "ToolCIStatus", "ToolCILogs", "ToolListPulls",
 		"ToolComment", "ToolSubmitProof", "ToolStartPreview", "ToolRepo", "ToolWriteRepo", "ToolBoard", "ToolTicketInfo",
-		"ToolRunLog", "ToolSearch", "ToolNotify", "ToolProposeTicket", "ToolStageDone"}
+		"ToolRunLog", "ToolSearch", "ToolOpenFile", "ToolNotify", "ToolProposeTicket", "ToolStageDone"}
 	typ := reflect.TypeOf(h.o)
 	for i := 0; i < typ.NumMethod(); i++ {
 		name := typ.Method(i).Name

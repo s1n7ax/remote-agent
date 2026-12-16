@@ -513,6 +513,9 @@ func (h *fakeHost) TicketInfo(_ context.Context, r Run, id int64) (any, error) {
 func (h *fakeHost) RunLog(_ context.Context, r Run, runID int64, offset, limit int, grep string) (any, error) {
 	return []string{"line"}, h.record(r, ToolRunLog, []any{runID, offset, limit, grep})
 }
+func (h *fakeHost) OpenFile(_ context.Context, r Run, ticket int64, file string) (any, error) {
+	return map[string]any{"path": "x"}, h.record(r, ToolOpenFile, []any{ticket, file})
+}
 func (h *fakeHost) Search(_ context.Context, r Run, q string) (any, error) {
 	return []map[string]any{{"id": 1}}, h.record(r, ToolSearch, q)
 }
@@ -562,6 +565,18 @@ func TestManagerRunIsReadOnly(t *testing.T) {
 	}
 	if c := e.host.last(t); c.tool != ToolSearch || c.arg != "panic: nil map" {
 		t.Errorf("host call = %+v", c)
+	}
+	if _, isErr := callTool(t, cs, ToolOpenFile, map[string]any{"ticket": 7, "file": " abc "}); isErr {
+		t.Error("open_file failed")
+	}
+	if c := e.host.last(t); c.tool != ToolOpenFile || !reflect.DeepEqual(c.arg, []any{int64(7), "abc"}) {
+		t.Errorf("host call = %+v", c)
+	}
+	if _, isErr := callTool(t, cs, ToolOpenFile, map[string]any{"ticket": 7}); !isErr {
+		t.Error("open_file without a file was accepted")
+	}
+	if !slices.Contains(CheckTools, ToolOpenFile) {
+		t.Error("a board check cannot open files")
 	}
 	if _, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolComment, Arguments: map[string]any{"body": "x"}}); err == nil {
 		t.Error("a Manager run called comment")

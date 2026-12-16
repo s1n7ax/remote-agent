@@ -181,6 +181,11 @@ func (h *Host) RunLog(ctx context.Context, run mcpserver.Run, runID int64, offse
 	return h.O.ToolRunLog(ctx, run.ID, runID, offset, limit, grep)
 }
 
+// OpenFile implements mcpserver.Host.
+func (h *Host) OpenFile(ctx context.Context, run mcpserver.Run, ticketID int64, fileID string) (any, error) {
+	return h.O.ToolOpenFile(ctx, run.ID, ticketID, fileID)
+}
+
 // Search implements mcpserver.Host.
 func (h *Host) Search(ctx context.Context, run mcpserver.Run, query string) (any, error) {
 	return h.O.ToolSearch(ctx, run.ID, query)
