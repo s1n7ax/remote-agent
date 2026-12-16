@@ -50,7 +50,7 @@ func TestSkillsRepoUsesItsOwnersToken(t *testing.T) {
 		t.Fatalf("set = %+v, %v", st, err)
 	}
 	dir, warn, err := m.Snapshot(ctx)
-	if err != nil || warn != "" || filepath.Base(dir) != want {
+	if err != nil || warn != "" || !strings.HasPrefix(filepath.Base(dir), "merged-"+want+"-") {
 		t.Fatalf("snapshot = %q %q %v", dir, warn, err)
 	}
 	f.mu.Lock()
