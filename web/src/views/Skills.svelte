@@ -168,6 +168,11 @@
   </section>
 {/snippet}
 
+{#snippet originBadge(s: SkillSummary)}
+  {@const from = originOf(s)}
+  {#if from}<span class={['badge', { primary: from !== 'builtin' }]}>{originText[from]}</span>{/if}
+{/snippet}
+
 <div class="page">
   {#if error}
     <div class="empty"><p>Could not load skills: {error}</p></div>
@@ -238,8 +243,7 @@
               <strong>{s.name}</strong>
               <span class="muted small">{s.description}</span>
             </a>
-            {@const from = originOf(s)}
-            {#if from}<span class={['badge', { primary: from !== 'builtin' }]}>{originText[from]}</span>{/if}
+            {@render originBadge(s)}
           {:else}
             <div class="grow none">
               <strong>{s.name}</strong>
@@ -257,7 +261,7 @@
             <span class="muted small">{s.description}</span>
           </a>
           {#if s.hasEvals}<span class="badge">evals</span>{/if}
-          {#if s.origin}<span class={['badge', { primary: s.origin === 'repo' }]}>{originText[s.origin]}</span>{/if}
+          {@render originBadge(s)}
         </li>
       {:else}
         <li class="muted">No skills in this version.</li>
