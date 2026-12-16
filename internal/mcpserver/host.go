@@ -130,6 +130,9 @@ type Host interface {
 	TicketInfo(ctx context.Context, run Run, id int64) (any, error)
 	// RunLog returns log lines of one run of the project.
 	RunLog(ctx context.Context, run Run, runID int64, offset, limit int, grep string) (any, error)
+	// OpenFile copies one file of a ticket of the run's project into the
+	// run's own workdir for the agent to read; it changes nothing.
+	OpenFile(ctx context.Context, run Run, ticketID int64, fileID string) (any, error)
 	// Search finds the project's tickets matching every word of query.
 	Search(ctx context.Context, run Run, query string) (any, error)
 	// Notify reports a problem the board check found.

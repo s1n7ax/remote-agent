@@ -282,8 +282,29 @@ in the app. Start here for "what's on the board?" questions.`
 
 const descTicket = `Everything on one ticket or job of this project: idea, requirement, decisions,
 every question round with the user's answers, its runs (id, stage, status, summary,
-error, times), prototypes, the latest proof report, image names (not their contents),
-its PR number and its link. Read a run's log with run_log and its PR's CI with ci_status.`
+error, times), prototypes, the latest proof report, its PR number and its link. files
+lists every file the board keeps for it: id, name, type, size, where it comes from
+(which proof and verify run, ticket image, prototype, round preview, or an upload
+attached to nothing), missing with the reason when the board cannot find it, and the
+link that opens it in the app. Open one with open_file, read a run's log with run_log
+and its PR's CI with ci_status.`
+
+const descOpenFile = `Open one file of a ticket or job of this project: give the ticket number and the
+file's id from the ticket tool's files. Text and HTML files (read as text, never
+rendered) and images are copied into your own working directory; the result gives
+the copy's path: read it with your file-reading tool, a page at a time (offset and
+limit) when it is long. A missing file, one that is neither text nor an image (a zip,
+a video), or an image when your model cannot look at images is not copied, and the
+result says why. Changes nothing on the board.`
+
+const schemaOpenFile = `{
+  "type": "object",
+  "required": ["ticket", "file"],
+  "properties": {
+    "ticket": {"type": "integer", "description": "Ticket number (#id)."},
+    "file": {"type": "string", "description": "The file's id, from the ticket tool's files."}
+  }
+}`
 
 const schemaTicket = `{
   "type": "object",

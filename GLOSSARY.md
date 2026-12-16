@@ -27,6 +27,10 @@ A cron expression and prompt that creates a job each time it fires.
 An image the user attached to a ticket, numbered in the order it was added, that every later run of the ticket can look at. It stays on the board and never goes to GitHub.
 _Avoid_: attachment, screenshot (screenshots are files a run uploads)
 
+**Ticket file**:
+Any file the board keeps for a ticket: its ticket images, the files of each of its proofs, its prototype screenshots, its rounds' preview images, and files its runs uploaded without attaching them to anything.
+_Avoid_: attachment, artifact (the code's name for the stored file)
+
 **Stage**:
 The /ship step a ticket is in: explore, design, build, ci, fix, verify, merged or job.
 _Avoid_: phase, step
