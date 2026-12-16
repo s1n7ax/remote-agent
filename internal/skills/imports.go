@@ -257,11 +257,11 @@ func (m *Manager) Imports(ctx context.Context) ([]Import, error) {
 	if err != nil {
 		return nil, err
 	}
-	base, err := m.current(ctx)
+	v, err := m.current(ctx)
 	if err != nil {
 		return nil, err
 	}
-	_, notes := m.pick(base, imps)
+	_, notes := m.pick(v, imps)
 	for i := range imps {
 		imps[i].Notes = notes[imps[i].ID]
 		if repo, ok := githubRepo(imps[i].CloneURL); ok && imps[i].Latest != "" && imps[i].Latest != imps[i].Commit {
@@ -691,15 +691,17 @@ type chosen struct {
 	skill ImportedSkill
 }
 
-// pick decides which imported skills join the version in base: a stage
-// skill name is never imported, base's own skills win a name clash, and
-// between two imports the one added first wins. notes says, per import, why
-// a skill of it is left out.
-func (m *Manager) pick(base string, imps []Import) ([]chosen, map[string][]string) {
+// pick decides which imported skills join v: a stage skill name is never
+// imported, the agent config repo's own skills win a name clash, an import
+// replaces a built-in skill (ADR 0016), and between two imports the one
+// added first wins. notes says, per import, why a skill of it is left out.
+func (m *Manager) pick(v version, imps []Import) ([]chosen, map[string][]string) {
 	own := map[string]bool{}
-	if list, err := list(base); err == nil {
-		for _, s := range list {
-			own[s.Name] = true
+	if v.repo != "" {
+		if list, err := list(v.repo); err == nil {
+			for _, s := range list {
+				own[s.Name] = true
+			}
 		}
 	}
 	taken := map[string]string{}
@@ -712,7 +714,7 @@ func (m *Manager) pick(base string, imps []Import) ([]chosen, map[string][]strin
 			case slices.Contains(Required, s.Name):
 				why = fmt.Sprintf("%s is not used: %s is a stage skill of the /ship flow and cannot be replaced by an import.", s.Name, s.Name)
 			case own[s.Name]:
-				why = fmt.Sprintf("%s is not used: the agent config has its own %s, which wins.", s.Name, s.Name)
+				why = fmt.Sprintf("%s is not used: the Agent config repo has its own %s, which wins.", s.Name, s.Name)
 			case taken[s.Name] != "":
 				why = fmt.Sprintf("%s is not used: %s, added earlier, imports a skill of the same name.", s.Name, taken[s.Name])
 			}
@@ -727,11 +729,12 @@ func (m *Manager) pick(base string, imps []Import) ([]chosen, map[string][]strin
 	return out, notes
 }
 
-// withImports returns a read-only directory holding base plus the imported
+// withImports returns a read-only directory holding v plus the imported
 // skills runs get, one per version and set of imports, and the warnings
 // about imports: skills left out, imports that could not be checked or
-// read. Without imports it is base itself.
-func (m *Manager) withImports(ctx context.Context, base string) (string, []string, error) {
+// read. Without imports it is v's directory itself.
+func (m *Manager) withImports(ctx context.Context, v version) (string, []string, error) {
+	base := v.dir
 	if m.ImportDir == "" {
 		return base, nil, nil
 	}
@@ -739,7 +742,7 @@ func (m *Manager) withImports(ctx context.Context, base string) (string, []strin
 	if err != nil || len(imps) == 0 {
 		return base, nil, err
 	}
-	picks, notes := m.pick(base, imps)
+	picks, notes := m.pick(v, imps)
 	var warnings []string
 	for _, imp := range imps {
 		if imp.Warning != "" {
@@ -778,7 +781,12 @@ func (m *Manager) withImports(ctx context.Context, base string) (string, []strin
 		return "", nil, fmt.Errorf("copy agent config: %w", err)
 	}
 	for _, p := range parts {
-		if err := copyTree(p.src, filepath.Join(tmp, SkillsDir, p.name)); err != nil {
+		// An import replaces a built-in skill as a whole folder.
+		target := filepath.Join(tmp, SkillsDir, p.name)
+		if err := os.RemoveAll(target); err != nil {
+			return "", nil, err
+		}
+		if err := copyTree(p.src, target); err != nil {
 			return "", nil, fmt.Errorf("copy imported skill %s: %w", p.name, err)
 		}
 	}

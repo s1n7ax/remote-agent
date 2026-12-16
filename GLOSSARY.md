@@ -143,7 +143,7 @@ A skill from a third-party git repository that the user added by URL on the Skil
 _Avoid_: external skill, third-party skill, vendored skill, remote skill
 
 **Built-in skills**:
-The skills and subagents that ship with the app, in this repository's `skills/` and `agents/` folders; runs use them when no agent config repo is set, or when its commits lack the stage skills.
+The skills and subagents that ship with the app, in this repository's `skills/` and `agents/` folders; runs get every one of them that neither the agent config repo nor an imported skill replaces by name.
 _Avoid_: seed skills, default skills, local skills
 
 **Sandbox**:

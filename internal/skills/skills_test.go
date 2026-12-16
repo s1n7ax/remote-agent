@@ -76,6 +76,19 @@ type skillsRepo struct {
 
 func newSkillsRepo(t *testing.T, f *fakeRemote, repo string) *skillsRepo {
 	t.Helper()
+	r := newEmptyRepo(t, f, repo)
+	for _, name := range Required {
+		r.write("skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: The "+name+" skill\n---\n")
+	}
+	r.write("agents/worker.md", "---\nname: worker\n---\n")
+	r.write("skills/questions/evals/case1/prompt.md", "x")
+	r.commit("seed")
+	return r
+}
+
+// newEmptyRepo is a skills repo with no commit yet.
+func newEmptyRepo(t *testing.T, f *fakeRemote, repo string) *skillsRepo {
+	t.Helper()
 	ctx := context.Background()
 	bare := filepath.Join(f.root, repo+".git")
 	if err := os.MkdirAll(bare, 0o755); err != nil {
@@ -87,12 +100,6 @@ func newSkillsRepo(t *testing.T, f *fakeRemote, repo string) *skillsRepo {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range Required {
-		r.write("skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: The "+name+" skill\n---\n")
-	}
-	r.write("agents/worker.md", "---\nname: worker\n---\n")
-	r.write("skills/questions/evals/case1/prompt.md", "x")
-	r.commit("seed")
 	return r
 }
 
@@ -129,6 +136,12 @@ func newManager(t *testing.T, builtin string) (*Manager, *fakeRemote, memSetting
 	f := &fakeRemote{root: t.TempDir(), branch: "trunk"}
 	st := memSettings{}
 	return New(builtin, filepath.Join(root, "clone"), filepath.Join(root, "snaps"), f, st), f, st
+}
+
+// isMerged reports whether dir is the snapshot of commit laid over the
+// built-in skills.
+func isMerged(dir, commit string) bool {
+	return strings.HasPrefix(filepath.Base(dir), "merged-"+commit+"-")
 }
 
 func read(t *testing.T, path string) string {
@@ -169,7 +182,7 @@ func TestRunsFollowTheDefaultBranch(t *testing.T) {
 		t.Fatalf("set = %+v, %v", st, err)
 	}
 	dir1, warn, err := m.Snapshot(ctx)
-	if err != nil || warn != "" || filepath.Base(dir1) != first {
+	if err != nil || warn != "" || !isMerged(dir1, first) {
 		t.Fatalf("snapshot = %q %q %v", dir1, warn, err)
 	}
 	if got := read(t, filepath.Join(dir1, "agents", "worker.md")); got != "---\nname: worker\n---\n" {
@@ -179,7 +192,7 @@ func TestRunsFollowTheDefaultBranch(t *testing.T) {
 	r.write("skills/ship/SKILL.md", "---\nname: ship\ndescription: v2\n---\n")
 	second := r.commit("ship v2")
 	dir2, warn, err := m.Snapshot(ctx)
-	if err != nil || warn != "" || filepath.Base(dir2) != second {
+	if err != nil || warn != "" || !isMerged(dir2, second) {
 		t.Fatalf("after a new commit: %q %q %v", dir2, warn, err)
 	}
 	if got := read(t, filepath.Join(dir2, "skills", "ship", "SKILL.md")); !strings.Contains(got, "v2") {
@@ -196,13 +209,12 @@ func TestRunsFollowTheDefaultBranch(t *testing.T) {
 	}
 }
 
-// A commit missing a stage skill is not used: runs keep the last working one,
-// and the warning names the skill and the commit.
-func TestCommitMissingAStageSkillIsNotUsed(t *testing.T) {
+// A commit missing a stage skill is used as it is: the built-in stage skill
+// fills in, with no warning.
+func TestCommitMissingAStageSkillUsesTheBuiltinOne(t *testing.T) {
 	ctx := context.Background()
-	m, f, _ := newManager(t, seed(t))
+	m, f, _ := newManager(t, builtinWithStageSkills(t))
 	r := newSkillsRepo(t, f, "me/skills")
-	good := r.commit("good")
 	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
 		t.Fatal(err)
 	}
@@ -211,24 +223,19 @@ func TestCommitMissingAStageSkillIsNotUsed(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(r.work, "skills", "verify")); err != nil {
 		t.Fatal(err)
 	}
-	bad := r.commit("drop verify")
+	dropped := r.commit("drop verify")
 	dir, warn, err := m.Snapshot(ctx)
-	if err != nil || filepath.Base(dir) != good {
-		t.Fatalf("snapshot = %q %v", dir, err)
+	if err != nil || !isMerged(dir, dropped) || warn != "" || notes != 0 {
+		t.Fatalf("snapshot = %q %q %v, %d notifications", dir, warn, err, notes)
 	}
-	if !strings.Contains(warn, "Commit "+bad[:7]+" of the Agent config repo me/skills is missing skills/verify/SKILL.md") || !strings.Contains(warn, good[:7]) {
-		t.Fatalf("warning %q", warn)
+	if got := read(t, filepath.Join(dir, "skills", "verify", "SKILL.md")); !strings.Contains(got, "builtin") {
+		t.Fatalf("verify = %q, want the built-in one", got)
 	}
-	if _, w, _ := m.Snapshot(ctx); w != warn || notes != 1 {
-		t.Fatalf("second run: warning %q, %d notifications", w, notes)
+	if got := read(t, filepath.Join(dir, "skills", "ship", "SKILL.md")); !strings.Contains(got, "The ship skill") {
+		t.Fatalf("ship = %q, want the repo's", got)
 	}
-	if st, _ := m.Status(ctx); st.Warning != warn || st.Commit != good {
+	if st, _ := m.Status(ctx); st.Warning != "" || st.Commit != dropped {
 		t.Fatalf("status %+v", st)
-	}
-	r.write("skills/verify/SKILL.md", "---\nname: verify\n---\n")
-	fixed := r.commit("bring verify back")
-	if dir, warn, _ := m.Snapshot(ctx); filepath.Base(dir) != fixed || warn != "" {
-		t.Fatalf("after the fix: %q %q", dir, warn)
 	}
 }
 
@@ -247,7 +254,7 @@ func TestGitHubDownKeepsTheLastVersion(t *testing.T) {
 	f.down = true
 	for range 2 {
 		dir, warn, err := m.Snapshot(ctx)
-		if err != nil || filepath.Base(dir) != good {
+		if err != nil || !isMerged(dir, good) {
 			t.Fatalf("snapshot = %q %v", dir, err)
 		}
 		if !strings.Contains(warn, "Could not update from the Agent config repo me/skills") || !strings.Contains(warn, "Runs keep using commit "+good[:7]) {
@@ -259,7 +266,7 @@ func TestGitHubDownKeepsTheLastVersion(t *testing.T) {
 	}
 	// A restart keeps the last working version.
 	m2 := New(m.builtin, m.cloneDir, m.snapDir, f, st)
-	if dir, _, err := m2.Snapshot(ctx); err != nil || filepath.Base(dir) != good {
+	if dir, _, err := m2.Snapshot(ctx); err != nil || !isMerged(dir, good) {
 		t.Fatalf("after restart %q %v", dir, err)
 	}
 	f.down = false
@@ -293,27 +300,19 @@ func TestSetRepoRefusals(t *testing.T) {
 	if _, err := m.SetRepo(ctx, "someone/skills"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "no GitHub token reaches someone") {
 		t.Fatalf("no token: %v", err)
 	}
-	other := newSkillsRepo(t, f, "me/broken")
-	if err := os.RemoveAll(filepath.Join(other.work, "skills", "ship")); err != nil {
-		t.Fatal(err)
-	}
-	other.commit("no ship")
-	if _, err := m.SetRepo(ctx, "me/broken"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "missing skills/ship/SKILL.md") {
-		t.Fatalf("invalid repo: %v", err)
-	}
 	if st[SettingRepo] != "" {
 		t.Fatalf("a refused save was stored: %q", st[SettingRepo])
 	}
 	if _, err := m.SetRepo(ctx, "me/skills.git"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SetRepo(ctx, "me/broken"); err == nil {
-		t.Fatal("broken repo accepted")
+	if _, err := m.SetRepo(ctx, "someone/skills"); err == nil {
+		t.Fatal("unreachable repo accepted")
 	}
 	if s, _ := m.Status(ctx); s.Repo != "me/skills" || s.Commit != good {
 		t.Fatalf("a refused change replaced the repo: %+v", s)
 	}
-	if dir, _, err := m.Snapshot(ctx); err != nil || filepath.Base(dir) != good {
+	if dir, _, err := m.Snapshot(ctx); err != nil || !isMerged(dir, good) {
 		t.Fatalf("after a refused change %q %v", dir, err)
 	}
 	// Clearing goes back to the built-in skills.
@@ -325,13 +324,12 @@ func TestSetRepoRefusals(t *testing.T) {
 	}
 }
 
-// A force push that drops the working commit from GitHub does not take it
-// from runs: the clone pins it.
-func TestWorkingCommitSurvivesAForcePush(t *testing.T) {
+// A force push to a commit without the stage skills is followed; the
+// built-in ones fill in, and the commit runs use stays pinned in the clone.
+func TestForcePushIsFollowed(t *testing.T) {
 	ctx := context.Background()
-	m, f, _ := newManager(t, seed(t))
+	m, f, _ := newManager(t, builtinWithStageSkills(t))
 	r := newSkillsRepo(t, f, "me/skills")
-	good := r.commit("good")
 	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
 		t.Fatal(err)
 	}
@@ -350,19 +348,27 @@ func TestWorkingCommitSurvivesAForcePush(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The first run after the rewrite fetches it; then git collects what
-	// nothing references, and the next run must still get the working commit.
-	if _, _, err := m.Snapshot(ctx); err != nil {
+	rewrite, err := git(ctx, r.work, nil, "rev-parse", "HEAD")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(m.snapDir, good)); err != nil {
+	dir, warn, err := m.Snapshot(ctx)
+	if err != nil || !isMerged(dir, rewrite) || warn != "" {
+		t.Fatalf("snapshot %q %q %v", dir, warn, err)
+	}
+	if got := read(t, filepath.Join(dir, "skills", "ship", "SKILL.md")); !strings.Contains(got, "builtin") {
+		t.Fatalf("ship = %q, want the built-in one", got)
+	}
+	// With GitHub gone, a collected clone still exports the commit runs use.
+	f.down = true
+	if err := os.RemoveAll(filepath.Join(m.snapDir, rewrite)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := git(ctx, m.cloneDir, nil, "gc", "-q", "--prune=now"); err != nil {
 		t.Fatal(err)
 	}
-	if dir, _, err := m.Snapshot(ctx); err != nil || filepath.Base(dir) != good {
-		t.Fatalf("snapshot %q %v", dir, err)
+	if v, err := m.current(ctx); err != nil || v.repo != filepath.Join(m.snapDir, rewrite) {
+		t.Fatalf("current %+v %v", v, err)
 	}
 }
 
@@ -537,82 +543,145 @@ func TestListWithoutOptionalParts(t *testing.T) {
 	}
 }
 
-// A repo whose latest commit has the skill folders at the root is refused,
-// naming the skills/<name>/SKILL.md paths it lacks.
-func TestSetRepoRefusesTheOldLayout(t *testing.T) {
+// A repo in the old layout (skill folders at the root) is accepted: its root
+// folders are left out, and the built-in skills fill in.
+func TestOldLayoutRepoIsAccepted(t *testing.T) {
 	ctx := context.Background()
-	m, f, st := newManager(t, seed(t))
+	builtin := builtinWithStageSkills(t)
+	m, f, st := newManager(t, builtin)
 	r := newSkillsRepo(t, f, "me/old")
-	r.oldLayout()
-	_, err := m.SetRepo(ctx, "me/old")
-	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "skills/ship/SKILL.md, skills/requirement/SKILL.md, skills/implement/SKILL.md, skills/verify/SKILL.md, skills/questions/SKILL.md") ||
-		!strings.Contains(err.Error(), "under skills/") {
-		t.Fatalf("old layout: %v", err)
+	old := r.oldLayout()
+	s, err := m.SetRepo(ctx, "me/old")
+	if err != nil || s.Commit != old || s.Warning != "" || st[SettingRepo] != "me/old" {
+		t.Fatalf("set = %+v %v", s, err)
 	}
-	if st[SettingRepo] != "" {
-		t.Fatalf("a refused save was stored: %q", st[SettingRepo])
-	}
-}
-
-// When the latest commit drops to the old layout, runs use the built-in
-// skills with a warning, until the repo is moved back.
-func TestLatestCommitInTheOldLayoutUsesBuiltin(t *testing.T) {
-	ctx := context.Background()
-	builtin := seed(t)
-	m, f, _ := newManager(t, builtin)
-	r := newSkillsRepo(t, f, "me/skills")
-	if _, err := m.SetRepo(ctx, "me/skills"); err != nil {
-		t.Fatal(err)
-	}
-	r.oldLayout()
 	dir, warn, err := m.Snapshot(ctx)
-	if err != nil || dir != builtin || !strings.Contains(warn, "under skills/") || !strings.Contains(warn, "built-in skills") {
+	if err != nil || !isMerged(dir, old) || warn != "" {
 		t.Fatalf("snapshot = %q %q %v", dir, warn, err)
 	}
-	if st, _ := m.Status(ctx); st.Commit != "" || st.Warning != warn {
-		t.Fatalf("status %+v", st)
-	}
-	if _, err := git(ctx, r.work, nil, "mv", "ship", "requirement", "implement", "verify", "questions", "skills/"); err != nil {
-		t.Fatal(err)
-	}
-	moved := r.commit("move back")
-	if dir, warn, _ := m.Snapshot(ctx); filepath.Base(dir) != moved || warn != "" {
-		t.Fatalf("after moving back: %q %q", dir, warn)
+	for _, name := range Required {
+		if got := read(t, filepath.Join(dir, "skills", name, "SKILL.md")); got != read(t, filepath.Join(builtin, "skills", name, "SKILL.md")) {
+			t.Errorf("%s = %q, want the built-in one", name, got)
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			t.Errorf("the root folder %s reached the snapshot", name)
+		}
 	}
 }
 
-// A working commit stored before the update, in the old layout, is dropped:
-// the Skills tab and runs say so, and runs use the built-in skills.
-func TestStoredOldLayoutCommitIsDropped(t *testing.T) {
+// A stored status left by an app version that refused a commit (no commit,
+// a warning) moves to the latest commit at the next run.
+func TestStoredRefusedStatusMovesToTheLatestCommit(t *testing.T) {
 	ctx := context.Background()
-	builtin := seed(t)
-	m, f, st := newManager(t, builtin)
+	m, f, st := newManager(t, builtinWithStageSkills(t))
 	r := newSkillsRepo(t, f, "me/skills")
 	old := r.oldLayout()
-	// The state an app version before ADR 0013 left behind.
-	if _, err := m.fetch(ctx, "me/skills", m.cloneDir); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := git(ctx, m.cloneDir, nil, "update-ref", goodRef, old); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now().UTC()
-	if err := m.saveState(ctx, Status{Repo: "me/skills", Commit: old, FetchedAt: &now, CheckedAt: &now}); err != nil {
+	if err := m.saveState(ctx, Status{Repo: "me/skills", CheckedAt: &now, Warning: "Commit x is missing skills/ship/SKILL.md"}); err != nil {
 		t.Fatal(err)
 	}
 	st[SettingRepo] = "me/skills"
-
-	s, err := m.Status(ctx)
-	if err != nil || s.Commit != "" || !strings.Contains(s.Warning, "under skills/") || !strings.Contains(s.Warning, "built-in skills") {
-		t.Fatalf("status %+v %v", s, err)
-	}
-	if list, _ := m.List(ctx); len(list) != 4 || list[3].Name != "questions" {
-		t.Fatalf("the Skills tab lists %+v, not the built-in skills", list)
-	}
-	notes := 0
-	m.Notify = func(context.Context, string, string) { notes++ }
 	dir, warn, err := m.Snapshot(ctx)
-	if err != nil || dir != builtin || !strings.Contains(warn, "under skills/") || notes != 1 {
-		t.Fatalf("snapshot = %q %q %v, %d notifications", dir, warn, err, notes)
+	if err != nil || !isMerged(dir, old) || warn != "" {
+		t.Fatalf("snapshot = %q %q %v", dir, warn, err)
+	}
+	if s, _ := m.Status(ctx); s.Commit != old || s.Warning != "" {
+		t.Fatalf("status %+v", s)
+	}
+}
+
+// A repo holding only AGENTS.md is accepted with no warning; runs get it
+// with every built-in skill and subagent.
+func TestInstructionsOnlyRepo(t *testing.T) {
+	ctx := context.Background()
+	builtin := builtinWithStageSkills(t)
+	m, f, _ := newManager(t, builtin)
+	r := newEmptyRepo(t, f, "me/agent-config")
+	r.write("AGENTS.md", "Be terse.\n")
+	commit := r.commit("instructions")
+	s, err := m.SetRepo(ctx, "me/agent-config")
+	if err != nil || s.Commit != commit || s.Warning != "" {
+		t.Fatalf("set = %+v %v", s, err)
+	}
+	dir, warn, err := m.Snapshot(ctx)
+	if err != nil || !isMerged(dir, commit) || warn != "" {
+		t.Fatalf("snapshot = %q %q %v", dir, warn, err)
+	}
+	if got := read(t, filepath.Join(dir, "AGENTS.md")); got != "Be terse.\n" {
+		t.Fatalf("AGENTS.md = %q", got)
+	}
+	for _, rel := range []string{"skills/ship/SKILL.md", "skills/verify/SKILL.md", "skills/questions/evals/case1/prompt.md", "agents/worker.md"} {
+		if read(t, filepath.Join(builtin, rel)) != read(t, filepath.Join(dir, rel)) {
+			t.Errorf("%s is not the built-in one", rel)
+		}
+	}
+	if st, _ := m.Status(ctx); st.Warning != "" || st.Commit != commit {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+// A repo skill replaces the built-in skill as a whole folder; a folder
+// without SKILL.md does not count; a repo subagent replaces the built-in
+// file of its name only. The Skills tab says where each comes from.
+func TestRepoOverridesTheBuiltinSkills(t *testing.T) {
+	ctx := context.Background()
+	builtin := builtinWithStageSkills(t)
+	if err := os.WriteFile(filepath.Join(builtin, "agents", "code-reviewer.md"), []byte("reviewer\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, f, _ := newManager(t, builtin)
+	r := newEmptyRepo(t, f, "me/agent-config")
+	r.write("skills/questions/SKILL.md", "---\nname: questions\ndescription: Mine\n---\nmine\n")
+	r.write("skills/questions/extra.md", "extra")
+	r.write("skills/ship/notes.md", "no SKILL.md here")
+	r.write("agents/worker.md", "my worker\n")
+	r.write("commands/review.md", "review\n")
+	commit := r.commit("overrides")
+	if _, err := m.SetRepo(ctx, "me/agent-config"); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := m.Snapshot(ctx)
+	if err != nil || !isMerged(dir, commit) {
+		t.Fatalf("snapshot %q %v", dir, err)
+	}
+	files, err := listFiles(filepath.Join(dir, "skills", "questions"))
+	if err != nil || strings.Join(files, ",") != "SKILL.md,extra.md" {
+		t.Fatalf("questions holds %v %v; want only the repo's files", files, err)
+	}
+	if files, _ := listFiles(filepath.Join(dir, "skills", "ship")); strings.Join(files, ",") != "SKILL.md" {
+		t.Fatalf("ship holds %v; want the built-in skill alone", files)
+	}
+	if got := read(t, filepath.Join(dir, "agents", "worker.md")); got != "my worker\n" {
+		t.Fatalf("worker = %q", got)
+	}
+	if got := read(t, filepath.Join(dir, "agents", "code-reviewer.md")); got != "reviewer\n" {
+		t.Fatalf("code-reviewer = %q", got)
+	}
+
+	list, err := m.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range list {
+		got = append(got, fmt.Sprintf("%s:%s:%s:%v", s.Kind, s.Name, s.Origin, s.Origins))
+	}
+	want := []string{"instructions:AGENTS.md::map[]",
+		"agents:Subagents::map[code-reviewer.md:builtin worker.md:repo]", "commands:Commands::map[review.md:repo]",
+		"skill:implement:builtin:map[]", "skill:questions:repo:map[]", "skill:requirement:builtin:map[]",
+		"skill:ship:builtin:map[]", "skill:verify:builtin:map[]"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("list =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got, err := m.Read(ctx, KindSkill, "questions", "extra.md"); err != nil || got != "extra" {
+		t.Fatalf("read = %q %v", got, err)
+	}
+	// Without a repo, everything is built-in.
+	if _, err := m.SetRepo(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = m.List(ctx)
+	if list[1].Origins["worker.md"] != OriginBuiltin || list[3].Origin != OriginBuiltin {
+		t.Fatalf("list without a repo = %+v", list)
 	}
 }

@@ -5,7 +5,7 @@
   import { app } from '../lib/app.svelte';
   import { errorText, relative } from '../lib/format';
   import { href } from '../lib/router.svelte';
-  import type { BenchmarkResult, SkillImport, SkillSummary, SkillsStatus } from '../lib/types';
+  import type { BenchmarkResult, SkillImport, SkillOrigin, SkillSummary, SkillsStatus } from '../lib/types';
 
   let { skill, file }: { skill?: string; file?: string } = $props();
 
@@ -34,6 +34,15 @@
   const skillList = $derived(skills?.filter((s) => s.kind === 'skill') ?? []);
   const importedOf = (id: string) => skills?.filter((s) => s.kind === 'imported' && s.import === id) ?? [];
   const short = (c: string) => c.slice(0, 7);
+
+  // Where an entry comes from: its own origin, or that of its files when
+  // they all agree; mixed when agents/ or commands/ has files of both.
+  const originOf = (s: SkillSummary): SkillOrigin | 'mixed' | undefined => {
+    if (s.origin) return s.origin;
+    const all = new Set(Object.values(s.origins ?? {}));
+    return all.size > 1 ? 'mixed' : [...all][0];
+  };
+  const originText = { repo: 'your repo', builtin: 'built-in', mixed: 'your repo + built-in' } as const;
 
   // The agent config is read-only here: it comes from the Agent config repo
   // (changed through PRs on it) or is the built-in skills of this app
@@ -143,9 +152,12 @@
         <a class="mono" href="https://github.com/{status.repo}/commit/{status.commit}" target="_blank" rel="noreferrer">{status.commit.slice(0, 7)}</a>,
         fetched <time datetime={status.fetchedAt} title={status.fetchedAt}>{relative(status.fetchedAt)}</time>.
       </p>
-      <p class="muted small">Read-only. Change them through a ticket or PR on {status.repo}; every run that starts after a merge gets it.</p>
+      <p class="muted small">
+        Read-only. Change them through a ticket or PR on {status.repo}; every run that starts after a merge gets it. The built-in skills fill in whatever the repo
+        doesn’t have.
+      </p>
     {:else if status.repo}
-      <p class="small">The Agent config repo is <strong>{status.repo}</strong>, but it has no working commit, so runs use the built-in skills.</p>
+      <p class="small">The Agent config repo is <strong>{status.repo}</strong>, but no commit of it was fetched yet, so runs use the built-in skills.</p>
     {:else}
       <p class="small">The built-in skills of this app version.</p>
       <p class="muted small">Read-only. To change them through PRs, set an Agent config repo in <a href={href({ name: 'settings' })}>Settings</a>.</p>
@@ -154,6 +166,11 @@
       <p class="warning small" role="alert">{status.warning}</p>
     {/if}
   </section>
+{/snippet}
+
+{#snippet originBadge(s: SkillSummary)}
+  {@const from = originOf(s)}
+  {#if from}<span class={['badge', { primary: from !== 'builtin' }]}>{originText[from]}</span>{/if}
 {/snippet}
 
 <div class="page">
@@ -168,11 +185,16 @@
       <p class="muted small source-line">
         Imported from <span class="mono">{current.source}</span> at <span class="mono">{short(current.commit ?? '')}</span>. Read-only.
       </p>
+    {:else if current.origin}
+      <p class="muted small source-line">{current.origin === 'repo' ? `From your Agent config repo ${status.repo ?? ''}.` : 'Built-in skill of this app version.'}</p>
     {/if}
     {#if current.files.length}
       <nav class="files" aria-label="Files">
         {#each current.files as f (f)}
-          <a class={['mono', { on: f === path }]} href={href({ name: 'skills', skill: key(current), file: f })}>{f}</a>
+          {@const from = current.origins?.[f]}
+          <a class={['mono', { on: f === path }]} href={href({ name: 'skills', skill: key(current), file: f })}
+            >{f}{#if from}<span class="origin">{originText[from]}</span>{/if}</a
+          >
         {/each}
       </nav>
       <pre class="viewer mono" aria-label="Contents of {path}" aria-busy={loadingFile}>{content}</pre>
@@ -221,6 +243,7 @@
               <strong>{s.name}</strong>
               <span class="muted small">{s.description}</span>
             </a>
+            {@render originBadge(s)}
           {:else}
             <div class="grow none">
               <strong>{s.name}</strong>
@@ -238,6 +261,7 @@
             <span class="muted small">{s.description}</span>
           </a>
           {#if s.hasEvals}<span class="badge">evals</span>{/if}
+          {@render originBadge(s)}
         </li>
       {:else}
         <li class="muted">No skills in this version.</li>
@@ -330,6 +354,12 @@
   .files a.on {
     border-color: var(--ink);
     color: var(--ink);
+  }
+  .files .origin {
+    margin-left: 6px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    color: var(--muted);
   }
   .viewer {
     margin: 0;

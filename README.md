@@ -31,7 +31,8 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
 - **Skills:**
   - Taken from one GitHub repo you set in Settings (the Agent config repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).
   - It has the usual agent config layout ([ADR 0013](docs/adr/0013-agent-config-repo-uses-the-usual-layout.md)): `AGENTS.md` (personal instructions), `skills/<name>/`, `agents/` (subagents) and `commands/`; every Claude Code and pi run gets all four.
-  - Change them through tickets and PRs on that repo; the Skills tab shows the version runs use, read-only.
+  - The repo needs only what you want to change: the built-in skills and subagents fill in whatever it doesn't have, so a repo holding only `AGENTS.md` works; a repo skill replaces the built-in one of its name as a whole folder ([ADR 0016](docs/adr/0016-built-in-skills-fill-in-the-agent-config-repo.md)).
+  - Change them through tickets and PRs on that repo; the Skills tab shows the version runs use, read-only, with each skill and subagent marked as from your repo or built-in.
   - Without an Agent config repo, runs use the built-in [`skills/`](skills/) and [`agents/`](agents/).
   - Import third-party skills (e.g. Anthropic's `frontend-design`) by pasting a git URL on the Skills tab; every run gets them next to your own skills, each held at one commit until you press Update, with a link to GitHub's compare view when upstream moves on ([ADR 0014](docs/adr/0014-imported-skills-are-pinned-and-kept-in-the-app.md)).
   - Run with/without benchmarks via `claude plugin eval`.

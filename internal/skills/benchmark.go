@@ -94,11 +94,12 @@ func (b *Bench) Start(ctx context.Context, names []string) ([]string, error) {
 	b.mu.Unlock()
 
 	// The version runs use now, without looking for a newer one.
-	snap, err := b.m.current(ctx)
+	v, err := b.m.current(ctx)
 	if err != nil {
 		b.done()
 		return nil, err
 	}
+	snap := v.dir
 	all, err := list(snap)
 	if err != nil {
 		b.done()

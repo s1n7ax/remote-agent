@@ -31,6 +31,7 @@ import type {
   ServerEvent,
   SkillImport,
   SkillKind,
+  SkillOrigin,
   SkillSummary,
   Status,
   SystemSample,
@@ -602,9 +603,13 @@ const skillFiles: Record<string, Record<string, string>> = {
 // AGENTS.md, agents/ and commands/ of the agent config (this one has no commands/).
 const configParts: { kind: SkillKind; name: string; description: string; files: Record<string, string> }[] = [
   { kind: 'instructions', name: 'AGENTS.md', description: 'Personal instructions', files: { 'AGENTS.md': '# Personal instructions\n\n- Keep commits small.\n- Write tests first.\n' } },
-  { kind: 'agents', name: 'Subagents', description: 'Subagent definitions', files: { 'worker.md': '---\nname: worker\ndescription: Does one task.\n---\n\nDo the task.\n' } },
+  { kind: 'agents', name: 'Subagents', description: 'Subagent definitions', files: { 'worker.md': '---\nname: worker\ndescription: Does one task.\n---\n\nDo the task.\n', 'code-reviewer.md': '---\nname: code-reviewer\ndescription: Reviews a diff.\n---\n\nReview it.\n' } },
   { kind: 'commands', name: 'Commands', description: 'Slash commands', files: {} },
 ];
+// With an Agent config repo set, it has AGENTS.md, the questions skill and the
+// worker subagent; the built-in skills fill in the rest.
+const fromRepo = new Set(['instructions', 'questions', 'agents/worker.md']);
+const originOf = (part: string): SkillOrigin => (settings.skillsRepo && fromRepo.has(part) ? 'repo' : 'builtin');
 const skillMeta: Record<string, { description: string; hasEvals: boolean }> = {
   questions: { description: 'Ask batched, branching question trees.', hasEvals: true },
   ship: { description: 'Event-driven /ship stages run by separate agents.', hasEvals: false },
@@ -1204,8 +1209,12 @@ let imports: SkillImport[] = [
   },
 ];
 on('GET', '/api/skills', (): SkillSummary[] => [
-  ...configParts.map((p) => ({ kind: p.kind, name: p.name, description: p.description, files: Object.keys(p.files), hasEvals: false })),
-  ...Object.keys(skillFiles).map((name) => ({ kind: 'skill' as const, name, ...skillMeta[name], files: Object.keys(skillFiles[name]) })),
+  ...configParts.map((p) => {
+    const files = Object.keys(p.files);
+    if (p.kind === 'instructions') return { kind: p.kind, name: p.name, description: p.description, files, hasEvals: false, origin: files.length ? originOf(p.kind) : undefined };
+    return { kind: p.kind, name: p.name, description: p.description, files, hasEvals: false, origins: Object.fromEntries(files.map((f) => [f, originOf(`${p.kind}/${f}`)])) };
+  }),
+  ...Object.keys(skillFiles).map((name) => ({ kind: 'skill' as const, name, ...skillMeta[name], files: Object.keys(skillFiles[name]), origin: originOf(name) })),
   ...imports.flatMap((imp) =>
     imp.skills.map((sk) => ({
       kind: 'imported' as const,

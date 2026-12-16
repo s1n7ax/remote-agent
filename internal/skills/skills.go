@@ -1,7 +1,7 @@
-// Package skills provides the agent config runs use: the latest working
-// commit of the agent config repo on GitHub when one is set (ADR 0012, 0013),
-// otherwise the built-in agent config shipped with the app. Both have the
-// usual agent config layout: AGENTS.md, skills/<name>/, agents/ and
+// Package skills provides the agent config runs use: the built-in agent
+// config shipped with the app, with the latest commit of the agent config
+// repo on GitHub laid over it when one is set (ADR 0012, 0013, 0016). Both
+// have the usual agent config layout: AGENTS.md, skills/<name>/, agents/ and
 // commands/. It lists and reads them for the Skills tab, read-only, and
 // benchmarks the skills with ablation evals.
 package skills
@@ -30,8 +30,8 @@ import (
 var ErrInvalid = errors.New("invalid skill request")
 
 // Required are the stage skills the /ship flow needs, each at
-// skills/<name>/SKILL.md. A commit of the agent config repo missing any of
-// them is not used.
+// skills/<name>/SKILL.md. They come from the agent config repo or the
+// built-in skills, never from an import (ADR 0014, 0016).
 var Required = []string{"ship", "requirement", "implement", "verify", "questions"}
 
 // SettingRepo is the settings key of the agent config repo ("owner/name").
@@ -86,7 +86,20 @@ type Skill struct {
 	Import string `json:"import,omitempty"`
 	Source string `json:"source,omitempty"`
 	Commit string `json:"commit,omitempty"`
+	// Origin says where a skill or AGENTS.md comes from; Origins says it per
+	// file of agents/ and commands/. Neither is set on an imported skill.
+	Origin  Origin            `json:"origin,omitempty"`
+	Origins map[string]Origin `json:"origins,omitempty"`
 }
+
+// Origin is where a part of the version runs use comes from.
+type Origin string
+
+// The origins of a part of the version runs use.
+const (
+	OriginRepo    Origin = "repo"    // the agent config repo
+	OriginBuiltin Origin = "builtin" // the built-in agent config
+)
 
 // Remote reaches the agent config repo on GitHub with the token of its owner;
 // the token never leaves it (ADR 0002, 0009).
@@ -183,7 +196,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return m.dropUnusable(ctx, st), nil
+	return st, nil
 }
 
 func (m *Manager) loadState(ctx context.Context, repo string) (Status, error) {
@@ -212,10 +225,11 @@ func (m *Manager) saveState(ctx context.Context, st Status) error {
 	return m.settings.SetSetting(ctx, settingState, string(raw))
 }
 
-// SetRepo sets the agent config repo ("owner/name") after fetching it and
-// checking its latest commit holds the Required skills; an error wrapping
-// ErrInvalid says why it cannot be used, and nothing changes. An empty repo
-// goes back to the built-in skills.
+// SetRepo sets the agent config repo ("owner/name") after fetching its
+// latest commit; an error wrapping ErrInvalid says why it cannot be used, and
+// nothing changes. Any commit is used as it is: the built-in skills fill in
+// what it leaves out (ADR 0016). An empty repo goes back to the built-in
+// skills.
 func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
 	repo = strings.TrimSuffix(strings.TrimSpace(repo), ".git")
 	m.fetchMu.Lock()
@@ -238,13 +252,6 @@ func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
 	commit, err := m.fetch(ctx, repo, tmp)
 	if err != nil {
 		return Status{}, fmt.Errorf("%w: cannot fetch %s: %v", ErrInvalid, repo, err)
-	}
-	missing, err := m.missing(ctx, tmp, commit)
-	if err != nil {
-		return Status{}, err
-	}
-	if len(missing) > 0 {
-		return Status{}, fmt.Errorf("%w: %s", ErrInvalid, missingText(repo, commit, missing))
 	}
 	if err := os.RemoveAll(m.cloneDir); err != nil {
 		return Status{}, err
@@ -270,14 +277,14 @@ func (m *Manager) SetRepo(ctx context.Context, repo string) (Status, error) {
 // when that is not the latest commit or an import is left out. The directory
 // never changes, so a run keeps the version it started with.
 func (m *Manager) Snapshot(ctx context.Context) (dir, warning string, err error) {
-	base, warning, err := m.base(ctx)
+	v, warning, err := m.base(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	dir, warnings, err := m.withImports(ctx, base)
+	dir, warnings, err := m.withImports(ctx, v)
 	if err != nil {
 		// A broken import never stops a run: it starts without imports.
-		dir, warnings = base, []string{fmt.Sprintf("Imported skills are not used: %v", err)}
+		dir, warnings = v.dir, []string{fmt.Sprintf("Imported skills are not used: %v", err)}
 	}
 	if warning != "" {
 		warnings = append([]string{warning}, warnings...)
@@ -285,56 +292,45 @@ func (m *Manager) Snapshot(ctx context.Context) (dir, warning string, err error)
 	return dir, strings.Join(warnings, "\n"), nil
 }
 
+// version is an agent config version runs use, before imports.
+type version struct {
+	// dir holds it: the built-in agent config with the repo's commit laid
+	// over it.
+	dir string
+	// repo holds the repo's commit alone; empty when runs use the built-in
+	// skills only.
+	repo string
+}
+
 // base returns the agent config version a starting run uses, before imports,
 // and a warning when that is not the agent config repo's latest commit.
-func (m *Manager) base(ctx context.Context) (dir, warning string, err error) {
+func (m *Manager) base(ctx context.Context) (version, string, error) {
 	m.fetchMu.Lock()
 	defer m.fetchMu.Unlock()
 	repo, err := m.Repo(ctx)
 	if err != nil {
-		return "", "", err
+		return version{}, "", err
 	}
 	if repo == "" {
-		dir, err := m.builtinDir()
-		return dir, "", err
+		return m.versionOf(ctx, Status{})
 	}
 	st, err := m.loadState(ctx, repo)
 	if err != nil {
-		return "", "", err
+		return version{}, "", err
 	}
 	was := st.Warning
-	st = m.update(ctx, m.dropUnusable(ctx, st))
+	st = m.update(ctx, st)
 	if err := m.saveState(ctx, st); err != nil {
-		return "", "", err
+		return version{}, "", err
 	}
 	if st.Warning != "" && was == "" && m.Notify != nil {
 		m.Notify(ctx, "Agent config repo could not be updated", st.Warning)
 	}
-	dir, err = m.dirFor(ctx, st)
-	return dir, st.Warning, err
+	return m.versionOf(ctx, st)
 }
 
-// dropUnusable clears st's working commit when it no longer holds the
-// Required skills under skills/ — a commit that worked before the agent
-// config layout — so runs use the built-in skills, with a warning saying why.
-// A commit that cannot be checked (no clone) is kept as it is.
-func (m *Manager) dropUnusable(ctx context.Context, st Status) Status {
-	if st.Commit == "" {
-		return st
-	}
-	missing, err := m.missing(ctx, m.cloneDir, st.Commit)
-	if err != nil || len(missing) == 0 {
-		return st
-	}
-	bad := st.Commit
-	st.Commit, st.FetchedAt = "", nil
-	st.Warning = fmt.Sprintf("%s. %s", missingText(st.Repo, bad, missing), using(st))
-	return st
-}
-
-// update fetches the agent config repo and moves st to its latest commit
-// when that commit holds the Required skills; otherwise st keeps its commit
-// and gets a warning saying why.
+// update fetches the agent config repo and moves st to its latest commit;
+// when that fails, st keeps its commit and gets a warning saying why.
 func (m *Manager) update(ctx context.Context, st Status) Status {
 	now := m.now()
 	st.CheckedAt = &now
@@ -347,21 +343,7 @@ func (m *Manager) update(ctx context.Context, st Status) Status {
 		st.FetchedAt, st.Warning = &now, ""
 		return st
 	}
-	missing, err := m.missing(ctx, m.cloneDir, commit)
-	if err == nil && len(missing) > 0 {
-		if len(missing) == len(Required) {
-			// No stage skill under skills/: the repo went (back) to the old
-			// layout, so runs use the built-in skills until it is moved
-			// (ADR 0013). One missing skill is a bad merge, and runs keep
-			// the last working commit (ADR 0012).
-			st.Commit, st.FetchedAt = "", nil
-		}
-		err = errors.New(missingText(st.Repo, commit, missing))
-	}
-	if err == nil {
-		_, err = git(ctx, m.cloneDir, nil, "update-ref", goodRef, commit)
-	}
-	if err != nil {
+	if _, err := git(ctx, m.cloneDir, nil, "update-ref", goodRef, commit); err != nil {
 		st.Warning = fmt.Sprintf("%v. %s", err, using(st))
 		return st
 	}
@@ -375,19 +357,6 @@ func using(st Status) string {
 		return "Runs use the built-in skills until a working commit is fetched."
 	}
 	return fmt.Sprintf("Runs keep using commit %s, fetched %s.", short(st.Commit), st.FetchedAt.Format("2006-01-02 15:04 UTC"))
-}
-
-// missingText names the stage skills a commit lacks by their paths, so a
-// repo still in the old layout (skill folders at the root) is told where
-// they go.
-func missingText(repo, commit string, missing []string) string {
-	paths := make([]string, len(missing))
-	for i, name := range missing {
-		paths[i] = SkillsDir + "/" + name + "/SKILL.md"
-	}
-	return fmt.Sprintf("Commit %s of the Agent config repo %s is missing %s, so it is not used: "+
-		"the repo must have the stage skills (%s) under %s/",
-		short(commit), repo, strings.Join(paths, ", "), strings.Join(Required, ", "), SkillsDir)
 }
 
 func short(commit string) string {
@@ -424,43 +393,96 @@ func (m *Manager) fetch(ctx context.Context, repo, dir string) (string, error) {
 	return commit, nil
 }
 
-// missing lists the Required skills commit has no skills/<name>/SKILL.md
-// for.
-func (m *Manager) missing(ctx context.Context, dir, commit string) ([]string, error) {
-	files := make([]string, len(Required))
-	for i, name := range Required {
-		files[i] = SkillsDir + "/" + name + "/SKILL.md"
+// versionOf returns st's version and its warning: the built-in skills alone
+// when st has no commit, otherwise the built-in skills with the export of
+// its commit laid over them.
+func (m *Manager) versionOf(ctx context.Context, st Status) (version, string, error) {
+	builtin, err := m.builtinDir()
+	if err != nil || st.Commit == "" {
+		return version{dir: builtin}, st.Warning, err
 	}
-	types, err := objectTypes(ctx, dir, commit, files)
+	repo, err := m.export(ctx, st.Commit)
 	if err != nil {
-		return nil, err
+		return version{}, "", err
 	}
-	var missing []string
-	for i, name := range Required {
-		if types[i] != "blob" {
-			missing = append(missing, name)
-		}
-	}
-	return missing, nil
+	dir, err := m.merge(st.Commit, builtin, repo)
+	return version{dir: dir, repo: repo}, st.Warning, err
 }
 
-// dirFor returns the directory holding st's version: the snapshot of its
-// commit, or the built-in skills when it has none.
-func (m *Manager) dirFor(ctx context.Context, st Status) (string, error) {
-	if st.Commit == "" {
-		return m.builtinDir()
-	}
-	return m.export(ctx, st.Commit)
-}
-
-// current returns the directory of the version runs use now, without
-// looking for new commits.
-func (m *Manager) current(ctx context.Context) (string, error) {
+// current returns the version runs use now, without looking for new
+// commits.
+func (m *Manager) current(ctx context.Context) (version, error) {
 	st, err := m.Status(ctx)
 	if err != nil {
+		return version{}, err
+	}
+	v, _, err := m.versionOf(ctx, st)
+	return v, err
+}
+
+// merge returns a read-only directory, reused per commit and built-in
+// version, holding the built-in agent config in builtin with the agent
+// config repo's commit in repo laid over it (ADR 0016): AGENTS.md from the
+// repo; each repo skill (a skills/<name>/ with a SKILL.md) replacing the
+// built-in skill of that name as a whole folder; each file under the repo's
+// agents/ and commands/ replacing the built-in file of that name. Anything
+// else in the repo, like skill folders at its root, is left out.
+func (m *Manager) merge(commit, builtin, repo string) (string, error) {
+	name := "merged-" + commit + "-" + hash(builtin, stamp(m.snapDir, builtin))[:12]
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	dst := filepath.Join(m.snapDir, name)
+	if _, err := os.Stat(dst); err == nil {
+		now := time.Now()
+		_ = os.Chtimes(dst, now, now)
+		return dst, nil
+	}
+	tmp := dst + ".tmp"
+	_ = os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp)
+	if err := copyTree(builtin, tmp); err != nil {
+		return "", fmt.Errorf("copy built-in agent config: %w", err)
+	}
+	if err := overlay(repo, tmp); err != nil {
+		return "", fmt.Errorf("lay the Agent config repo over the built-in skills: %w", err)
+	}
+	if err := os.Rename(tmp, dst); err != nil {
 		return "", err
 	}
-	return m.dirFor(ctx, st)
+	m.prune(name)
+	return dst, nil
+}
+
+// overlay lays the agent config in repo over the one in dst, as merge says.
+func overlay(repo, dst string) error {
+	if fi, err := os.Lstat(filepath.Join(repo, Instructions)); err == nil && fi.Mode().IsRegular() {
+		if err := copyTree(filepath.Join(repo, Instructions), filepath.Join(dst, Instructions)); err != nil {
+			return err
+		}
+	}
+	own, err := list(repo)
+	if err != nil {
+		return err
+	}
+	for _, s := range own {
+		target := filepath.Join(dst, SkillsDir, s.Name)
+		if err := os.RemoveAll(target); err != nil {
+			return err
+		}
+		if err := copyTree(filepath.Join(repo, SkillsDir, s.Name), target); err != nil {
+			return err
+		}
+	}
+	for _, part := range []string{AgentsDir, CommandsDir} {
+		src := filepath.Join(repo, part)
+		if fi, err := os.Lstat(src); err != nil || !fi.IsDir() {
+			continue
+		}
+		if err := copyTree(src, filepath.Join(dst, part)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // builtinDir returns the built-in agent config, or an empty one when the app
@@ -477,13 +499,23 @@ func (m *Manager) builtinDir() (string, error) {
 // the subagents and the commands (each with no files when the version has
 // none), every skill under skills/, then every imported skill.
 func (m *Manager) List(ctx context.Context) ([]Skill, error) {
-	root, err := m.current(ctx)
+	v, err := m.current(ctx)
 	if err != nil {
 		return nil, err
 	}
+	root := v.dir
+	// from says where path, relative to the version, comes from.
+	from := func(path string) Origin {
+		if v.repo != "" {
+			if _, err := os.Stat(filepath.Join(v.repo, path)); err == nil {
+				return OriginRepo
+			}
+		}
+		return OriginBuiltin
+	}
 	out := []Skill{{Kind: KindInstructions, Name: Instructions, Description: "Personal instructions", Files: []string{}}}
 	if fi, err := os.Stat(filepath.Join(root, Instructions)); err == nil && fi.Mode().IsRegular() {
-		out[0].Files = []string{Instructions}
+		out[0].Files, out[0].Origin = []string{Instructions}, from(Instructions)
 	}
 	for _, part := range []struct {
 		kind       Kind
@@ -495,11 +527,21 @@ func (m *Manager) List(ctx context.Context) ([]Skill, error) {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
-		out = append(out, Skill{Kind: part.kind, Name: part.title, Description: part.desc, Files: files})
+		s := Skill{Kind: part.kind, Name: part.title, Description: part.desc, Files: files}
+		if len(files) > 0 {
+			s.Origins = map[string]Origin{}
+			for _, f := range files {
+				s.Origins[f] = from(filepath.Join(part.dir, f))
+			}
+		}
+		out = append(out, s)
 	}
 	skills, err := list(root)
 	if err != nil {
 		return nil, err
+	}
+	for i := range skills {
+		skills[i].Origin = from(filepath.Join(SkillsDir, skills[i].Name, "SKILL.md"))
 	}
 	imported, err := m.importedEntries(ctx)
 	if err != nil {
@@ -614,11 +656,11 @@ func path(root string, kind Kind, name, file string) (string, error) {
 // name when kind is KindSkill (or empty), otherwise of AGENTS.md, agents/ or
 // commands/, where name is not used.
 func (m *Manager) Read(ctx context.Context, kind Kind, name, file string) (string, error) {
-	root, err := m.current(ctx)
+	v, err := m.current(ctx)
 	if err != nil {
 		return "", err
 	}
-	p, err := path(root, kind, name, file)
+	p, err := path(v.dir, kind, name, file)
 	if err != nil {
 		return "", err
 	}
@@ -747,6 +789,8 @@ func untar(r io.Reader, dst string) error {
 	}
 }
 
+// copyTree copies the files under src into dst, replacing what dst has in
+// their place.
 func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -754,6 +798,12 @@ func copyTree(src, dst string) error {
 		}
 		rel, _ := filepath.Rel(src, p)
 		target := filepath.Join(dst, rel)
+		// What dst has in target's place is replaced when its type differs.
+		if fi, err := os.Lstat(target); err == nil && fi.IsDir() != d.IsDir() {
+			if err := os.RemoveAll(target); err != nil {
+				return err
+			}
+		}
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}

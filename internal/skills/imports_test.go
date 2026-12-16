@@ -446,3 +446,63 @@ func TestMergedSnapshotFollowsAChangedBuiltin(t *testing.T) {
 		t.Fatalf("ship = %q", got)
 	}
 }
+
+// An import replaces a built-in helper skill of its name, as a whole folder,
+// with or without an agent config repo; the repo's own skills still win.
+func TestImportReplacesABuiltinHelper(t *testing.T) {
+	ctx := context.Background()
+	builtin := builtinWithStageSkills(t)
+	for file, body := range map[string]string{"code-review/SKILL.md": "---\nname: code-review\n---\nbuiltin\n", "code-review/old.md": "old",
+		"simplify/SKILL.md": "---\nname: simplify\n---\nbuiltin\n"} {
+		p := filepath.Join(builtin, "skills", file)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, f := newImportManager(t, builtin)
+	helpers := thirdParty(t, f, "helpers")
+	helpers.write("code-review/SKILL.md", "---\nname: code-review\n---\nimported\n")
+	helpers.write("simplify/SKILL.md", "---\nname: simplify\n---\nimported\n")
+	helpers.commit("x")
+	if _, err := m.AddImport(ctx, "https://git.test/helpers.git"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when, simplify string) {
+		t.Helper()
+		dir, warning, err := m.Snapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, filepath.Join(dir, "skills", "code-review", "SKILL.md")); !strings.Contains(got, "imported") {
+			t.Errorf("%s: code-review = %q, want the import", when, got)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "skills", "code-review", "old.md")); err == nil {
+			t.Errorf("%s: the built-in code-review's files were mixed in", when)
+		}
+		if got := read(t, filepath.Join(dir, "skills", "simplify", "SKILL.md")); !strings.Contains(got, simplify) {
+			t.Errorf("%s: simplify = %q, want %s", when, got, simplify)
+		}
+		if strings.Contains(warning, "code-review is not used") {
+			t.Errorf("%s: warning %q", when, warning)
+		}
+	}
+	check("without a repo", "imported")
+
+	// With a repo that has its own simplify, the repo's wins over the import.
+	remote := m.remote.(*fakeRemote)
+	r := newEmptyRepo(t, remote, "me/agent-config")
+	r.write("AGENTS.md", "hi\n")
+	r.write("skills/simplify/SKILL.md", "---\nname: simplify\n---\nrepo\n")
+	r.commit("own simplify")
+	if _, err := m.SetRepo(ctx, "me/agent-config"); err != nil {
+		t.Fatal(err)
+	}
+	check("with a repo", "repo")
+	_, warning, _ := m.Snapshot(ctx)
+	if !strings.Contains(warning, "simplify is not used: the Agent config repo has its own simplify") {
+		t.Fatalf("warning %q", warning)
+	}
+}

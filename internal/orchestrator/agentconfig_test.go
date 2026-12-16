@@ -1,12 +1,15 @@
 package orchestrator
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/remote-agent/internal/skills"
 )
 
 // agentConfig writes an agent config snapshot: the ship skill, plus
@@ -145,5 +148,68 @@ func TestRunWithoutOptionalParts(t *testing.T) {
 		"CLAUDE.md":            "",
 		"agents/worker.md":     "",
 		"commands/review.md":   "",
+	})
+}
+
+// localRemote serves an agent config repo from a local bare repository.
+type localRemote struct{ bare string }
+
+func (localRemote) DefaultBranch(context.Context, string) (string, error) { return "main", nil }
+
+func (l localRemote) Fetch(ctx context.Context, _, dir string) error {
+	return exec.CommandContext(ctx, "git", "-C", dir, "fetch", "-q", "--", l.bare, "+refs/heads/*:refs/remotes/origin/*").Run()
+}
+
+type memSettings map[string]string
+
+func (s memSettings) Setting(_ context.Context, key string) (string, bool, error) {
+	v, ok := s[key]
+	return v, ok, nil
+}
+
+func (s memSettings) SetSetting(_ context.Context, key, value string) error {
+	s[key] = value
+	return nil
+}
+
+// An agent config repo holding only AGENTS.md gives Claude Code and pi runs
+// its AGENTS.md as their personal instructions, on top of every built-in
+// skill and subagent (ADR 0016).
+func TestInstructionsOnlyRepoReachesRuns(t *testing.T) {
+	builtin := t.TempDir()
+	writeFile(t, filepath.Join(builtin, "skills", "ship", "SKILL.md"), "ship skill\n")
+	writeFile(t, filepath.Join(builtin, "agents", "worker.md"), "worker agent\n")
+	work, bare := t.TempDir(), filepath.Join(t.TempDir(), "agent-config.git")
+	mustGit(t, work, "init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(work, "AGENTS.md"), "personal instructions\n")
+	writeFile(t, filepath.Join(work, "CLAUDE.md"), "never read\n")
+	mustGit(t, work, "add", "-A")
+	mustGit(t, work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "instructions")
+	mustGit(t, work, "clone", "-q", "--bare", work, bare)
+	state := t.TempDir()
+	m := skills.New(builtin, filepath.Join(state, "clone"), filepath.Join(state, "snaps"), localRemote{bare}, memSettings{})
+	if _, err := m.SetRepo(context.Background(), "me/agent-config"); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, func(_ *harness, o *Options) { o.Skills = m })
+	if _, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "a"}, "token-a"); err != nil {
+		t.Fatal(err)
+	}
+	h.newTicket(domain.Ticket{Agent: domain.AgentClaude})
+	r := h.nextRun()
+	defer r.Sess.Stop()
+	wantFiles(t, r.Spec.ConfigDir, map[string]string{
+		"CLAUDE.md":            "personal instructions\n",
+		"skills/ship/SKILL.md": "ship skill\n",
+		"agents/worker.md":     "worker agent\n",
+	})
+
+	h.newTicket(domain.Ticket{Agent: domain.AgentPi})
+	p := h.nextRun()
+	defer p.Sess.Stop()
+	wantFiles(t, p.Spec.ConfigDir, map[string]string{
+		"AGENTS.md":            "personal instructions\n",
+		"skills/ship/SKILL.md": "ship skill\n",
+		"agents/worker.md":     "worker agent\n",
 	})
 }

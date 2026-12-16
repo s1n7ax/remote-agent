@@ -146,9 +146,8 @@
     if (res && app.state) app.state.settings = res;
   }
 
-  // Saving checks the Agent config repo right away (a token reaches it, its
-  // latest commit holds the stage skills under skills/); a refusal says why
-  // and changes nothing.
+  // Saving checks the Agent config repo right away (a token reaches it and
+  // its default branch has a commit); a refusal says why and changes nothing.
   async function saveSkillsRepo(repo: string) {
     skillsBusy = true;
     const res = await app.attempt(
@@ -312,7 +311,7 @@
         <form class="panel" onsubmit={submitSkillsRepo}>
           <h2>Agent config repo</h2>
           <p class="muted small">
-            Every run takes its personal instructions (<code>AGENTS.md</code>), skills (<code>skills/&lt;name&gt;/</code>), subagents (<code>agents/</code>) and commands (<code>commands/</code>) from the latest commit on this GitHub repository’s default branch, fetched with the token that reaches its owner.
+            Every run takes its personal instructions (<code>AGENTS.md</code>), skills (<code>skills/&lt;name&gt;/</code>), subagents (<code>agents/</code>) and commands (<code>commands/</code>) from the latest commit on this GitHub repository’s default branch, fetched with the token that reaches its owner. The built-in skills and subagents fill in whatever it doesn’t have, so a repo with only <code>AGENTS.md</code> works.
             {#if s.settings.skillsRepo}Runs now use <strong>{s.settings.skillsRepo}</strong>.{:else}None is set, so runs use the built-in skills of this app version.{/if}
           </p>
           <label class="field">
