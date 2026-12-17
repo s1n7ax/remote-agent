@@ -105,6 +105,15 @@ func (s *Sampler) tick() {
 	}
 }
 
+// RefreshDisk reads the disk now, outside the daily reading, and publishes
+// the new sample: called after the app deleted files.
+func (s *Sampler) RefreshDisk() {
+	s.readDisk()
+	if s.Publish != nil {
+		s.Publish(s.Latest())
+	}
+}
+
 // readDisk reads the data directory's file system; published with the next tick.
 func (s *Sampler) readDisk() {
 	statfs := s.statfs

@@ -133,3 +133,23 @@ func TestSamplerRun(t *testing.T) {
 		t.Fatalf("disk read %d times, want once until diskInterval passes", disk)
 	}
 }
+
+// RefreshDisk reads the disk at once and publishes the new reading.
+func TestRefreshDisk(t *testing.T) {
+	used := uint64(20 << 30)
+	var got []Sample
+	s := &Sampler{
+		Dir:     t.TempDir(),
+		statfs:  func(string) (uint64, uint64, error) { return used, 25 << 30, nil },
+		Publish: func(s Sample) { got = append(got, s) },
+	}
+	s.readDisk()
+	used = 5 << 30
+	s.RefreshDisk()
+	if len(got) != 1 || got[0].DiskUsed == nil || *got[0].DiskUsed != 5<<30 {
+		t.Fatalf("published %+v", got)
+	}
+	if l := s.Latest(); l.DiskUsed == nil || *l.DiskUsed != 5<<30 {
+		t.Fatalf("latest = %+v", l)
+	}
+}
