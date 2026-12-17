@@ -5,7 +5,7 @@ A self-hosted board where coding agents work tickets through the /ship flow whil
 ## Work
 
 **Project**:
-A GitHub repository registered on the board, with its own kanban, checkout and agent home.
+A GitHub repository registered on the board, with its own kanban and its own clone of the repository on the server, from which every ticket clone is made.
 _Avoid_: repo (when meaning the board entry), workspace
 
 **Ticket**:
@@ -50,6 +50,14 @@ _Avoid_: blocker, prerequisite, parent
 **Related ticket**:
 A two-way link between two tickets of the same project that is only a cross-reference and never holds either back.
 _Avoid_: linked issue, see-also
+
+**Ticket clone**:
+A ticket's own copy of its project's repository on the server, which its runs work in; the app deletes it once the ticket no longer needs it, and only what was pushed to GitHub outlives it.
+_Avoid_: worktree, workspace, checkout (when meaning the folder on the server)
+
+**Agent home**:
+The home folder a ticket's runs get on the server, holding their caches, installed packages and agent transcripts; it is deleted together with the ticket clone.
+_Avoid_: home dir, sandbox home
 
 **Won't do**:
 A ticket the user closed from the board without building it; it sits in Done, labelled won't do, until it is reopened.
