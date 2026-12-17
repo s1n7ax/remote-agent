@@ -6,10 +6,10 @@ Usage:
 
 Run it from the project's checkout. Writes <dir>/<n>-report.html and
 <dir>/<n>-report.md next to the JSON, then prints the Markdown's path, the
-result line, and every file the proof needs (the HTML page and each
-screenshot), as paths relative to the current directory. Those are what the
-stage run hands to the app's submit_proof(report_markdown, files): the
-Markdown links its screenshots by the same relative paths. Screenshot paths
+result line, and every file the proof needs (each screenshot the report
+shows; never the HTML page, which stays in the checkout), as paths relative
+to the current directory. Those are what the stage run hands to the app's
+submit_proof(report_markdown, files): the Markdown links its screenshots by the same relative paths. Screenshot paths
 in the JSON are relative to <dir>; every one must exist. Exits 1 with every
 problem listed when the JSON breaks a rule, so they can all be fixed in one
 pass.
@@ -438,7 +438,7 @@ def main(argv):
     with open(md_path, "w", encoding="utf-8") as handle:
         handle.write(render_markdown(report, number, link))
 
-    files = [os.path.relpath(html_path)]
+    files = []
     for test in report["tests"]:
         for side in ("before", "after"):
             for image in as_list((test.get(side) or {}).get("images")):
