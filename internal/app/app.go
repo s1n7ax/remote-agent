@@ -75,10 +75,18 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 		runners[domain.AgentPi] = runners[domain.AgentFake]
 	}
 
+	// The header's CPU, RAM and disk readout: sampled once here, pushed to
+	// every open device. The disk is read again after a cleanup freed space.
+	bus := orchestrator.NewBus()
+	sys := &sysstat.Sampler{Dir: cfg.DataDir, Log: log, Publish: func(s sysstat.Sample) {
+		bus.Publish(orchestrator.Message{Type: "system", Data: s})
+	}}
+
 	host := &Host{St: st, GH: gh}
 	mcp := mcpserver.New(host)
 	opts := orchestrator.Options{
-		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, Log: log,
+		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, Log: log, Bus: bus,
+		DiskFreed: sys.RefreshDisk,
 		Register: func(ri orchestrator.RunInfo) (string, error) {
 			// The agent may hand over any file in its project directory
 			// (screenshots can land outside the ticket checkout).
@@ -110,11 +118,6 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	orch := orchestrator.New(opts)
 	host.O = orch
 	go loadPiImageModels(ctx, cfg, orch, log)
-	// The header's CPU, RAM and disk readout: sampled once here, pushed to
-	// every open device.
-	sys := &sysstat.Sampler{Dir: cfg.DataDir, Log: log, Publish: func(s sysstat.Sample) {
-		orch.Bus().Publish(orchestrator.Message{Type: "system", Data: s})
-	}}
 	go sys.Run(ctx)
 
 	auth, err := loadAuth(ctx, st, cfg.LoginTokenFile)
