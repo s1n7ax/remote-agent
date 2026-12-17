@@ -5,6 +5,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -68,6 +69,38 @@ const (
 	AgentPi     AgentKind = "pi"
 	AgentFake   AgentKind = "fake"
 )
+
+// Platform is where a Pi run's model is served and paid for.
+type Platform string
+
+const (
+	// PlatformChatGPT serves the model on a ChatGPT account's included
+	// usage (Sign in with ChatGPT on pi's openai provider).
+	PlatformChatGPT Platform = "chatgpt"
+	// PlatformOpenRouter serves the model through OpenRouter, billed per
+	// token.
+	PlatformOpenRouter Platform = "openrouter"
+)
+
+// ChatGPTModelPrefix starts a Pi model value that runs on the ChatGPT plan:
+// "chatgpt/gpt-6.2-sol" is OpenAI's "gpt-6.2-sol" on a ChatGPT account.
+// Every other Pi model value is an OpenRouter model id, as it always was.
+const ChatGPTModelPrefix = "chatgpt/"
+
+// PiModel splits a Pi model value into its platform and the model id pi
+// gets with --model.
+func PiModel(model string) (Platform, string) {
+	if id, ok := strings.CutPrefix(model, ChatGPTModelPrefix); ok {
+		return PlatformChatGPT, id
+	}
+	return PlatformOpenRouter, model
+}
+
+// OnChatGPT reports whether a run of agent with model uses the ChatGPT plan.
+func OnChatGPT(agent AgentKind, model string) bool {
+	p, _ := PiModel(model)
+	return agent == AgentPi && p == PlatformChatGPT
+}
 
 // Project is one GitHub repository.
 type Project struct {
@@ -357,15 +390,37 @@ type RunEvent struct {
 	CreatedAt time.Time       `json:"createdAt"`
 }
 
-// Account is a Claude subscription login.
+// AccountKind says which subscription an account logs in to.
+type AccountKind string
+
+const (
+	// AccountClaude is a Claude Pro/Max subscription, for Claude runs.
+	AccountClaude AccountKind = "claude"
+	// AccountChatGPT is a ChatGPT plan, for Pi runs on the ChatGPT plan.
+	AccountChatGPT AccountKind = "chatgpt"
+)
+
+// Label is how the app names the kind to the user.
+func (k AccountKind) Label() string {
+	if k == AccountChatGPT {
+		return "ChatGPT"
+	}
+	return "Claude"
+}
+
+// Account is a subscription login runs use and rotate between.
 type Account struct {
-	ID            int64      `json:"id"`
-	Label         string     `json:"label"`
-	Priority      int        `json:"priority"`
-	ExhaustedTill *time.Time `json:"exhaustedTill,omitempty"`
-	Warning       bool       `json:"warning"`
-	Utilization   float64    `json:"utilization"`
-	CreatedAt     time.Time  `json:"createdAt"`
+	ID            int64       `json:"id"`
+	Kind          AccountKind `json:"kind"`
+	Label         string      `json:"label"`
+	Priority      int         `json:"priority"`
+	ExhaustedTill *time.Time  `json:"exhaustedTill,omitempty"`
+	Warning       bool        `json:"warning"`
+	Utilization   float64     `json:"utilization"`
+	// NeedsSignIn is set when the provider rejected the account's sign-in
+	// (revoked, or signed out); runs skip it until the user signs in again.
+	NeedsSignIn bool      `json:"needsSignIn"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // GitHubToken is a GitHub token added in the app, without its secret. It
