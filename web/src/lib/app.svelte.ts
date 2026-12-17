@@ -4,6 +4,7 @@ import { api, onUnauthorized, subscribe } from './api';
 import { dropPairing } from './pairing';
 import { errorText } from './format';
 import { NO_SAMPLE } from './system';
+import { agentModelLabel } from './models';
 import type { AgentKind, AppState, Project } from './types';
 import type { StatusCounts } from './waiting';
 
@@ -16,12 +17,6 @@ export interface AgentInfo {
 }
 
 const AGENT_LABEL: Record<string, string> = { claude: 'Claude', pi: 'Pi', fake: 'Fake' };
-
-/** Short chip label for a model id: "opus" → "Opus", "deepseek/deepseek-v4.1-flash" → "deepseek-v4.1-flash". */
-export function modelLabel(id: string): string {
-  const base = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id;
-  return id.includes('/') ? base : base.charAt(0).toUpperCase() + base.slice(1);
-}
 
 class App {
   state = $state<AppState | null>(null);
@@ -133,7 +128,7 @@ class App {
     return (Object.keys(st.models) as AgentKind[]).map((kind) => ({
       kind,
       label: AGENT_LABEL[kind] ?? kind,
-      models: (st.models[kind] ?? []).map((id) => ({ id, label: modelLabel(id) })),
+      models: (st.models[kind] ?? []).map((id) => ({ id, label: agentModelLabel(kind, id) })),
       efforts: st.efforts[kind] ?? [],
     }));
   });
@@ -142,8 +137,8 @@ class App {
     return this.agents.find((a) => a.kind === kind);
   }
 
-  modelLabel(_kind: AgentKind, model: string): string {
-    return modelLabel(model);
+  modelLabel(kind: AgentKind, model: string): string {
+    return agentModelLabel(kind, model);
   }
 
   notify(text: string, kind: 'ok' | 'error' = 'ok', action?: { label: string; run: () => void }): void {

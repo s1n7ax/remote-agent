@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountProblems, count, nameMatches, SETTINGS_TABS, settingsTab } from './settings';
+import { accountProblems, accountsOf, count, nameMatches, SETTINGS_TABS, settingsTab } from './settings';
 import { href, parse } from './routes';
 import type { Account, GitHubToken } from './types';
 
@@ -27,7 +27,17 @@ describe('accountProblems', () => {
   const now = Date.parse('2026-12-04T12:00:00Z');
   const day = 86_400_000;
   const token = (o: Partial<GitHubToken>): GitHubToken => ({ id: 1, label: 't', owner: 'o', repos: [], broken: false, createdAt: '', ...o });
-  const account = (o: Partial<Account>): Account => ({ id: 1, label: 'a', priority: 0, warning: false, utilization: 0, createdAt: '', ...o });
+  const account = (o: Partial<Account>): Account => ({
+    id: 1,
+    kind: 'claude',
+    label: 'a',
+    priority: 0,
+    warning: false,
+    utilization: 0,
+    needsSignIn: false,
+    createdAt: '',
+    ...o,
+  });
   const iso = (ms: number) => new Date(ms).toISOString();
 
   it('finds nothing when every token works and every account has quota', () => {
@@ -35,6 +45,14 @@ describe('accountProblems', () => {
   });
   it('counts a rejected token and an account at its limit as blocking', () => {
     expect(accountProblems([token({ broken: true, expiresAt: iso(now + day) })], [account({ exhaustedTill: iso(now + 1000), warning: true })], now)).toEqual({ blocking: 2, warnings: 0 });
+  });
+  it('counts a ChatGPT account that needs a new sign-in as blocking, not as nearing its limit', () => {
+    expect(accountProblems([], [account({ kind: 'chatgpt', needsSignIn: true, warning: true })], now)).toEqual({ blocking: 1, warnings: 0 });
+  });
+  it('lists each kind of account apart, in priority order', () => {
+    const list = [account({ id: 1, kind: 'chatgpt', priority: 1 }), account({ id: 2, priority: 0 }), account({ id: 3, kind: 'chatgpt', priority: 0 })];
+    expect(accountsOf(list, 'chatgpt').map((a) => a.id)).toEqual([3, 1]);
+    expect(accountsOf(list, 'claude').map((a) => a.id)).toEqual([2]);
   });
   it('counts a token expiring within 7 days and an account nearing its limit as warnings', () => {
     expect(accountProblems([token({ expiresAt: iso(now + 6 * day) })], [account({ warning: true })], now)).toEqual({ blocking: 0, warnings: 2 });
