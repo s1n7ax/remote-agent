@@ -290,17 +290,10 @@ func (o *Orchestrator) syncEditedIssue(ctx context.Context, t domain.Ticket) dom
 	if t.Issue == 0 {
 		return t
 	}
-	err := func() error {
-		p, err := o.st.Project(ctx, t.ProjectID)
-		if err != nil {
-			return err
-		}
-		ims, err := o.st.TicketImages(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		return o.gh.UpdateIssue(ctx, p.Repo, t.Issue, t.Title, issueBody(t, len(ims)))
-	}()
+	repo, body, err := o.issueContent(ctx, t)
+	if err == nil {
+		err = o.gh.UpdateIssue(ctx, repo, t.Issue, t.Title, body)
+	}
 	if err != nil {
 		o.log.Warn("update issue", "ticket", t.ID, "err", err)
 	}

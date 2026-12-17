@@ -274,9 +274,10 @@
     busy = true;
     const res = await app.attempt(() => api.patchTicket(ticketId, { title: editTitle.trim(), idea: editIdea.trim() }), 'Title and idea saved');
     busy = false;
-    if (res && detail) {
-      detail.ticket = res;
+    if (res) {
+      if (detail) detail.ticket = res;
       editing = false;
+      return;
     }
     // A refusal (a run started meanwhile) hides the editor once the page knows.
     await load();

@@ -240,22 +240,30 @@ func issueBody(t domain.Ticket, images int) string {
 	return b.String()
 }
 
+// issueContent returns the repo of the ticket's issue and the body it
+// should have.
+func (o *Orchestrator) issueContent(ctx context.Context, t domain.Ticket) (repo, body string, err error) {
+	p, err := o.st.Project(ctx, t.ProjectID)
+	if err != nil {
+		return "", "", err
+	}
+	ims, err := o.st.TicketImages(ctx, t.ID)
+	if err != nil {
+		return "", "", err
+	}
+	return p.Repo, issueBody(t, len(ims)), nil
+}
+
 // syncIssue rewrites the ticket's issue body, best effort.
 func (o *Orchestrator) syncIssue(ctx context.Context, t domain.Ticket) {
 	if t.Issue == 0 {
 		return
 	}
-	p, err := o.st.Project(ctx, t.ProjectID)
-	if err != nil {
-		o.log.Warn("update issue", "ticket", t.ID, "err", err)
-		return
+	repo, body, err := o.issueContent(ctx, t)
+	if err == nil {
+		err = o.gh.UpdateIssueBody(ctx, repo, t.Issue, body)
 	}
-	ims, err := o.st.TicketImages(ctx, t.ID)
 	if err != nil {
-		o.log.Warn("update issue", "ticket", t.ID, "err", err)
-		return
-	}
-	if err := o.gh.UpdateIssueBody(ctx, p.Repo, t.Issue, issueBody(t, len(ims))); err != nil {
 		o.log.Warn("update issue", "ticket", t.ID, "err", err)
 	}
 }
