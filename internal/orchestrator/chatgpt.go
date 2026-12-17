@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +21,9 @@ import (
 // gives chatgpt.ErrNeedsSignIn and is marked so runs skip it.
 type ChatGPT interface {
 	Access(ctx context.Context, accountID int64) (token string, expires time.Time, err error)
+	// Recheck refreshes the account's sign-in now: chatgpt.ErrNeedsSignIn
+	// (and the account marked) when OpenAI rejects it.
+	Recheck(ctx context.Context, accountID int64) error
 }
 
 // chatgptRenewEvery is how often a live ChatGPT-plan run's access token is
@@ -33,9 +36,20 @@ const authFile = "auth.json"
 // piAgentDir is pi's agent dir (PI_CODING_AGENT_DIR) under a run's home.
 var piAgentDir = filepath.Join(".pi", "agent")
 
-// plainToken is the shape of an access token: pi reads a key starting with
-// "!" as a command to run, so anything else is never written.
-var plainToken = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)
+// usableKey reports whether token can be pi's key as it is: pi runs a key
+// starting with "!" as a command, and whitespace or control characters
+// would change what it reads.
+func usableKey(token string) bool {
+	if token == "" || token[0] == '!' {
+		return false
+	}
+	for _, r := range token {
+		if r <= ' ' || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
 
 // chatgptAuth is a ChatGPT-plan run's credential file: pi's auth.json in the
 // run's agent dir, holding the account's current access token as the
@@ -72,7 +86,7 @@ func (o *Orchestrator) startChatGPT(ar *activeRun, root *os.Root, cfgRel string,
 // written aside and renamed into place: pi reads it for every request and
 // must never find it missing or half written.
 func writeAuth(root *os.Root, rel, token string) error {
-	if !plainToken.MatchString(token) {
+	if !usableKey(token) {
 		return errors.New("the ChatGPT access token has an unexpected form")
 	}
 	data, err := json.Marshal(map[string]any{"openai": map[string]string{"type": "api_key", "key": token}})
@@ -190,4 +204,19 @@ func (o *Orchestrator) dropStaleChatGPT(ctx context.Context, run domain.Run) {
 	if err := root.RemoveAll(filepath.Join(piAgentDir, authFile)); err != nil {
 		o.log.Warn("remove the ChatGPT sign-in of an interrupted run", "run", run.ID, "err", err)
 	}
+}
+
+// signInLost reports whether a ChatGPT-plan run failed because its account's
+// sign-in stopped working: OpenAI refused the access token (401) and a
+// refresh is refused too, which marks the account as needing a new sign-in.
+// Such a run continues its stage on another account, like a usage limit.
+func (o *Orchestrator) signInLost(ctx context.Context, ar *activeRun, runErr error) bool {
+	if ar.chatgpt == nil || o.chatgpt == nil || runErr == nil || !strings.Contains(runErr.Error(), "(401)") {
+		return false
+	}
+	if !errors.Is(o.chatgpt.Recheck(ctx, ar.chatgpt.account), chatgpt.ErrNeedsSignIn) {
+		return false
+	}
+	o.event(ctx, ar, domain.EventSystem, "the account's ChatGPT sign-in stopped working; it needs a new sign-in in Settings")
+	return true
 }

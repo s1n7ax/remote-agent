@@ -411,6 +411,19 @@ func (s *Service) token(ctx context.Context, form url.Values) (tokenResponse, er
 // rejects is marked as needing a new sign-in and gives ErrNeedsSignIn; a
 // network error marks nothing.
 func (s *Service) Access(ctx context.Context, id int64) (string, time.Time, error) {
+	return s.access(ctx, id, false)
+}
+
+// Recheck refreshes account id's sign-in now, however fresh its access
+// token is. After OpenAI refused a run's token it tells a sign-in that
+// stopped working (ErrNeedsSignIn, and the account is marked) from a
+// passing failure (nil).
+func (s *Service) Recheck(ctx context.Context, id int64) error {
+	_, _, err := s.access(ctx, id, true)
+	return err
+}
+
+func (s *Service) access(ctx context.Context, id int64, force bool) (string, time.Time, error) {
 	lock := s.lock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -432,7 +445,7 @@ func (s *Service) Access(ctx context.Context, id int64) (string, time.Time, erro
 	if err := json.Unmarshal([]byte(raw), &cred); err != nil || cred.Refresh == "" || cred.ClientID == "" {
 		return "", time.Time{}, s.needsSignIn(ctx, id)
 	}
-	if cred.fresh(s.now()) {
+	if !force && cred.fresh(s.now()) {
 		return cred.Access, cred.Expires, nil
 	}
 	tr, err := s.token(ctx, url.Values{

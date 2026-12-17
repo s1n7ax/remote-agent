@@ -244,9 +244,14 @@ var usageLimitCodes = []string{
 // Unix time ("resets_at") or seconds from now ("resets_in_seconds").
 var resetsAt = regexp.MustCompile(`"?(resets_at|resets_in_seconds)"?\s*[:=]\s*"?(\d+)`)
 
+// maxReset bounds a reset time read from a limit error: a ChatGPT plan's
+// limits, and the weekly limit set for Pi, reset within a week, so a later
+// time is a misread (milliseconds, another field) and is ignored.
+const maxReset = 8 * 24 * time.Hour
+
 // usageLimit returns the limit a failed model call reports, or nil. Its
-// ResetsAt is zero when the error does not say; the app then tries the
-// account again after an hour.
+// ResetsAt is zero when the error does not say (or says something
+// implausible); the app then tries the account again after an hour.
 func usageLimit(msg string) *agent.Limit {
 	hit := false
 	for _, code := range usageLimitCodes {
@@ -258,10 +263,13 @@ func usageLimit(msg string) *agent.Limit {
 	lim := &agent.Limit{Type: "chatgpt"}
 	if m := resetsAt.FindStringSubmatch(msg); m != nil {
 		n, _ := strconv.ParseInt(m[2], 10, 64)
-		if m[1] == "resets_at" {
-			lim.ResetsAt = time.Unix(n, 0).UTC()
-		} else {
-			lim.ResetsAt = time.Now().Add(time.Duration(n) * time.Second).UTC()
+		now := time.Now()
+		at := time.Unix(n, 0)
+		if m[1] == "resets_in_seconds" && n < int64(maxReset/time.Second) {
+			at = now.Add(time.Duration(n) * time.Second)
+		}
+		if at.After(now) && at.Before(now.Add(maxReset)) {
+			lim.ResetsAt = at.UTC()
 		}
 	}
 	return lim

@@ -43,6 +43,11 @@ func (f *fakeChatGPT) Access(ctx context.Context, id int64) (string, time.Time, 
 	return f.tokens[id], f.expires, nil
 }
 
+func (f *fakeChatGPT) Recheck(ctx context.Context, id int64) error {
+	_, _, err := f.Access(ctx, id)
+	return err
+}
+
 func (f *fakeChatGPT) set(id int64, token string, expires time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -376,4 +381,55 @@ func TestRecoverRemovesChatGPTToken(t *testing.T) {
 	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the interrupted run's token is still there: %v", err)
 	}
+}
+
+// A run whose token OpenAI refuses because the account was signed out
+// marks the account and continues its stage on the next one; with none
+// left the ticket fails saying to sign in again. Any other refusal fails
+// the run as before.
+func TestChatGPTSignInLostSwitchesAccount(t *testing.T) {
+	h, f := newChatGPTHarness(t)
+	a := h.chatgptAccount(f, "a", 0)
+	b := h.chatgptAccount(f, "b", 1)
+	tk := h.newTicket(domain.Ticket{Agent: domain.AgentPi, Model: "chatgpt/gpt-6.2-sol"})
+
+	r1 := h.nextRun()
+	f.mu.Lock()
+	f.revoked[a.ID] = true
+	f.mu.Unlock()
+	r1.Sess.Finish(agent.Event{Err: errors.New(`pi: OpenAI API error (401): {"error":{"code":"token_revoked"}}`)})
+	r2 := h.nextRun()
+	if got := h.run(r1.ID()); got.Status != domain.RunLimited || got.Error != signInStopped {
+		t.Fatalf("first run = %s %q", got.Status, got.Error)
+	}
+	if acc, _ := h.st.Account(h.ctx, a.ID); !acc.NeedsSignIn {
+		t.Fatal("the signed-out account is not marked")
+	}
+	if got := h.run(r2.ID()).AccountID; got != b.ID {
+		t.Fatalf("second run account = %d, want b", got)
+	}
+
+	// A refusal while the sign-in still works is the run's own failure.
+	r2.Sess.Finish(agent.Event{Err: errors.New("pi: OpenAI API error (401): model not allowed")})
+	got := h.waitTicket(tk.ID, "failed", func(t domain.Ticket) bool { return t.Status == domain.StatusFailed })
+	if !strings.Contains(got.StatusNote, "model not allowed") {
+		t.Fatalf("note = %q", got.StatusNote)
+	}
+	if acc, _ := h.st.Account(h.ctx, b.ID); acc.NeedsSignIn {
+		t.Fatal("a working account was marked")
+	}
+
+	// The last account signed out too: the ticket says to sign in again.
+	if _, err := h.o.RetryTicket(h.ctx, tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	r3 := h.nextRun()
+	f.mu.Lock()
+	f.revoked[b.ID] = true
+	f.mu.Unlock()
+	r3.Sess.Finish(agent.Event{Err: errors.New("pi: OpenAI API error (401): signed out")})
+	h.waitTicket(tk.ID, "failed again", func(t domain.Ticket) bool {
+		return t.Status == domain.StatusFailed && strings.Contains(t.StatusNote, "needs a new sign-in")
+	})
+	h.noRun(50 * time.Millisecond)
 }

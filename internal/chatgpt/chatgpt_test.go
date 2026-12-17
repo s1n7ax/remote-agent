@@ -351,3 +351,25 @@ func TestBeginRefusesClaudeAccount(t *testing.T) {
 		t.Fatal("a Claude account handed out a ChatGPT token")
 	}
 }
+
+// Recheck refreshes a token that is still fresh: a sign-in that stopped
+// working is found and marked at once, a working one gets a new token.
+func TestRecheck(t *testing.T) {
+	f := newFixture(t)
+	a := f.signIn("a")
+	if err := f.svc.Recheck(f.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if tok, _, _ := f.svc.Access(f.ctx, a.ID); tok != "access-2" {
+		t.Fatalf("after a recheck the token is %q, want the refreshed one", tok)
+	}
+	f.auth.mu.Lock()
+	f.auth.valid = map[string]bool{}
+	f.auth.mu.Unlock()
+	if err := f.svc.Recheck(f.ctx, a.ID); !errors.Is(err, ErrNeedsSignIn) {
+		t.Fatalf("recheck of a revoked sign-in: %v", err)
+	}
+	if acc, _ := f.st.Account(f.ctx, a.ID); !acc.NeedsSignIn {
+		t.Fatal("not marked")
+	}
+}

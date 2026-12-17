@@ -1044,6 +1044,7 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 	ar.mu.Unlock()
 	ar.run.Summary = final.Summary
 	note := ""
+	signInLost := !shutdown && !stop && timedOut == 0 && limit == nil && o.signInLost(ctx, ar, final.Err)
 	switch {
 	case shutdown:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, interruptedPrefix+"a shutdown")
@@ -1054,14 +1055,21 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 	case timedOut > 0:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, timedOutAfter(timedOut))
 		note = "the reply " + timedOutAfter(timedOut)
-	case limit != nil:
-		o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
+	case limit != nil || signInLost:
+		why := "a usage limit"
+		if signInLost {
+			o.finishRunRecord(ctx, ar, domain.RunLimited, signInStopped)
+			why = "its sign-in stopped working"
+		} else {
+			o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
+		}
 		kind := accountKind(ar.run.Agent, ar.run.Model)
 		if kind == "" {
 			kind = domain.AccountClaude
 		}
-		if acc, wait, err := o.pickAccount(ctx, kind); err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
-			o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("switching %s account after a usage limit; the reply continues", kind.Label()))
+		acc, wait, err := o.pickAccount(ctx, kind)
+		if err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
+			o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("switching %s account after %s; the reply continues", kind.Label(), why))
 			ar.followUp = func() {
 				if o.Draining() {
 					o.event(ctx, ar, domain.EventSystem, "the app is restarting for a deploy; ask again in a minute")
@@ -1075,6 +1083,9 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 		} else if err == nil {
 			note = fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s.", kind.Label(), wait.Local().Format(time.RFC1123))
 			o.event(ctx, ar, domain.EventSystem, note+" Ask again then.")
+		} else {
+			note = err.Error()
+			o.event(ctx, ar, domain.EventSystem, note)
 		}
 	case capped != "":
 		o.finishRunRecord(ctx, ar, domain.RunCapped, capped)

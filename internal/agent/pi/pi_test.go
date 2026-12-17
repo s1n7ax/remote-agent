@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -133,13 +134,16 @@ func TestArgsPlatform(t *testing.T) {
 // The ChatGPT plan's usage limit ends the run as limited; a reset time in
 // the error is used, and without one the reset is left to the app.
 func TestUsageLimitEvent(t *testing.T) {
+	soon := time.Now().Add(3 * time.Hour).Truncate(time.Second).UTC()
 	for _, tc := range []struct {
 		msg   string
 		reset time.Time
 	}{
 		{`OpenAI API error (429): {"code":"subscription_sharing_usage_limit_exceeded","message":"Usage limit reached."}` +
 			"\nCheck your ChatGPT usage: https://chatgpt.com/settings/usage", time.Time{}},
-		{`subscription_sharing_workplace_individual_usage_limit_exceeded: {"resets_at": 1900000000}`, time.Unix(1900000000, 0).UTC()},
+		{fmt.Sprintf(`subscription_sharing_workplace_individual_usage_limit_exceeded: {"resets_at": %d}`, soon.Unix()), soon},
+		// A time beyond a week is a misread: the app's one-hour wait applies.
+		{fmt.Sprintf(`subscription_sharing_usage_limit_exceeded: {"resets_at": %d}`, soon.UnixMilli()), time.Time{}},
 	} {
 		var p parser
 		line, _ := json.Marshal(map[string]any{"type": "message_end", "message": map[string]any{

@@ -39,6 +39,9 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	// call saved the ticket) since the run started.
 	var verify verifyResult
 	askCap := false
+	// A ChatGPT sign-in that stopped working moves the stage to another
+	// account, as a usage limit does.
+	signInLost := !shutdown && !stop && timedOut == 0 && limit == nil && o.signInLost(ctx, ar, final.Err)
 	switch {
 	case shutdown:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, interruptedPrefix+"a shutdown")
@@ -48,6 +51,8 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		o.finishRunRecord(ctx, ar, domain.RunFailed, timedOutAfter(timedOut))
 	case limit != nil:
 		o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
+	case signInLost:
+		o.finishRunRecord(ctx, ar, domain.RunLimited, signInStopped)
 	case capped != "":
 		o.finishRunRecord(ctx, ar, domain.RunCapped, capped)
 		askCap = true
@@ -132,7 +137,9 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		t.StatusNote = timedOutAfter(timedOut)
 		queue(domain.NotifyRunFailed, t, "Run "+t.StatusNote)
 	case limit != nil:
-		o.afterLimit(ctx, &t, ar.run, queue)
+		o.afterLimit(ctx, &t, ar.run, "a usage limit", queue)
+	case signInLost:
+		o.afterLimit(ctx, &t, ar.run, "its sign-in stopped working", queue)
 	case final.Err != nil:
 		t.Status = domain.StatusFailed
 		t.StatusNote = final.Err.Error()
@@ -166,9 +173,13 @@ func (o *Orchestrator) rewoundDuring(ctx context.Context, ar *activeRun) bool {
 	return err == nil && !t.WontDo() && t.Status == domain.StatusNeedsInput
 }
 
-// afterLimit re-queues a limited ticket on another account of the kind its
-// run used, or parks it until the earliest reset.
-func (o *Orchestrator) afterLimit(ctx context.Context, t *domain.Ticket, run domain.Run, notify notifyFunc) {
+// signInStopped is the error of a run whose ChatGPT sign-in stopped working.
+const signInStopped = "the ChatGPT sign-in stopped working"
+
+// afterLimit re-queues a ticket whose run's account cannot go on (why: a
+// usage limit, a sign-in that stopped working) on another account of the
+// kind the run used, or parks it until the earliest reset.
+func (o *Orchestrator) afterLimit(ctx context.Context, t *domain.Ticket, run domain.Run, why string, notify notifyFunc) {
 	kind := accountKind(run.Agent, run.Model)
 	if kind == "" {
 		kind = domain.AccountClaude
@@ -176,7 +187,7 @@ func (o *Orchestrator) afterLimit(ctx context.Context, t *domain.Ticket, run dom
 	acc, wait, err := o.pickAccount(ctx, kind)
 	if err != nil || acc != nil {
 		t.Status = domain.StatusReady
-		t.StatusNote = fmt.Sprintf("switching %s account after a usage limit", kind.Label())
+		t.StatusNote = fmt.Sprintf("switching %s account after %s", kind.Label(), why)
 		return
 	}
 	t.Status = domain.StatusWaiting
