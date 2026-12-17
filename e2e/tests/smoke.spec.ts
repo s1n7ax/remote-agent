@@ -59,7 +59,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Project', 'Notifications', 'Appearance']);
   await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
   const headings = page.locator('main h2');
-  await expect(headings).toHaveText(['Claude accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
+  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
   await expect(settingsTabs.getByRole('img')).toHaveCount(0); // no token or account has a problem
   await page.getByPlaceholder('Max — personal').fill('Unsaved label');
   await settingsTabs.getByRole('link', { name: 'Runs' }).click();
@@ -77,7 +77,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(headings).toHaveText(['Notifications']);
   await page.goto('/#/settings/nonsense');
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
-  await expect(headings).toHaveText(['Claude accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
+  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
 
   // Add projects from the list of every token's repositories, grouped by
   // owner; each uses its own owner's token.
