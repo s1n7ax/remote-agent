@@ -3,16 +3,17 @@
   import { artifactUrl } from '../lib/api';
   import { clock } from '../lib/format';
   import { renderMarkdown } from '../lib/markdown';
-  import { filesOutsideReport, proofArtifactId } from '../lib/proof';
-  import type { Proof } from '../lib/types';
-  import Gallery from './Gallery.svelte';
+  import { otherFiles, proofArtifactId } from '../lib/proof';
+  import type { Artifact, Proof } from '../lib/types';
   import ImageZoom from './ImageZoom.svelte';
 
   // children render right under the verdict (the ticket's Merge… control).
-  let { proof, children }: { proof: Proof | null | undefined; children?: Snippet } = $props();
+  // files: the stored records of the proof's files, which name them.
+  let { proof, files, children }: { proof: Proof | null | undefined; files?: Artifact[]; children?: Snippet } = $props();
   const html = $derived(renderMarkdown(proof?.report));
-  // Attached screenshots the report already shows are not repeated.
-  const others = $derived(proof ? filesOutsideReport(proof.report, proof.files) : []);
+  // Attached files the report doesn't show (an older proof's HTML report, a
+  // log) are listed by name, never drawn as images.
+  const others = $derived(proof ? otherFiles(proof.report, proof.files, files) : []);
   let body = $state<HTMLDivElement>();
   let zoomed = $state<string | null>(null);
 
@@ -68,8 +69,19 @@
     </section>
     {#if others.length}
       <section class="panel">
-        <h3>Other screenshots</h3>
-        <Gallery ids={others} />
+        <h3>Other files</h3>
+        <ul class="files">
+          {#each others as f (f.id)}
+            <li>
+              {#if f.name}
+                <!-- The artifact endpoint serves HTML and SVG as plain text. -->
+                <a href={artifactUrl(f.id)} target="_blank" rel="noopener noreferrer">{f.name}</a>
+              {:else}
+                <span class="muted">{f.id} (unavailable)</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
       </section>
     {/if}
   </div>
@@ -97,6 +109,11 @@
   .v {
     font-size: 1.15rem;
     font-weight: 600;
+  }
+  .files {
+    margin: 0;
+    padding-left: 20px;
+    overflow-wrap: anywhere;
   }
   /* Markdown tables are display: block (for horizontal scroll), which turns
      table-layout off; a screenshot table is a real table so its columns stay equal. */
