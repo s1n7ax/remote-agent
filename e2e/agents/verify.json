@@ -3,7 +3,7 @@
     "log": "verifying"
   },
   {
-    "exec": "echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== | base64 -d > proof.png"
+    "exec": "echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== | base64 -d > proof.png && echo '<h1>Report</h1>' > 1-report.html"
   },
   {
     "mcp": {
@@ -13,7 +13,8 @@
         "report_markdown": "# Verify\n\nGreeting present. PASS\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](proof.png) | ![screenshot](gone.png) |",
         "files": [
           "proof.png",
-          "gone.png"
+          "gone.png",
+          "1-report.html"
         ]
       }
     }

@@ -242,11 +242,20 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(page.locator('.report table').getByText('Screenshot unavailable')).toBeVisible();
   // The verdict comes first and the report right after it (only the Merge
   // control sits between them). The report shows every attached screenshot,
-  // so no screenshot section repeats them.
+  // so no screenshot section repeats them, and no image draws outside it.
   await expect(page.locator('.proof > :first-child')).toHaveClass(/verdict/);
   await expect(page.locator('.proof > section:not([aria-label="Merge"])').first().locator('.report')).toBeVisible();
   await expect(page.getByRole('heading', { name: /screenshots/i })).toHaveCount(0);
   await expect(page.locator('.proof .gallery')).toHaveCount(0);
+  await expect(page.locator('.proof img')).toHaveCount(1);
+  // An attached file the report doesn't show (an older proof's HTML report)
+  // is a named link under Other files, and opens as plain text.
+  await expect(page.getByRole('heading', { name: 'Other files' })).toBeVisible();
+  const other = page.getByRole('link', { name: '1-report.html' });
+  await expect(other).toHaveAttribute('target', '_blank');
+  const [tab] = await Promise.all([page.waitForEvent('popup'), other.click()]);
+  await expect(tab.locator('body')).toContainText('<h1>Report</h1>');
+  await tab.close();
   await page.screenshot({ path: 'test-results/proof.png', fullPage: true });
   await page.locator('.report table').getByRole('button', { name: 'Zoom screenshot' }).click();
   await expect(page.getByRole('img', { name: 'Screenshot enlarged' })).toBeVisible();

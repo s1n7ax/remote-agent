@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filesOutsideReport, proofArtifactId } from './proof';
+import { filesOutsideReport, otherFiles, proofArtifactId } from './proof';
 
 describe('proofArtifactId', () => {
   it('reads the id of an artifact link', () => {
@@ -36,5 +36,22 @@ describe('filesOutsideReport', () => {
   });
   it('treats a missing report as showing nothing', () => {
     expect(filesOutsideReport(undefined, ['a'])).toEqual(['a']);
+  });
+});
+
+describe('otherFiles', () => {
+  const art = (id: string, name: string) => ({ id, ticketId: 1, runId: 1, name, mime: 'text/html', size: 1, createdAt: '' });
+
+  it('names each file the report does not show from its stored record', () => {
+    expect(otherFiles('![s](/api/artifacts/a)', ['h', 'a', 'l'], [art('h', '1-report.html'), art('a', '1-after.png'), art('l', 'run.log')])).toEqual([
+      { id: 'h', name: '1-report.html' },
+      { id: 'l', name: 'run.log' },
+    ]);
+  });
+  it('leaves nothing when the report shows every attached file', () => {
+    expect(otherFiles('![s](/api/artifacts/a)', ['a'], [art('a', '1-after.png')])).toEqual([]);
+  });
+  it('marks a file whose stored record is gone as unnamed', () => {
+    expect(otherFiles('', ['x'])).toEqual([{ id: 'x', name: null }]);
   });
 });

@@ -386,7 +386,7 @@
     {:else if tab === 'log'}
       <LogTab {ticketId} runs={detail.runs} />
     {:else if tab === 'proof'}
-      <ProofTab proof={detail.proof}>
+      <ProofTab proof={detail.proof} files={detail.proofFiles}>
         {#if reviewing}
           <section class="panel" aria-label="Merge">
             {#if proofMerge && pr && unmerged.length}{@render notMerged()}{/if}

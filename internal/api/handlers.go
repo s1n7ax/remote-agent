@@ -383,6 +383,8 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 		}
 		proof.Report = orchestrator.ResolveProofImages(proof.Report, arts)
 		out["proof"] = proof
+		// The Proof tab lists the files its report doesn't show by name.
+		out["proofFiles"] = arts
 	}
 	if pv := s.Orch.Preview(); pv != nil && pv.TicketID == id {
 		out["preview"] = pv

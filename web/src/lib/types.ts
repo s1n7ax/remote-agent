@@ -548,6 +548,8 @@ export interface TicketDetail {
   /** Oldest first. */
   changeRequests: ChangeRequest[];
   proof?: Proof;
+  /** The stored records of the proof's files; a file whose record is gone is missing. */
+  proofFiles?: Artifact[];
   preview?: PreviewInfo;
   /** The Manager conversation the ticket was drafted in. */
   fromConversation?: number;
