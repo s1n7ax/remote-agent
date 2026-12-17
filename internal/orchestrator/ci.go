@@ -64,8 +64,7 @@ func (o *Orchestrator) applyPullLocked(ctx context.Context, polled domain.Ticket
 	if err != nil {
 		return t, false, err
 	}
-	waiting := t.Status == domain.StatusWaiting && t.Stage == domain.StageCI
-	if t.PR != polled.PR || (!waiting && t.Status != domain.StatusInReview) {
+	if t.PR != polled.PR || !ciWatched(t) {
 		return t, false, nil // moved on while we polled
 	}
 	if o.onPull(ctx, &t, pr) {

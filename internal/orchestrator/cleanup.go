@@ -269,11 +269,19 @@ func (o *Orchestrator) cleanAside(ctx context.Context) (freed bool) {
 // using the ticket's folders.
 func (o *Orchestrator) inUse(ticketID int64) bool {
 	o.mu.Lock()
-	busy := o.active[ticketID] != nil || o.preparing[ticketID] || o.cleaning[ticketID]
+	busy := o.busyLocked(ticketID)
 	o.mu.Unlock()
-	if busy {
-		return true
-	}
+	return busy || o.previewing(ticketID)
+}
+
+// busyLocked reports whether a run (running, paused or starting) or a
+// delete holds the ticket's folders. Callers hold o.mu.
+func (o *Orchestrator) busyLocked(ticketID int64) bool {
+	return o.active[ticketID] != nil || o.preparing[ticketID] || o.cleaning[ticketID]
+}
+
+// previewing reports whether the preview serves the ticket.
+func (o *Orchestrator) previewing(ticketID int64) bool {
 	pv := o.Preview()
 	return pv != nil && pv.TicketID == ticketID
 }
@@ -288,7 +296,7 @@ func (o *Orchestrator) freeWorkspace(ctx context.Context, t domain.Ticket) bool 
 		return false
 	}
 	o.mu.Lock()
-	if o.active[t.ID] != nil || o.preparing[t.ID] || o.cleaning[t.ID] {
+	if o.busyLocked(t.ID) {
 		o.mu.Unlock()
 		return false
 	}
@@ -300,7 +308,7 @@ func (o *Orchestrator) freeWorkspace(ctx context.Context, t domain.Ticket) bool 
 		o.mu.Unlock()
 	}()
 	// Checked after marking: a preview that starts from now on is refused.
-	if pv := o.Preview(); pv != nil && pv.TicketID == t.ID {
+	if o.previewing(t.ID) {
 		return false
 	}
 	return o.removeWorkspace(ctx, t)
