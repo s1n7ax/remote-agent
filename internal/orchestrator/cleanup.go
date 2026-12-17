@@ -141,7 +141,9 @@ func (o *Orchestrator) settleUnwatchedPulls(ctx context.Context) (freed bool, er
 				freed = true
 			}
 		case pr.State == "closed" && t.Status == domain.StatusFailed:
-			if o.freeWorkspace(ctx, t) {
+			// Still failed, or a Retry since the list was read keeps them.
+			cur, err := o.st.Ticket(ctx, t.ID)
+			if err == nil && cur.Status == domain.StatusFailed && cur.PR == t.PR && o.freeWorkspace(ctx, cur) {
 				freed = true
 			}
 		}
@@ -215,14 +217,15 @@ func (o *Orchestrator) cleanProject(ctx context.Context, projectID int64) (freed
 }
 
 // finished reports whether t no longer needs its folders: a ticket in Done,
-// or a job (one that is running is protected by freeWorkspace). A Manager
-// conversation can always be continued, so it keeps them.
+// or a job that ended (done or failed). A job waiting for a usage limit to
+// reset still resumes its session from its agent home, and a Manager
+// conversation can always be continued, so both keep them.
 func finished(t domain.Ticket) bool {
 	switch t.Kind {
 	case domain.KindTicket:
 		return t.Status == domain.StatusDone
 	case domain.KindJob:
-		return true
+		return t.Status == domain.StatusDone || t.Status == domain.StatusFailed
 	}
 	return false
 }

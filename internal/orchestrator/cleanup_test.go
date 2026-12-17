@@ -117,6 +117,8 @@ func TestCleanupDeletesFinishedTickets(t *testing.T) {
 	h := newHarness(t, withoutRun(), withDiskFreed(func() { freed.Add(1) }))
 	done := h.newTicket(domain.Ticket{Status: domain.StatusDone, Stage: domain.StageMerged})
 	job := h.newTicket(domain.Ticket{Kind: domain.KindJob, Stage: domain.StageJob, Status: domain.StatusFailed})
+	// Waiting for a usage limit to reset: it resumes its session.
+	waitingJob := h.newTicket(domain.Ticket{Kind: domain.KindJob, Stage: domain.StageJob, Status: domain.StatusWaiting})
 	failedNoPR := h.newTicket(domain.Ticket{Status: domain.StatusFailed, Stage: domain.StageBuild})
 	open := h.gh.addPull(PullState{Branch: "ra/a"})
 	failedOpen := h.newTicket(domain.Ticket{Status: domain.StatusFailed, Stage: domain.StageFix, PR: open})
@@ -126,7 +128,7 @@ func TestCleanupDeletesFinishedTickets(t *testing.T) {
 	conv := h.newTicket(domain.Ticket{Kind: domain.KindManager, Stage: domain.StageManager, Status: domain.StatusDone})
 	working := h.newTicket(domain.Ticket{Status: domain.StatusDone})
 	orphan := int64(9999)
-	for _, id := range []int64{done.ID, job.ID, failedNoPR.ID, failedOpen.ID, failedClosed.ID, backlogClosed.ID, conv.ID, working.ID, orphan} {
+	for _, id := range []int64{done.ID, job.ID, failedNoPR.ID, failedOpen.ID, failedClosed.ID, backlogClosed.ID, conv.ID, working.ID, orphan, waitingJob.ID} {
 		h.plant(id)
 	}
 	repoFile := filepath.Join(h.o.repoDir(h.project.ID), "keep")
@@ -140,7 +142,7 @@ func TestCleanupDeletesFinishedTickets(t *testing.T) {
 	for _, id := range []int64{done.ID, job.ID, failedClosed.ID, orphan} {
 		h.wantFolders(id, false, "cleanup")
 	}
-	for _, id := range []int64{failedNoPR.ID, failedOpen.ID, backlogClosed.ID, conv.ID, working.ID} {
+	for _, id := range []int64{failedNoPR.ID, failedOpen.ID, backlogClosed.ID, conv.ID, working.ID, waitingJob.ID} {
 		h.wantFolders(id, true, "cleanup")
 	}
 	if _, err := os.Stat(repoFile); err != nil {
