@@ -180,10 +180,7 @@ const signInStopped = "the ChatGPT sign-in stopped working"
 // usage limit, a sign-in that stopped working) on another account of the
 // kind the run used, or parks it until the earliest reset.
 func (o *Orchestrator) afterLimit(ctx context.Context, t *domain.Ticket, run domain.Run, why string, notify notifyFunc) {
-	kind := accountKind(run.Agent, run.Model)
-	if kind == "" {
-		kind = domain.AccountClaude
-	}
+	kind := runAccountKind(run)
 	acc, wait, err := o.pickAccount(ctx, kind)
 	if err != nil || acc != nil {
 		t.Status = domain.StatusReady

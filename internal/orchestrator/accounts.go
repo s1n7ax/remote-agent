@@ -29,6 +29,15 @@ func accountKind(agent domain.AgentKind, model string) domain.AccountKind {
 	return ""
 }
 
+// runAccountKind is the kind of account run used; Claude for a run that
+// used none, as runs did before there were kinds.
+func runAccountKind(run domain.Run) domain.AccountKind {
+	if k := accountKind(run.Agent, run.Model); k != "" {
+		return k
+	}
+	return domain.AccountClaude
+}
+
 // pickAccount returns the account of kind to run on: the highest-priority
 // one with quota, preferring accounts not near their limit and skipping
 // accounts that need a new sign-in. When every account is exhausted it

@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -253,11 +254,7 @@ const maxReset = 8 * 24 * time.Hour
 // ResetsAt is zero when the error does not say (or says something
 // implausible); the app then tries the account again after an hour.
 func usageLimit(msg string) *agent.Limit {
-	hit := false
-	for _, code := range usageLimitCodes {
-		hit = hit || strings.Contains(msg, code)
-	}
-	if !hit {
+	if !slices.ContainsFunc(usageLimitCodes, func(code string) bool { return strings.Contains(msg, code) }) {
 		return nil
 	}
 	lim := &agent.Limit{Type: "chatgpt"}

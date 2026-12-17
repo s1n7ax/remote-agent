@@ -1056,17 +1056,12 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 		o.finishRunRecord(ctx, ar, domain.RunFailed, timedOutAfter(timedOut))
 		note = "the reply " + timedOutAfter(timedOut)
 	case limit != nil || signInLost:
-		why := "a usage limit"
+		why, runErr := "a usage limit", "usage limit"
 		if signInLost {
-			o.finishRunRecord(ctx, ar, domain.RunLimited, signInStopped)
-			why = "its sign-in stopped working"
-		} else {
-			o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
+			why, runErr = "its sign-in stopped working", signInStopped
 		}
-		kind := accountKind(ar.run.Agent, ar.run.Model)
-		if kind == "" {
-			kind = domain.AccountClaude
-		}
+		o.finishRunRecord(ctx, ar, domain.RunLimited, runErr)
+		kind := runAccountKind(ar.run)
 		acc, wait, err := o.pickAccount(ctx, kind)
 		if err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
 			o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("switching %s account after %s; the reply continues", kind.Label(), why))

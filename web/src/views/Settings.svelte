@@ -35,6 +35,8 @@
   let signInLabel = $state('');
   let signInAddress = $state('');
   let signInBusy = $state(false);
+  // The account a sign-in in progress signs in again; none when it adds one.
+  const signInAgain = $derived(signIn?.accountId ? chatgptAccounts.find((a) => a.id === signIn?.accountId) : undefined);
   let ghToken = $state('');
   let ghLabel = $state('');
   let ghBusy = $state(false);
@@ -157,11 +159,11 @@
   async function finishSignIn(e: SubmitEvent) {
     e.preventDefault();
     if (!signIn) return;
-    const again = signIn.accountId ? chatgptAccounts.find((a) => a.id === signIn?.accountId) : undefined;
+    const { id } = signIn;
     signInBusy = true;
     const res = await app.attempt(
-      () => api.finishChatGPTSignIn(signIn!.id, signInAddress.trim(), signInLabel.trim()),
-      again ? `${again.label} signed in again` : 'ChatGPT account added',
+      () => api.finishChatGPTSignIn(id, signInAddress.trim(), signInLabel.trim()),
+      signInAgain ? `${signInAgain.label} signed in again` : 'ChatGPT account added',
     );
     signInBusy = false;
     if (!res) return;
@@ -351,21 +353,20 @@
             {/each}
           </ol>
           {#if signIn}
-            {@const again = signIn.accountId ? chatgptAccounts.find((a) => a.id === signIn?.accountId) : undefined}
             <form class="add" onsubmit={finishSignIn}>
-              {#if again}<p class="small"><strong>Signing in {again.label} again</strong></p>{/if}
+              {#if signInAgain}<p class="small"><strong>Signing in {signInAgain.label} again</strong></p>{/if}
               <ol class="steps small">
                 <li><a href={signIn.url} target="_blank" rel="noopener noreferrer">Open the sign-in link</a> and approve in ChatGPT.</li>
                 <li>Your browser then lands on an address starting with <code>http://127.0.0.1:1455</code> that does not load. Copy that whole address.</li>
                 <li>Paste it below within 15 minutes.</li>
               </ol>
-              {#if !again}<label class="field">Label <input type="text" bind:value={signInLabel} placeholder="Plus — personal" /></label>{/if}
+              {#if !signInAgain}<label class="field">Label <input type="text" bind:value={signInLabel} placeholder="Plus — personal" /></label>{/if}
               <label class="field">
                 Address
                 <input type="text" inputmode="url" bind:value={signInAddress} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:1455/auth/callback?code=…" />
               </label>
               <div class="row wrap">
-                <button class="btn" type="submit" disabled={signInBusy || !signInAddress.trim()}>{again ? 'Sign in again' : 'Add account'}</button>
+                <button class="btn" type="submit" disabled={signInBusy || !signInAddress.trim()}>{signInAgain ? 'Sign in again' : 'Add account'}</button>
                 <button class="btn" type="button" onclick={cancelSignIn}>Cancel</button>
               </div>
             </form>
