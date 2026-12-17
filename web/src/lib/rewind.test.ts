@@ -24,6 +24,7 @@ const detail = (extra: { ticket?: Partial<Ticket>; rounds?: Round[]; runs?: Run[
   links: [],
   images: [],
   changeRequests: [],
+  editable: false,
 });
 
 describe('canRewind', () => {

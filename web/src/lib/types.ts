@@ -553,6 +553,8 @@ export interface TicketDetail {
   preview?: PreviewInfo;
   /** The Manager conversation the ticket was drafted in. */
   fromConversation?: number;
+  /** Whether the title and idea can still be edited: a ticket no run has started on. */
+  editable: boolean;
 }
 
 export interface AnswerResult {
@@ -668,7 +670,10 @@ export interface TicketInput {
 }
 
 export interface TicketPatch {
+  /** Only while the ticket has never started (TicketDetail.editable); empty takes it from the idea. */
   title?: string;
+  /** Only while the ticket has never started (TicketDetail.editable). */
+  idea?: string;
   agent?: AgentKind;
   model?: string;
   effort?: string;

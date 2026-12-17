@@ -711,6 +711,11 @@ function addMockLink(id: number, to: number, kind: string) {
   links.push({ id: nextLink++, from, to: dep, kind: 'depends_on' });
 }
 
+/** Whether a ticket's title and idea can be edited: no run of it ever started. */
+function editable(t: Ticket) {
+  return t.kind === 'ticket' && !runs.some((r) => r.ticketId === t.id && (r.startedAt || r.status !== 'failed'));
+}
+
 function detail(id: number) {
   const t = find(tickets, (x) => x.id === id, 'ticket');
   const out: Record<string, unknown> = {
@@ -721,6 +726,7 @@ function detail(id: number) {
     links: linksOf(id),
     images: (images[id] ?? []).filter((im) => !im.removed).map(({ removed: _, ...im }) => im),
     changeRequests: changeRequests[id] ?? [],
+    editable: editable(t),
   };
   if (proofs[id]) {
     out.proof = proofs[id];
@@ -915,6 +921,13 @@ on('GET', '/api/tickets/(\\d+)', (m) => detail(+m[1]));
 on('PATCH', '/api/tickets/(\\d+)', (m, b) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   const { clearStartAt, ...rest } = b;
+  if (rest.title !== undefined || rest.idea !== undefined) {
+    if (!editable(t)) throw new ApiError(409, 'the ticket has already started: its title and idea can no longer be edited');
+    if (rest.idea !== undefined && !rest.idea.trim()) throw new ApiError(400, 'invalid request: the idea is empty');
+    const idea = (rest.idea ?? t.idea).trim();
+    rest.title = (rest.title ?? t.title).trim() || idea.split('\n')[0].trim().slice(0, 72);
+    rest.idea = idea;
+  }
   Object.assign(t, rest);
   if (clearStartAt) delete t.startAt;
   touch(t);

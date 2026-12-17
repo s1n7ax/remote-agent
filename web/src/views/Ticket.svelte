@@ -36,6 +36,9 @@
   let when = $state('');
   let closing = $state(false);
   let reason = $state('');
+  let editing = $state(false);
+  let editTitle = $state('');
+  let editIdea = $state('');
 
   async function load() {
     try {
@@ -138,6 +141,7 @@
   $effect(() => {
     void ticketId;
     open = false;
+    editing = false;
   });
 
   const summary = $derived(
@@ -258,6 +262,27 @@
     scheduling = false;
   }
 
+  function openEdit() {
+    if (!t) return;
+    editTitle = t.title;
+    editIdea = t.idea;
+    editing = true;
+  }
+
+  async function saveEdit() {
+    if (!editIdea.trim()) return;
+    busy = true;
+    const res = await app.attempt(() => api.patchTicket(ticketId, { title: editTitle.trim(), idea: editIdea.trim() }), 'Title and idea saved');
+    busy = false;
+    if (res && detail) {
+      detail.ticket = res;
+      editing = false;
+    }
+    // A refusal (a run started meanwhile) hides the editor once the page knows.
+    await load();
+    if (!detail?.editable) editing = false;
+  }
+
   function openWontDo() {
     reason = '';
     closing = true;
@@ -309,7 +334,12 @@
     }}>
     <header class="head">
       <a class="back" href={href({ name: 'board', projectId: project.id })}><Icon name="back" size={18} /> Board</a>
-      <h1>{t.title}</h1>
+      <div class="title">
+        <h1>{t.title}</h1>
+        {#if detail.editable}
+          <button class="btn ghost" type="button" disabled={busy} onclick={openEdit}><Icon name="pencil" size={16} /> Edit</button>
+        {/if}
+      </div>
       <div class="row wrap status">
         <span class="pill"><span class="lamp"></span>{STATUS_LABEL[t.status]}</span>
         {#if t.wontDoAt}<span class="badge wontdo">won't do</span>{/if}
@@ -472,6 +502,17 @@
     {/snippet}
   </Sheet>
 
+  <Sheet bind:open={editing} title="Edit title and idea">
+    <p class="small muted">You can change these until the first run starts. The GitHub issue is updated too.</p>
+    <label class="field">Title <input type="text" bind:value={editTitle} placeholder="Left empty, it is taken from the idea's first line" /></label>
+    <label class="field">Idea <textarea bind:value={editIdea} rows="8"></textarea></label>
+    {#if !editIdea.trim()}<p class="small warn">The idea cannot be empty.</p>{/if}
+    {#snippet footer()}
+      <button class="btn" type="button" onclick={() => (editing = false)}>Cancel</button>
+      <button class="btn primary grow" type="button" disabled={busy || !editIdea.trim()} onclick={saveEdit}>Save</button>
+    {/snippet}
+  </Sheet>
+
   <Sheet bind:open={closing} title="Close as won't do">
     <p class="small">
       The ticket moves to Done, marked won't do. Its GitHub issue closes as not planned{t?.pr ? `, PR #${t.pr} closes without merging` : ''} and open
@@ -490,6 +531,19 @@
   .head {
     display: grid;
     gap: 8px;
+  }
+  .title {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .title h1 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .title .btn {
+    flex: none;
   }
   .back {
     display: inline-flex;
