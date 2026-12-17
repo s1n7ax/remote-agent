@@ -87,11 +87,11 @@ The one list, opened from the header's “N working” count, of every run worki
 _Avoid_: activity feed, run list, agents page, dashboard
 
 **Account**:
-A Claude Pro/Max subscription login the app rotates between when one hits its usage limit.
-_Avoid_: profile, credential
+A subscription login the app runs agents on and rotates between when one hits its usage limit: a Claude account (a Claude Pro/Max subscription) for Claude runs, or a ChatGPT account (a ChatGPT plan) for Pi runs on the ChatGPT plan.
+_Avoid_: profile, credential, login
 
 **Usage limit**:
-The point where a Claude account's subscription quota is exhausted until its reset time.
+The point where an account's subscription quota, or a limit the user set on it, is exhausted until it resets.
 _Avoid_: rate limit (for the subscription quota), throttle
 
 **Parallel-run limit**:
@@ -109,6 +109,10 @@ _Avoid_: VIP slot, VIP agent, requirement lane, reserved slot
 **Spend cap**:
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
+
+**Platform**:
+Where a Pi run's model is served and paid for: the ChatGPT plan, on a ChatGPT account's included usage, or OpenRouter, billed per token. Every Pi model the user picks names its platform.
+_Avoid_: provider (Pi's word), backend, route
 
 **Manager**:
 A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything itself.
