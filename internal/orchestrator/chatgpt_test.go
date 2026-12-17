@@ -358,3 +358,22 @@ func TestManagerOnChatGPTSaysWhenAccountsAreLimited(t *testing.T) {
 		t.Fatalf("runs = %+v", runs)
 	}
 }
+
+// A ChatGPT-plan run cut off by a restart leaves no access token behind.
+func TestRecoverRemovesChatGPTToken(t *testing.T) {
+	h, _ := newChatGPTHarness(t)
+	h.o.Drain(true)
+	tk := h.newTicket(domain.Ticket{Agent: domain.AgentPi, Model: "chatgpt/gpt-6.2-sol", Status: domain.StatusWorking})
+	if _, err := h.st.CreateRun(h.ctx, domain.Run{TicketID: tk.ID, Stage: tk.Stage, Agent: domain.AgentPi,
+		Model: tk.Model, Status: domain.RunRunning}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(h.o.homeDir(tk), piAgentDir, authFile)
+	writeFile(t, file, `{"openai":{"type":"api_key","key":"eyJ.old"}}`)
+	if err := h.o.recover(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the interrupted run's token is still there: %v", err)
+	}
+}

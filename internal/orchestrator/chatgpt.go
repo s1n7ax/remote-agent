@@ -30,6 +30,9 @@ const chatgptRenewEvery = time.Minute
 // authFile is pi's credential file in its agent dir.
 const authFile = "auth.json"
 
+// piAgentDir is pi's agent dir (PI_CODING_AGENT_DIR) under a run's home.
+var piAgentDir = filepath.Join(".pi", "agent")
+
 // plainToken is the shape of an access token: pi reads a key starting with
 // "!" as a command to run, so anything else is never written.
 var plainToken = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)
@@ -169,5 +172,22 @@ func (o *Orchestrator) dropChatGPT(ar *activeRun) {
 	}
 	if err != nil {
 		o.log.Warn("remove the ChatGPT sign-in of a run", "run", ar.run.ID, "err", err)
+	}
+}
+
+// dropStaleChatGPT removes the credential file of a ChatGPT-plan run that
+// died with the process, so its access token does not outlive the run.
+func (o *Orchestrator) dropStaleChatGPT(ctx context.Context, run domain.Run) {
+	t, err := o.st.Ticket(ctx, run.TicketID)
+	if err != nil {
+		return
+	}
+	root, err := os.OpenRoot(o.homeDir(t))
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	if err := root.RemoveAll(filepath.Join(piAgentDir, authFile)); err != nil {
+		o.log.Warn("remove the ChatGPT sign-in of an interrupted run", "run", run.ID, "err", err)
 	}
 }

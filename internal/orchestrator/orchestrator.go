@@ -229,6 +229,9 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 		if err := o.st.UpdateRun(ctx, run); err != nil {
 			return err
 		}
+		if domain.OnChatGPT(run.Agent, run.Model) {
+			o.dropStaleChatGPT(ctx, run)
+		}
 		_, err = o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
 			if t.Status != domain.StatusWorking {
 				return errUnchanged

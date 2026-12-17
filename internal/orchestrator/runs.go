@@ -459,7 +459,7 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 	case domain.AgentClaude:
 		cfgRel = filepath.Join(".claude-accounts", fmt.Sprint(acc.ID))
 	case domain.AgentPi:
-		cfgRel = filepath.Join(".pi", "agent")
+		cfgRel = piAgentDir
 	default:
 		cfgRel = ".fake"
 	}
