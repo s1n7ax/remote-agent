@@ -95,8 +95,9 @@ systemctl restart remote-agent
 systemctl status remote-agent
 ```
 
-Set `openrouterKeyFile = null` if you do not use Pi. Claude accounts and
-GitHub tokens are added in the app (Settings), not here.
+Set `openrouterKeyFile = null` if you do not use Pi on OpenRouter. Claude
+accounts, ChatGPT accounts and GitHub tokens are added in the app
+(Settings), not here.
 
 ### GitHub tokens
 
