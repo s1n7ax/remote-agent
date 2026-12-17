@@ -5,8 +5,12 @@ A self-hosted board where coding agents work tickets through the /ship flow whil
 ## Work
 
 **Project**:
-A GitHub repository registered on the board, with its own kanban, checkout and agent home.
+A GitHub repository registered on the board, with its own checkout and agent home.
 _Avoid_: repo (when meaning the board entry), workspace
+
+**Board**:
+The screen where the user sees the tickets and jobs, each with its status, and opens or acts on them; it has no status columns.
+_Avoid_: kanban (the board no longer has status columns), dashboard
 
 **Ticket**:
 One unit of work on a project's board, anchored to a GitHub issue, carrying its idea, requirement, decisions, rounds, runs and proof.
