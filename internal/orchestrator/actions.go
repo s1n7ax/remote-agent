@@ -175,9 +175,11 @@ func (o *Orchestrator) CreateTicket(ctx context.Context, projectID int64, in New
 	return t, nil
 }
 
-// TicketPatch holds the fields the user may change on a ticket.
+// TicketPatch holds the fields the user may change on a ticket. Title and
+// Idea only while no run has ever started on it (EditRefusal).
 type TicketPatch struct {
 	Title      *string           `json:"title"`
+	Idea       *string           `json:"idea"`
 	Agent      *domain.AgentKind `json:"agent"`
 	Model      *string           `json:"model"`
 	Effort     *string           `json:"effort"`
@@ -187,11 +189,66 @@ type TicketPatch struct {
 	SpendCap   *float64          `json:"spendCapUsd"`
 }
 
-// PatchTicket applies a patch; agent/model/effort take effect on the next run.
+// ErrStarted refuses an edit of the title or idea of a ticket a run has
+// started on.
+var ErrStarted = errors.New("the ticket has already started")
+
+// issueSyncNote prefixes the status note left when an edit could not reach
+// the GitHub issue.
+const issueSyncNote = "could not update the GitHub issue: "
+
+// EditRefusal says why the ticket's title and idea cannot be edited, or nil
+// when they can: it is a ticket (not a job or a Manager conversation) and no
+// run of it is starting, active, or ever reached its start.
+func (o *Orchestrator) EditRefusal(ctx context.Context, t domain.Ticket) error {
+	if t.Kind != domain.KindTicket {
+		return invalid("only a ticket's title and idea can be edited")
+	}
+	o.mu.Lock()
+	busy := o.active[t.ID] != nil || o.opening[t.ID] > 0
+	o.mu.Unlock()
+	if busy {
+		return fmt.Errorf("%w: a run has started on it, so its title and idea can no longer be edited", ErrStarted)
+	}
+	started, err := o.st.EverStarted(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if started {
+		return fmt.Errorf("%w: its title and idea can no longer be edited", ErrStarted)
+	}
+	return nil
+}
+
+// PatchTicket applies a patch; agent/model/effort take effect on the next
+// run. A new title or idea also goes to the ticket's GitHub issue.
 func (o *Orchestrator) PatchTicket(ctx context.Context, id int64, p TicketPatch) (domain.Ticket, error) {
-	t, err := o.mutate(ctx, id, func(t *domain.Ticket) {
-		if p.Title != nil && strings.TrimSpace(*p.Title) != "" {
-			t.Title = strings.TrimSpace(*p.Title)
+	edit := p.Title != nil || p.Idea != nil
+	if p.Idea != nil && strings.TrimSpace(*p.Idea) == "" {
+		return domain.Ticket{}, invalid("the idea is empty")
+	}
+	if edit {
+		// Edits reach the issue in the order they were saved.
+		o.editMu.Lock()
+		defer o.editMu.Unlock()
+	}
+	t, err := o.update(ctx, id, func(t *domain.Ticket) error {
+		if edit {
+			// Under tmu: startRun reads the title and idea under it
+			// after marking the ticket opening, so a run either sees
+			// this edit or refuses it.
+			if err := o.EditRefusal(ctx, *t); err != nil {
+				return err
+			}
+			if p.Idea != nil {
+				t.Idea = strings.TrimSpace(*p.Idea)
+			}
+			if p.Title != nil {
+				t.Title = strings.TrimSpace(*p.Title)
+			}
+			if t.Title == "" {
+				t.Title = titleFrom(t.Idea)
+			}
 		}
 		if p.Agent != nil {
 			t.Agent = *p.Agent
@@ -214,12 +271,57 @@ func (o *Orchestrator) PatchTicket(ctx context.Context, id int64, p TicketPatch)
 		if p.SpendCap != nil {
 			t.SpendCapUSD = *p.SpendCap
 		}
+		return nil
 	})
 	if err != nil {
 		return t, err
 	}
+	if edit {
+		t = o.syncEditedIssue(ctx, t)
+	}
 	o.Kick()
 	return t, nil
+}
+
+// syncEditedIssue sets the issue's title and body to the edited ticket's.
+// The edit stays saved either way; a failure is left in the status note,
+// which the next successful edit (or the first run) clears.
+func (o *Orchestrator) syncEditedIssue(ctx context.Context, t domain.Ticket) domain.Ticket {
+	if t.Issue == 0 {
+		return t
+	}
+	err := func() error {
+		p, err := o.st.Project(ctx, t.ProjectID)
+		if err != nil {
+			return err
+		}
+		ims, err := o.st.TicketImages(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		return o.gh.UpdateIssue(ctx, p.Repo, t.Issue, t.Title, issueBody(t, len(ims)))
+	}()
+	if err != nil {
+		o.log.Warn("update issue", "ticket", t.ID, "err", err)
+	}
+	cur, uerr := o.update(ctx, t.ID, func(c *domain.Ticket) error {
+		switch {
+		case err != nil:
+			c.StatusNote = issueSyncNote + err.Error()
+		case strings.HasPrefix(c.StatusNote, issueSyncNote):
+			c.StatusNote = ""
+		default:
+			return errUnchanged
+		}
+		return nil
+	})
+	if uerr != nil {
+		if !errors.Is(uerr, errUnchanged) {
+			o.log.Error("save ticket", "ticket", t.ID, "err", uerr)
+		}
+		return t
+	}
+	return cur
 }
 
 // StartTicket queues a backlog (or failed) ticket's next stage now.

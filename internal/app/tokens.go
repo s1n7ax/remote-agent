@@ -464,6 +464,11 @@ func (t *Tokens) UpdateIssueBody(ctx context.Context, repo string, number int, b
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.UpdateIssueBody(ctx, repo, number, body) })
 }
 
+// UpdateIssue implements orchestrator.GitHub.
+func (t *Tokens) UpdateIssue(ctx context.Context, repo string, number int, title, body string) error {
+	return t.Do(ctx, repo, func(g *GitHub) error { return g.UpdateIssue(ctx, repo, number, title, body) })
+}
+
 // SetIssueState implements orchestrator.GitHub.
 func (t *Tokens) SetIssueState(ctx context.Context, repo string, number int, state, reason string) error {
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.SetIssueState(ctx, repo, number, state, reason) })

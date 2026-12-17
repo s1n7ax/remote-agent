@@ -102,14 +102,28 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		return false, nil // the project is going; its ticket waits with it
 	}
 	o.launching[t.ProjectID]++
+	o.opening[t.ID]++
 	o.mu.Unlock()
 	defer func() {
 		o.mu.Lock()
 		if o.launching[t.ProjectID]--; o.launching[t.ProjectID] <= 0 {
 			delete(o.launching, t.ProjectID)
 		}
+		if o.opening[t.ID]--; o.opening[t.ID] <= 0 {
+			delete(o.opening, t.ID)
+		}
 		o.mu.Unlock()
 	}()
+	// The ticket was read before it was marked opening; an edit of its
+	// title or idea saved meanwhile is in the row. Reading it under tmu
+	// waits out an edit in flight; later edits are refused (EditRefusal).
+	o.tmu.Lock()
+	row, err := o.st.Ticket(ctx, t.ID)
+	o.tmu.Unlock()
+	if err != nil {
+		return false, err
+	}
+	t.Title, t.Idea = row.Title, row.Idea
 	p, err := o.st.Project(ctx, t.ProjectID)
 	if err != nil {
 		return false, err

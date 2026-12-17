@@ -104,6 +104,9 @@ type Orchestrator struct {
 	draftMu sync.Mutex
 	// linkMu serialises adding links, so a loop check sees every link.
 	linkMu sync.Mutex
+	// editMu serialises edits of a ticket's title and idea, so they reach
+	// its GitHub issue in the order they were saved.
+	editMu sync.Mutex
 
 	mu       sync.Mutex
 	active   map[int64]*activeRun // by ticket id
@@ -113,7 +116,10 @@ type Orchestrator struct {
 	// launching counts, by project, the runs inside startRun: they write
 	// into the project's folder before they are active.
 	launching map[int64]int
-	draining  bool
+	// opening counts, by ticket, the runs inside startRun: the ticket's
+	// title and idea cannot be edited meanwhile (EditRefusal).
+	opening  map[int64]int
+	draining bool
 	// runCtx is Run's context: runs the API starts (Manager replies) live
 	// on it, not on the request that asked.
 	runCtx context.Context
@@ -159,6 +165,7 @@ func New(o Options) *Orchestrator {
 		starting:  map[int64]bool{},
 		deleting:  map[int64]bool{},
 		launching: map[int64]int{},
+		opening:   map[int64]int{},
 		lastCI:    map[int64]time.Time{},
 		repoMu:    map[int64]*sync.Mutex{},
 	}
