@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/s1n7ax/remote-agent/internal/agent"
+	"github.com/s1n7ax/remote-agent/internal/chatgpt"
 	"github.com/s1n7ax/remote-agent/internal/config"
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/sandbox"
@@ -77,6 +78,10 @@ type activeRun struct {
 	// settled is set, under tmu, once settle has decided the ticket's next
 	// state: a rewind after that finds no run to stop.
 	settled bool
+
+	// chatgpt is set for a Pi run on the ChatGPT plan: the credential file
+	// the app keeps its access token in.
+	chatgpt *chatgptAuth
 }
 
 // usesBrowser reports whether a stage may drive a browser (and so takes the
@@ -123,10 +128,11 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		return false, fmt.Errorf("no runner for agent %q", kind)
 	}
 
-	env, account, ready, err := o.agentCredentials(ctx, t, kind)
+	creds, ready, err := o.agentCredentials(ctx, t, kind)
 	if err != nil || !ready {
 		return false, err
 	}
+	account := creds.account
 
 	browser := usesBrowser(t)
 	if browser {
@@ -186,9 +192,10 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		ar.token = tok
 	}
 
-	spec, err := o.buildSpec(ctx, ar, kind, account, env)
+	spec, err := o.buildSpec(ctx, ar, kind, creds)
 	if err != nil {
 		releaseBrowser()
+		o.dropChatGPT(ar)
 		o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
 		return false, err
 	}
@@ -200,6 +207,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	if o.deleting[t.ProjectID] {
 		o.mu.Unlock()
 		releaseBrowser()
+		o.dropChatGPT(ar)
 		o.finishRunRecord(ctx, ar, domain.RunFailed, errProjectDeleting.Error())
 		return false, nil
 	}
@@ -211,6 +219,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	if err != nil {
 		o.unregister(ar)
 		releaseBrowser()
+		o.dropChatGPT(ar)
 		o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
 		return false, fmt.Errorf("start %s: %w", kind, err)
 	}
@@ -265,6 +274,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	} else {
 		o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("started %s stage with %s %s %s", t.Stage, kind, t.Model, t.Effort))
 	}
+	if ar.chatgpt != nil {
+		o.event(ctx, ar, domain.EventSystem, "on the ChatGPT plan with the account "+account.Label)
+	}
 	if lane {
 		o.event(ctx, ar, domain.EventSystem, "started in the question lane: every run slot is busy")
 	}
@@ -317,51 +329,97 @@ func timedOutAfter(d time.Duration) string {
 	return fmt.Sprintf("%s%d minutes", timedOutPrefix, m)
 }
 
+// credentials are what a run signs in with.
+type credentials struct {
+	env     map[string]string
+	account domain.Account
+	// chatgpt is the access token a Pi run on the ChatGPT plan starts with,
+	// good until expires.
+	chatgpt string
+	expires time.Time
+}
+
 // agentCredentials picks the account and secrets a run of kind needs. Not
-// ready (with no error) means the ticket now waits: every Claude account is
-// at its limit, or the spend cap asks the user first.
-func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, kind domain.AgentKind) (env map[string]string, account domain.Account, ready bool, err error) {
-	env = map[string]string{}
-	switch kind {
-	case domain.AgentClaude:
-		acc, wait, err := o.pickAccount(ctx)
+// ready (with no error) means the ticket now waits: every account of the
+// kind it needs is at its limit, or the spend cap asks the user first. A run
+// gets only its own platform's credential: a Pi run on the ChatGPT plan gets
+// no OpenRouter key, and one on OpenRouter no ChatGPT token.
+func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, kind domain.AgentKind) (c credentials, ready bool, err error) {
+	c.env = map[string]string{}
+	switch {
+	case kind == domain.AgentClaude:
+		acc, ready, err := o.waitForAccount(ctx, t, domain.AccountClaude)
+		if err != nil || !ready {
+			return c, false, err
+		}
+		c.account = acc
+		tok, err := o.st.AccountToken(ctx, acc.ID)
 		if err != nil {
-			return nil, account, false, err
+			return c, false, err
 		}
-		if acc == nil && isConversation(t) {
-			return nil, account, false, errors.New("every Claude account is at its usage limit")
+		c.env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
+	case domain.OnChatGPT(kind, t.Model):
+		if o.chatgpt == nil {
+			return c, false, errors.New("ChatGPT sign-in is not available in this server")
 		}
-		if acc == nil {
-			_, err := o.mutate(ctx, t.ID, func(c *domain.Ticket) {
-				c.Status = domain.StatusWaiting
-				c.WaitUntil = &wait
-				c.StatusNote = "all Claude accounts are at their usage limit"
-			})
-			return nil, account, false, err
+		// An account whose sign-in OpenAI now rejects is marked and passed
+		// over; the next pick finds the next one.
+		for range 50 {
+			acc, ready, err := o.waitForAccount(ctx, t, domain.AccountChatGPT)
+			if err != nil || !ready {
+				return c, false, err
+			}
+			tok, exp, err := o.chatgpt.Access(ctx, acc.ID)
+			if errors.Is(err, chatgpt.ErrNeedsSignIn) {
+				o.log.Warn("ChatGPT account needs a new sign-in", "account", acc.ID)
+				continue
+			}
+			if err != nil {
+				return c, false, err
+			}
+			c.account, c.chatgpt, c.expires = acc, tok, exp
+			return c, true, nil
 		}
-		account = *acc
-		tok, err := o.st.AccountToken(ctx, account.ID)
-		if err != nil {
-			return nil, account, false, err
-		}
-		env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
-	case domain.AgentPi:
+		return c, false, errors.New("no ChatGPT account could sign in")
+	case kind == domain.AgentPi:
 		key, err := config.ReadSecret(o.cfg.OpenRouterKeyFile)
 		if err != nil {
-			return nil, account, false, err
+			return c, false, err
 		}
 		if key == "" {
-			return nil, account, false, errors.New("no OpenRouter key configured")
+			return c, false, errors.New("no OpenRouter key configured")
 		}
 		if reason := o.overCap(ctx, t); reason != "" {
 			if isConversation(t) {
-				return nil, account, false, errors.New(reason)
+				return c, false, errors.New(reason)
 			}
-			return nil, account, false, o.askSpendCap(ctx, t, reason)
+			return c, false, o.askSpendCap(ctx, t, reason)
 		}
-		env["OPENROUTER_API_KEY"] = key
+		c.env["OPENROUTER_API_KEY"] = key
 	}
-	return env, account, true, nil
+	return c, true, nil
+}
+
+// waitForAccount picks the account of kind a run of t uses. When every one
+// is at its limit, a ticket waits for the earliest reset (not ready, no
+// error) and a conversation gets an error.
+func (o *Orchestrator) waitForAccount(ctx context.Context, t domain.Ticket, kind domain.AccountKind) (domain.Account, bool, error) {
+	acc, wait, err := o.pickAccount(ctx, kind)
+	if err != nil {
+		return domain.Account{}, false, err
+	}
+	if acc == nil && isConversation(t) {
+		return domain.Account{}, false, fmt.Errorf("every %s account is at its usage limit", kind.Label())
+	}
+	if acc == nil {
+		_, err := o.mutate(ctx, t.ID, func(c *domain.Ticket) {
+			c.Status = domain.StatusWaiting
+			c.WaitUntil = &wait
+			c.StatusNote = fmt.Sprintf("all %s accounts are at their usage limit", kind.Label())
+		})
+		return domain.Account{}, false, err
+	}
+	return *acc, true, nil
 }
 
 // revokeTools ends the run's MCP access.
@@ -388,7 +446,8 @@ func (o *Orchestrator) unregister(ar *activeRun) {
 // agent-writable, so every
 // file operation there goes through an os.Root at home/: a planted symlink
 // cannot make the app delete, write or read outside it.
-func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain.AgentKind, acc domain.Account, env map[string]string) (agent.Spec, error) {
+func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain.AgentKind, creds credentials) (agent.Spec, error) {
+	acc, env := creds.account, creds.env
 	home := o.homeDir(ar.ticket)
 	hroot, err := os.OpenRoot(home)
 	if err != nil {
@@ -495,6 +554,14 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		Workdir: ar.workdir, Home: home, ConfigDir: cfgDir, MCPConfig: mcpPath, Env: env,
 	}
 	spec.Resume = resume
+	if kind == domain.AgentPi {
+		// The ChatGPT plan's access token goes where pi reads it for every
+		// request, and is renewed there while the run lives; a run on
+		// OpenRouter finds none.
+		if err := o.startChatGPT(ar, hroot, cfgRel, creds); err != nil {
+			return agent.Spec{}, fmt.Errorf("write the ChatGPT sign-in: %w", err)
+		}
+	}
 	if isConversation(ar.ticket) && kind == domain.AgentClaude {
 		// The scrub makes the CLI refuse to skip permissions, so the
 		// Manager's tools are declared instead.
@@ -657,6 +724,7 @@ func copyNew(root *os.Root, rel string, src io.Reader) error {
 // watch consumes a session's events until it ends, then settles the ticket.
 func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 	var final agent.Event
+	stopRenew := o.renewChatGPT(ctx, ar)
 	for ev := range ar.sess.Events() {
 		switch {
 		case ev.Log != nil:
@@ -670,17 +738,20 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 			ar.mu.Lock()
 			ar.limit = ev.Limit
 			ar.mu.Unlock()
-			o.event(ctx, ar, domain.EventSystem, "usage limit reached; resets "+ev.Limit.ResetsAt.Local().Format(time.RFC1123))
-			o.markExhausted(ctx, ar.run.AccountID, ev.Limit.ResetsAt)
+			till := o.markExhausted(ctx, ar.run.AccountID, ev.Limit.ResetsAt)
+			o.event(ctx, ar, domain.EventSystem, "usage limit reached; resets "+till.Local().Format(time.RFC1123))
 			_ = ar.sess.Stop()
 		}
-		if ev.Cost > 0 && !ev.Done {
+		// The ChatGPT plan bills nothing, whatever cost pi reports.
+		if ev.Cost > 0 && !ev.Done && ar.chatgpt == nil {
 			o.addCost(ctx, ar, ev.Cost)
 		}
 		if ev.Done {
 			final = ev
 		}
 	}
+	stopRenew()
+	o.dropChatGPT(ar)
 	ar.mu.Lock()
 	if ar.timeout != nil {
 		ar.timeout.Stop()

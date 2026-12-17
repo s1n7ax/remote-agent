@@ -113,6 +113,59 @@ func TestRunSuccess(t *testing.T) {
 	}
 }
 
+// A model value names its platform: a ChatGPT-plan model runs on pi's
+// openai provider without its "chatgpt/", everything else on OpenRouter,
+// and the provider is always named.
+func TestArgsPlatform(t *testing.T) {
+	for _, tc := range []struct{ model, provider, id string }{
+		{"chatgpt/gpt-6.2-sol", "openai", "gpt-6.2-sol"},
+		{"openai/gpt-6.2-sol", "openrouter", "openai/gpt-6.2-sol"},
+		{"anthropic/claude-sonnet-latest", "openrouter", "anthropic/claude-sonnet-latest"},
+	} {
+		got := Runner{}.Args(agent.Spec{Model: tc.model})
+		want := []string{"--mode", "rpc", "--provider", tc.provider, "--model", tc.id}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: args = %q, want %q", tc.model, got, want)
+		}
+	}
+}
+
+// The ChatGPT plan's usage limit ends the run as limited; a reset time in
+// the error is used, and without one the reset is left to the app.
+func TestUsageLimitEvent(t *testing.T) {
+	for _, tc := range []struct {
+		msg   string
+		reset time.Time
+	}{
+		{`OpenAI API error (429): {"code":"subscription_sharing_usage_limit_exceeded","message":"Usage limit reached."}` +
+			"\nCheck your ChatGPT usage: https://chatgpt.com/settings/usage", time.Time{}},
+		{`subscription_sharing_workplace_individual_usage_limit_exceeded: {"resets_at": 1900000000}`, time.Unix(1900000000, 0).UTC()},
+	} {
+		var p parser
+		line, _ := json.Marshal(map[string]any{"type": "message_end", "message": map[string]any{
+			"role": "assistant", "content": []any{}, "stopReason": "error", "errorMessage": tc.msg}})
+		evs, _, _ := p.handle(line)
+		var lim *agent.Limit
+		for _, ev := range evs {
+			if ev.Limit != nil {
+				lim = ev.Limit
+			}
+		}
+		if lim == nil || !lim.ResetsAt.Equal(tc.reset) {
+			t.Errorf("%s: limit = %+v, want resets %v", tc.msg, lim, tc.reset)
+		}
+	}
+	var p parser
+	line, _ := json.Marshal(map[string]any{"type": "message_end", "message": map[string]any{
+		"role": "assistant", "content": []any{}, "stopReason": "error", "errorMessage": "402 Payment Required"}})
+	evs, _, _ := p.handle(line)
+	for _, ev := range evs {
+		if ev.Limit != nil {
+			t.Fatal("another model error is not a usage limit")
+		}
+	}
+}
+
 func TestRunModelError(t *testing.T) {
 	s, _ := start(t, "error")
 	_, done := collect(t, s)

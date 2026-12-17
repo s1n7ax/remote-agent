@@ -30,7 +30,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/s1n7ax/remote-agent/internal/agent"
 	"github.com/s1n7ax/remote-agent/internal/agent/proc"
@@ -215,6 +218,9 @@ func (p *parser) messageEnd(m *piMessage) []agent.Event {
 			p.lastErr = "model call failed"
 		}
 		evs = append(evs, logEv(domain.EventError, p.lastErr, nil))
+		if lim := usageLimit(p.lastErr); lim != nil {
+			evs = append(evs, agent.Event{Limit: lim})
+		}
 	default:
 		p.lastErr = ""
 	}
@@ -222,6 +228,43 @@ func (p *parser) messageEnd(m *piMessage) []agent.Event {
 		evs = append(evs, agent.Event{Cost: m.Usage.Cost.Total})
 	}
 	return evs
+}
+
+// usageLimitCodes are the errors Sign in with ChatGPT answers with when the
+// ChatGPT plan's usage limit, or the weekly limit the user set for Pi in
+// ChatGPT's settings, is reached; the second is a ChatGPT Business
+// workspace's per-user limit. pi does not retry them (pi-ai 1.6.0
+// utils/retry.ts, api/openai-responses.ts).
+var usageLimitCodes = []string{
+	"subscription_sharing_usage_limit_exceeded",
+	"subscription_sharing_workplace_individual_usage_limit_exceeded",
+}
+
+// resetsAt finds a reset time in a limit error, when OpenAI sends one: a
+// Unix time ("resets_at") or seconds from now ("resets_in_seconds").
+var resetsAt = regexp.MustCompile(`"?(resets_at|resets_in_seconds)"?\s*[:=]\s*"?(\d+)`)
+
+// usageLimit returns the limit a failed model call reports, or nil. Its
+// ResetsAt is zero when the error does not say; the app then tries the
+// account again after an hour.
+func usageLimit(msg string) *agent.Limit {
+	hit := false
+	for _, code := range usageLimitCodes {
+		hit = hit || strings.Contains(msg, code)
+	}
+	if !hit {
+		return nil
+	}
+	lim := &agent.Limit{Type: "chatgpt"}
+	if m := resetsAt.FindStringSubmatch(msg); m != nil {
+		n, _ := strconv.ParseInt(m[2], 10, 64)
+		if m[1] == "resets_at" {
+			lim.ResetsAt = time.Unix(n, 0).UTC()
+		} else {
+			lim.ResetsAt = time.Now().Add(time.Duration(n) * time.Second).UTC()
+		}
+	}
+	return lim
 }
 
 // runErr is the run's error once it settled.

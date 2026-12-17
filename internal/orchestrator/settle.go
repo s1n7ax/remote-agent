@@ -132,7 +132,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		t.StatusNote = timedOutAfter(timedOut)
 		queue(domain.NotifyRunFailed, t, "Run "+t.StatusNote)
 	case limit != nil:
-		o.afterLimit(ctx, &t, queue)
+		o.afterLimit(ctx, &t, ar.run, queue)
 	case final.Err != nil:
 		t.Status = domain.StatusFailed
 		t.StatusNote = final.Err.Error()
@@ -166,13 +166,17 @@ func (o *Orchestrator) rewoundDuring(ctx context.Context, ar *activeRun) bool {
 	return err == nil && !t.WontDo() && t.Status == domain.StatusNeedsInput
 }
 
-// afterLimit re-queues a limited ticket on another account, or parks it until
-// the earliest reset.
-func (o *Orchestrator) afterLimit(ctx context.Context, t *domain.Ticket, notify notifyFunc) {
-	acc, wait, err := o.pickAccount(ctx)
+// afterLimit re-queues a limited ticket on another account of the kind its
+// run used, or parks it until the earliest reset.
+func (o *Orchestrator) afterLimit(ctx context.Context, t *domain.Ticket, run domain.Run, notify notifyFunc) {
+	kind := accountKind(run.Agent, run.Model)
+	if kind == "" {
+		kind = domain.AccountClaude
+	}
+	acc, wait, err := o.pickAccount(ctx, kind)
 	if err != nil || acc != nil {
 		t.Status = domain.StatusReady
-		t.StatusNote = "switching Claude account after a usage limit"
+		t.StatusNote = fmt.Sprintf("switching %s account after a usage limit", kind.Label())
 		return
 	}
 	t.Status = domain.StatusWaiting

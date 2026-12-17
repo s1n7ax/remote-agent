@@ -39,8 +39,11 @@ type Options struct {
 	Runners  map[domain.AgentKind]agent.Runner
 	Notifier Notifier
 	Skills   Skills
-	Bus      *Bus
-	Log      *slog.Logger
+	// ChatGPT hands out ChatGPT accounts' access tokens; without it, Pi
+	// runs on the ChatGPT plan cannot start.
+	ChatGPT ChatGPT
+	Bus     *Bus
+	Log     *slog.Logger
 	// Now is the clock; tests replace it.
 	Now func() time.Time
 	// Sandbox wraps a command so it sees only the read-write dirs rw, the
@@ -80,6 +83,7 @@ type Orchestrator struct {
 	runners  map[domain.AgentKind]agent.Runner
 	notifier Notifier
 	skills   Skills
+	chatgpt  ChatGPT
 	bus      *Bus
 	log      *slog.Logger
 	now      func() time.Time
@@ -150,7 +154,7 @@ func New(o Options) *Orchestrator {
 	}
 	return &Orchestrator{
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
-		skills: o.Skills, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
+		skills: o.Skills, chatgpt: o.ChatGPT, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke,
 		kick:      make(chan struct{}, 1),
 		browser:   make(chan struct{}, 1),

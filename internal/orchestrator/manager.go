@@ -156,17 +156,22 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 	if o.cfg.FakeAgents {
 		kind = domain.AgentFake
 	}
-	switch kind {
-	case domain.AgentClaude:
-		acc, wait, err := o.pickAccount(ctx)
+	if ak := accountKind(kind, t.Model); ak != "" {
+		acc, wait, err := o.pickAccount(ctx, ak)
 		if err != nil {
 			return err.Error()
 		}
 		if acc == nil {
-			return "Every Claude account is at its usage limit; the next one resets " + wait.Local().Format(time.RFC1123) +
-				". Ask again then, or switch this conversation to Pi."
+			other := "Pi"
+			if ak == domain.AccountChatGPT {
+				other = "Claude or a model on OpenRouter"
+			}
+			return fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s. Ask again then, or switch this conversation to %s.",
+				ak.Label(), wait.Local().Format(time.RFC1123), other)
 		}
-	case domain.AgentPi:
+		return ""
+	}
+	if kind == domain.AgentPi {
 		if reason := o.overCap(ctx, t); reason != "" {
 			return "Pi cannot answer: " + reason + "."
 		}
@@ -175,12 +180,13 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 }
 
 // reportBlocked records the user's message and why the Manager cannot
-// answer it as a run that never started (limited: no Claude account;
-// capped: the Pi spend cap), so the conversation shows both.
+// answer it as a run that never started (limited: no account with quota;
+// capped: the spend cap of a Pi run on OpenRouter), so the conversation
+// shows both.
 func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, text, why string) error {
 	fin := o.now()
 	status := domain.RunLimited
-	if t.Agent == domain.AgentPi {
+	if t.Agent == domain.AgentPi && !domain.OnChatGPT(t.Agent, t.Model) {
 		status = domain.RunCapped
 	}
 	run, err := o.st.CreateRun(ctx, domain.Run{
@@ -948,10 +954,10 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 			if err := o.reportBlocked(ctx, c, "", blocked); err != nil {
 				return err
 			}
-			if c.Agent == domain.AgentClaude && !o.cfg.FakeAgents {
+			if ak := accountKind(c.Agent, c.Model); ak != "" && !o.cfg.FakeAgents {
 				// The check cannot see this itself: it would need an account.
 				if _, err := o.notice(ctx, p, domain.Notice{ProjectID: p.ID, Key: "accounts-limited",
-					Title: "Every Claude account is at its usage limit", Body: blocked}); err != nil {
+					Title: fmt.Sprintf("Every %s account is at its usage limit", ak.Label()), Body: blocked}); err != nil {
 					return err
 				}
 			}
@@ -991,7 +997,7 @@ func (o *Orchestrator) checkPrompt(ctx context.Context, p domain.Project) (strin
 	b.WriteString(checkInstructions)
 	fmt.Fprintf(&b, "\n\n## Now\n\n%s\n", o.now().Format(time.RFC3339))
 	b.WriteString("\n## Claude accounts\n\n")
-	accs, err := o.st.Accounts(ctx)
+	accs, err := o.st.AccountsOf(ctx, domain.AccountClaude)
 	if err != nil {
 		return "", err
 	}
@@ -1050,8 +1056,12 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 		note = "the reply " + timedOutAfter(timedOut)
 	case limit != nil:
 		o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
-		if acc, wait, err := o.pickAccount(ctx); err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
-			o.event(ctx, ar, domain.EventSystem, "switching Claude account after a usage limit; the reply continues")
+		kind := accountKind(ar.run.Agent, ar.run.Model)
+		if kind == "" {
+			kind = domain.AccountClaude
+		}
+		if acc, wait, err := o.pickAccount(ctx, kind); err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
+			o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("switching %s account after a usage limit; the reply continues", kind.Label()))
 			ar.followUp = func() {
 				if o.Draining() {
 					o.event(ctx, ar, domain.EventSystem, "the app is restarting for a deploy; ask again in a minute")
@@ -1063,7 +1073,7 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 				}
 			}
 		} else if err == nil {
-			note = "Every Claude account is at its usage limit; the next one resets " + wait.Local().Format(time.RFC1123) + "."
+			note = fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s.", kind.Label(), wait.Local().Format(time.RFC1123))
 			o.event(ctx, ar, domain.EventSystem, note+" Ask again then.")
 		}
 	case capped != "":

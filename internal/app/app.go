@@ -18,6 +18,7 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/agent/fake"
 	"github.com/s1n7ax/remote-agent/internal/agent/pi"
 	"github.com/s1n7ax/remote-agent/internal/api"
+	"github.com/s1n7ax/remote-agent/internal/chatgpt"
 	"github.com/s1n7ax/remote-agent/internal/config"
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/mcpserver"
@@ -75,10 +76,14 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 		runners[domain.AgentPi] = runners[domain.AgentFake]
 	}
 
+	// ChatGPT accounts sign in and refresh here; runs only get their access
+	// tokens (ADR 0017).
+	cg := &chatgpt.Service{St: st, AuthURL: cfg.OpenAIAuthURL}
+
 	host := &Host{St: st, GH: gh}
 	mcp := mcpserver.New(host)
 	opts := orchestrator.Options{
-		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, Log: log,
+		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, ChatGPT: cg, Log: log,
 		Register: func(ri orchestrator.RunInfo) (string, error) {
 			// The agent may hand over any file in its project directory
 			// (screenshots can land outside the ticket checkout).
@@ -125,7 +130,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 
 	srv := &api.Server{
 		Auth: auth,
-		Orch: orch, Store: st, GitHub: gh, Tokens: gh, Skills: sk, Bench: bench, Push: notifier, SPA: spa, Log: log, Version: version,
+		Orch: orch, Store: st, GitHub: gh, Tokens: gh, Skills: sk, Bench: bench, Push: notifier, ChatGPT: cg, SPA: spa, Log: log, Version: version,
 		OpenRouterConfigured: func() bool {
 			k, err := config.ReadSecret(cfg.OpenRouterKeyFile)
 			return err == nil && k != ""
@@ -208,7 +213,7 @@ func randomHex(n int) string {
 
 // benchEnv gives a skill benchmark the first usable Claude account.
 func benchEnv(ctx context.Context, st *store.Store) ([]string, error) {
-	accounts, err := st.Accounts(ctx)
+	accounts, err := st.AccountsOf(ctx, domain.AccountClaude)
 	if err != nil {
 		return nil, err
 	}
