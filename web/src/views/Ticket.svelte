@@ -580,6 +580,7 @@
   .note {
     font-size: 0.9rem;
     color: var(--ink-2);
+    overflow-wrap: anywhere; /* an error's long URL wraps instead of widening the page */
   }
   .note.bad {
     color: var(--bad);
