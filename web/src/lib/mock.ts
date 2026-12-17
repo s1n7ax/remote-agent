@@ -7,6 +7,7 @@ import { inQuestionLane } from './lane';
 import { progress } from './questions';
 import type {
   Account,
+  Artifact,
   Conversation,
   GitHubRepoGroup,
   GitHubToken,
@@ -515,11 +516,26 @@ const proofs: Record<number, Proof> = {
     runId: 930,
     verdict: 'PASS',
     createdAt: ago(40),
-    files: ['shot-desk-before', 'shot-desk-after', 'shot-phone-after', 'shot-board', 'shot-card', 'shot-card-phone'],
+    files: ['report-html', 'shot-desk-before', 'shot-desk-after', 'shot-phone-after', 'shot-board', 'shot-card'],
     report:
       '## Verify report\n\n**Result: 8 PASS, 0 FAIL, 2 NOT RUN**\n\n| # | Check | Command | Result |\n| --- | --- | --- | --- |\n| 1 | Asking for a ticket shows a draft; nothing is created yet | `playwright: manager-draft.spec.ts --project=desktop,phone` | ✅ PASS |\n| 2 | The draft names a similar ticket when one exists | `playwright: manager-similar.spec.ts` | ✅ PASS |\n| 3 | Create files the ticket in Backlog with the draft\'s title and idea | `go test ./internal/manager/... -run TestCreateFromDraft` | ✅ PASS |\n| 4 | A real model drafts only when asked and names a similar ticket | needs a live model account | ⏸️ NOT RUN |\n\n### 1. Asking for a ticket shows a draft; nothing is created yet (desktop and phone) — ✅ PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply names similar ticket #1 and shows a draft with title, the full idea, \'Goes to Backlog\' and Create\n4. Resize to a 390 px phone screen and check the card still reads well\n\n| Before | After |\n| ------ | ----- |\n| ![before](/api/artifacts/shot-desk-before) | ![after](/api/artifacts/shot-desk-after) ![after on a phone](/api/artifacts/shot-phone-after) |\n\nReply failed: unknown tool \"propose_ticket\" (before).\n\n### 2. Board and card — ✅ PASS\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-card) |\n| ![screenshot](.ship/ci-names/verify/1/2-before.png) | _No screenshot._ |\n\nScreenshots taken at 390×844 against the fake GitHub.',
   },
 };
+
+// The proofs' stored files; an older proof still carries its HTML report.
+const proofFileNames: Record<string, [string, string]> = {
+  'report-html': ['1-report.html', 'text/html; charset=utf-8'],
+  'shot-desk-before': ['1-before.png', 'image/png'],
+  'shot-desk-after': ['1-after.png', 'image/png'],
+  'shot-phone-after': ['1-after-phone.png', 'image/png'],
+  'shot-board': ['2-before.png', 'image/png'],
+  'shot-card': ['2-after.png', 'image/png'],
+};
+const proofFilesOf = (p: Proof): Artifact[] =>
+  p.files.flatMap((id) => {
+    const f = proofFileNames[id];
+    return f ? [{ id, ticketId: p.ticketId, runId: p.runId, name: f[0], mime: f[1], size: 1, createdAt: p.createdAt }] : [];
+  });
 
 const prototypes: Record<number, Prototype[]> = {
   101: [
@@ -701,7 +717,10 @@ function detail(id: number) {
     images: (images[id] ?? []).filter((im) => !im.removed).map(({ removed: _, ...im }) => im),
     changeRequests: changeRequests[id] ?? [],
   };
-  if (proofs[id]) out.proof = proofs[id];
+  if (proofs[id]) {
+    out.proof = proofs[id];
+    out.proofFiles = proofFilesOf(proofs[id]);
+  }
   if (preview?.ticketId === id) out.preview = preview;
   const from = drafts.find((d) => d.ticketId === id);
   if (from) out.fromConversation = from.conversationId;

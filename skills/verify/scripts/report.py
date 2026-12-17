@@ -9,10 +9,10 @@ Run it from the project's checkout. Writes <dir>/<n>-report.html and
 result line, and every file the proof needs (each screenshot the report
 shows; never the HTML page, which stays in the checkout), as paths relative
 to the current directory. Those are what the stage run hands to the app's
-submit_proof(report_markdown, files): the Markdown links its screenshots by the same relative paths. Screenshot paths
-in the JSON are relative to <dir>; every one must exist. Exits 1 with every
-problem listed when the JSON breaks a rule, so they can all be fixed in one
-pass.
+submit_proof(report_markdown, files): the Markdown links its screenshots by
+the same relative paths. Screenshot paths in the JSON are relative to <dir>;
+every one must exist. Exits 1 with every problem listed when the JSON breaks
+a rule, so they can all be fixed in one pass.
 
 JSON shape (`date` is optional; it defaults to the JSON file's date):
 
