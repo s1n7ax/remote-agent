@@ -79,7 +79,7 @@ func (o *Orchestrator) onPull(ctx context.Context, t *domain.Ticket, pr PullStat
 	case pr.Merged:
 		t.Status, t.Stage = domain.StatusDone, domain.StageMerged
 		t.StatusNote = "merged"
-		o.removeWorkspace(ctx, *t)
+		o.freeWorkspace(ctx, *t)
 		o.notify(ctx, domain.NotifyMerged, *t, "PR merged")
 		return true
 	case pr.State == "closed":

@@ -101,14 +101,27 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		o.mu.Unlock()
 		return false, nil // the project is going; its ticket waits with it
 	}
+	if o.cleaning[t.ID] {
+		o.mu.Unlock()
+		return false, nil // its folders are being deleted; start on a later pass
+	}
 	o.launching[t.ProjectID]++
+	o.preparing[t.ID] = true
 	o.mu.Unlock()
 	defer func() {
 		o.mu.Lock()
 		if o.launching[t.ProjectID]--; o.launching[t.ProjectID] <= 0 {
 			delete(o.launching, t.ProjectID)
 		}
+		delete(o.preparing, t.ID)
 		o.mu.Unlock()
+		if !started && !isConversation(t) {
+			// Closed as won't do while it was starting, and it did not
+			// start: nothing else deletes its folders until the cleanup.
+			if cur, err := o.st.Ticket(ctx, t.ID); err == nil && cur.WontDo() {
+				o.freeWorkspace(ctx, cur)
+			}
+		}
 	}()
 	p, err := o.st.Project(ctx, t.ProjectID)
 	if err != nil {
@@ -230,10 +243,11 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	_ = o.st.UpdateRun(ctx, ar.run)
 	// The agent is already running and may have saved the ticket through a
 	// tool call, so update the current row rather than our copy. A ticket
-	// closed as won't do, or rewound to a round (RewindRound), while the
-	// run was starting stays where that put it, and the run is stopped.
+	// closed as won't do, rewound to a round (RewindRound), or found merged
+	// by the cleanup while the run was starting stays where that put it,
+	// and the run is stopped.
 	cur, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
-		if c.WontDo() || (c.Kind == domain.KindTicket && c.Status == domain.StatusNeedsInput) {
+		if c.WontDo() || (c.Kind == domain.KindTicket && (c.Status == domain.StatusNeedsInput || c.Status == domain.StatusDone)) {
 			return errUnchanged
 		}
 		c.Status = domain.StatusWorking
@@ -701,10 +715,13 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 	if ar.followUp != nil {
 		ar.followUp()
 	}
-	if ar.ticket.Kind == domain.KindJob {
-		// Every job firing gets a fresh clone; drop it once the job ended.
-		if t, err := o.st.Ticket(ctx, ar.ticket.ID); err == nil && (t.Status == domain.StatusDone || t.Status == domain.StatusFailed) {
-			o.removeWorkspace(ctx, t)
+	if t, err := o.st.Ticket(ctx, ar.ticket.ID); err == nil {
+		// Every job firing gets a fresh clone: drop it once the job ended.
+		// A ticket closed as won't do during the run loses its folders now
+		// that the run no longer writes there.
+		jobEnded := t.Kind == domain.KindJob && (t.Status == domain.StatusDone || t.Status == domain.StatusFailed)
+		if jobEnded || (t.Kind == domain.KindTicket && t.Status == domain.StatusDone) {
+			o.freeWorkspace(ctx, t)
 		}
 	}
 	o.Kick()

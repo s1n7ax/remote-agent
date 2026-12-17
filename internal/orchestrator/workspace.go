@@ -347,26 +347,6 @@ func checkBranchName(ctx context.Context, branch string) error {
 	return nil
 }
 
-// removeWorkspace deletes a finished ticket's clone; the branch stays on
-// GitHub and in repo/.
-func (o *Orchestrator) removeWorkspace(_ context.Context, t domain.Ticket) {
-	root, err := os.OpenRoot(filepath.Join(o.projectDir(t.ProjectID), "work"))
-	if err != nil {
-		return
-	}
-	defer root.Close()
-	// Root.RemoveAll unlinks symlinks rather than following them.
-	if err := root.RemoveAll(fmt.Sprint(t.ID)); err != nil {
-		o.log.Warn("remove ticket clone", "ticket", t.ID, "err", err)
-	}
-	if home, err := os.OpenRoot(filepath.Join(o.projectDir(t.ProjectID), "home")); err == nil {
-		if err := home.RemoveAll(fmt.Sprint(t.ID)); err != nil {
-			o.log.Warn("remove ticket home", "ticket", t.ID, "err", err)
-		}
-		_ = home.Close()
-	}
-}
-
 // Workspace layout versions (setting layoutKey). Before version 2 a run's
 // sandbox could write its whole project directory, repo/ included, so
 // nothing there can be trusted.

@@ -124,6 +124,9 @@ func (o *Orchestrator) startPreview(ctx context.Context, ticketID int64, branch,
 	}
 	o.prev.mu.Lock()
 	defer o.prev.mu.Unlock()
+	if o.isCleaning(t.ID) {
+		return nil, invalid("the ticket's folders are being deleted")
+	}
 	o.stopPreviewLocked()
 
 	// Prototypes live in worktrees inside the ticket's checkout; the
