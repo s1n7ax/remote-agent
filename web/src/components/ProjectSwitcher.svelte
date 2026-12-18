@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { href, router } from '../lib/router.svelte';
   import type { AgentKind, GitHubRepoGroup, Project } from '../lib/types';
-  import AgentPickers from './AgentPickers.svelte';
+  import ModelPicker from './ModelPicker.svelte';
   import Sheet from './Sheet.svelte';
   import WaitingCounts from './WaitingCounts.svelte';
 
@@ -87,7 +87,7 @@
         {/each}
       </div>
       <p class="muted small">Defaults for new tickets</p>
-      <AgentPickers {agent} {model} {effort} onchange={(v) => ({ agent, model, effort } = v)} />
+      <ModelPicker {agent} {model} {effort} onchange={(v) => ({ agent, model, effort } = v)} />
       <div class="row">
         <button class="btn" type="button" onclick={() => (adding = false)}>Cancel</button>
         <button class="btn primary grow" type="submit" disabled={busy || !repo}>Add project</button>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import AgentPickers from '../components/AgentPickers.svelte';
+  import ModelPicker from '../components/ModelPicker.svelte';
   import CiBadge from '../components/CiBadge.svelte';
   import Icon from '../components/Icon.svelte';
   import ImagesPanel from '../components/ImagesPanel.svelte';
@@ -452,7 +452,7 @@
   <Sheet bind:open title={t?.kind === 'job' ? 'Agent' : 'Agent, links and images'}>
     {#if t && detail}
       <div class="settings">
-        <AgentPickers agent={t.agent} model={t.model} effort={t.effort} images={detail.images.length} warn={false} onchange={patch} />
+        <ModelPicker agent={t.agent} model={t.model} effort={t.effort} images={detail.images.length} warn={false} onchange={patch} />
         {#if t.kind !== 'job'}
           <section class="sub" aria-label="Linked tickets">
             <h2>Links</h2>
