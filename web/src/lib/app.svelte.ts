@@ -12,7 +12,8 @@ import type { StatusCounts } from './waiting';
 export interface AgentInfo {
   kind: AgentKind;
   label: string;
-  models: { id: string; label: string }[];
+  /** Model values; the Model picker groups and labels them. */
+  models: string[];
   efforts: string[];
 }
 
@@ -128,7 +129,7 @@ class App {
     return (Object.keys(st.models) as AgentKind[]).map((kind) => ({
       kind,
       label: AGENT_LABEL[kind] ?? kind,
-      models: (st.models[kind] ?? []).map((id) => ({ id, label: agentModelLabel(kind, id) })),
+      models: st.models[kind] ?? [],
       efforts: st.efforts[kind] ?? [],
     }));
   });

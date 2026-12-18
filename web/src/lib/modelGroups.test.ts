@@ -3,11 +3,11 @@ import type { AgentInfo } from './app.svelte';
 import { groupKey, modelGroups, switchTo } from './modelGroups';
 
 const agents: AgentInfo[] = [
-  { kind: 'claude', label: 'Claude', models: [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { kind: 'claude', label: 'Claude', models: ['opus', 'sonnet'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   {
     kind: 'pi',
     label: 'Pi',
-    models: ['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-5.5'].map((id) => ({ id, label: id })),
+    models: ['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-5.5'],
     efforts: ['off', 'low', 'medium', 'high', 'xhigh'],
   },
 ];
@@ -33,12 +33,12 @@ describe('Model picker groups', () => {
     }
   });
 
-  it('keeps the agents order when the server sends Pi first', () => {
+  it('keeps that order when the server sends Pi first', () => {
     expect(modelGroups([agents[1], agents[0]]).map((g) => g.key)).toEqual(['claude', 'chatgpt', 'openrouter']);
   });
 
   it('leaves out a platform with no models', () => {
-    const onlyRouter = { ...agents[1], models: [{ id: 'openai/gpt-5.5', label: '' }] };
+    const onlyRouter = { ...agents[1], models: ['openai/gpt-5.5'] };
     expect(modelGroups([agents[0], onlyRouter]).map((g) => g.key)).toEqual(['claude', 'openrouter']);
   });
 

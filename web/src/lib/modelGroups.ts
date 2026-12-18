@@ -33,16 +33,15 @@ export function modelGroups(agents: AgentInfo[]): ModelGroup[] {
     if (ids.length) out.push({ key, agent, title, note, models: ids.map(item) });
   };
   for (const a of agents) {
-    const ids = a.models.map((m) => m.id);
     if (a.kind === 'claude') {
-      add('claude', a.kind, a.label, 'Claude Code on your Claude accounts', ids);
+      add('claude', a.kind, a.label, 'Claude Code on your Claude accounts', a.models);
     } else if (a.kind === 'pi') {
-      const plan = ids.filter((id) => groupKey('pi', id) === 'chatgpt');
-      const router = ids.filter((id) => groupKey('pi', id) === 'openrouter');
+      const plan = a.models.filter((id) => groupKey('pi', id) === 'chatgpt');
+      const router = a.models.filter((id) => groupKey('pi', id) === 'openrouter');
       add('chatgpt', a.kind, 'ChatGPT plan', "Pi on your ChatGPT accounts' included usage", plan);
       add('openrouter', a.kind, 'OpenRouter', 'Pi, billed per token, counts toward spend caps', router);
     } else {
-      add(a.kind, a.kind, a.label, '', ids);
+      add(a.kind, a.kind, a.label, '', a.models);
     }
   }
   return out.sort((x, y) => rank(x.key) - rank(y.key));

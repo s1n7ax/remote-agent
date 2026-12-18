@@ -27,7 +27,7 @@
   async function startAdd() {
     const a = app.agents[0];
     agent = a?.kind ?? 'claude';
-    model = a?.models[0]?.id ?? '';
+    model = a?.models[0] ?? '';
     effort = a?.efforts[Math.floor((a?.efforts.length ?? 1) / 2)] ?? '';
     repo = '';
     filter = '';
