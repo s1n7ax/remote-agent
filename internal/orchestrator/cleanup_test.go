@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +37,72 @@ func (h *harness) wantFolders(id int64, want bool, why string) {
 	if w, hm := h.folders(id); w != want || hm != want {
 		h.t.Fatalf("%s: ticket %d work=%v home=%v, want both %v", why, id, w, hm, want)
 	}
+}
+
+// plantReadOnly gives a ticket id an agent home holding a Go module cache
+// and a clone holding a folder copied out of the Nix store: directories
+// without write permission, holding read-only files.
+func (h *harness) plantReadOnly(id int64) {
+	h.t.Helper()
+	pdir := h.o.projectDir(h.project.ID)
+	mod := filepath.Join(pdir, "home", fmt.Sprint(id), "go", "pkg", "mod")
+	writeFile(h.t, filepath.Join(mod, "cache", "download", "golang.org", "x", "mod", "@v", "v0.20.0.zip"), "zip")
+	writeFile(h.t, filepath.Join(mod, "golang.org", "x", "mod@v0.20.0", "module", "module.go"), "package module\n")
+	readOnly(h.t, filepath.Join(mod, "golang.org", "x", "mod@v0.20.0"))
+	result := filepath.Join(pdir, "work", fmt.Sprint(id), "result")
+	writeFile(h.t, filepath.Join(result, "share", "doc", "README"), "x\n")
+	readOnly(h.t, result)
+}
+
+// readOnly makes every directory under dir 0555 and every file 0444, as Go
+// leaves a downloaded module and Nix a store path; symlinks are left alone.
+// The test makes what is left writable again, so its temporary directories
+// can be removed.
+func readOnly(t *testing.T, dir string) {
+	t.Helper()
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(p, 0o755)
+			}
+			return nil
+		})
+	})
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.Type()&fs.ModeSymlink != 0:
+			return nil
+		case d.IsDir():
+			return os.Chmod(p, 0o555)
+		}
+		return os.Chmod(p, 0o444)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// modes maps every path under dir to its mode.
+func modes(t *testing.T, dir string) map[string]fs.FileMode {
+	t.Helper()
+	m := map[string]fs.FileMode{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		m[p] = fi.Mode()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
 
 func (h *harness) cleanDisk() {
@@ -271,6 +339,91 @@ func TestCleanupDoesNotFollowSymlinks(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outside, "precious")); err != nil {
 		t.Fatalf("followed the symlink: %v", err)
+	}
+}
+
+// A finished ticket's folders holding read-only directories (Go's module
+// cache, a copy out of the Nix store) are deleted completely by one pass. A
+// failed ticket, an In review ticket and a Manager conversation keep theirs.
+func TestCleanupDeletesReadOnlyFolders(t *testing.T) {
+	h := newHarness(t, withoutRun())
+	done := h.newTicket(domain.Ticket{Status: domain.StatusDone, Stage: domain.StageMerged})
+	failed := h.newTicket(domain.Ticket{Status: domain.StatusFailed, Stage: domain.StageBuild})
+	review := h.newTicket(domain.Ticket{Status: domain.StatusInReview, Stage: domain.StageCI, PR: h.gh.addPull(PullState{Branch: "ra/r"})})
+	conv := h.newTicket(domain.Ticket{Kind: domain.KindManager, Stage: domain.StageManager, Status: domain.StatusDone})
+	for _, id := range []int64{done.ID, failed.ID, review.ID, conv.ID} {
+		h.plantReadOnly(id)
+	}
+	h.cleanDisk()
+	h.wantFolders(done.ID, false, "Done ticket with read-only folders")
+	pdir := h.o.projectDir(h.project.ID)
+	for _, id := range []int64{failed.ID, review.ID, conv.ID} {
+		h.wantFolders(id, true, "cleanup")
+		for _, p := range []string{
+			filepath.Join(pdir, "home", fmt.Sprint(id), "go", "pkg", "mod", "golang.org", "x", "mod@v0.20.0", "module", "module.go"),
+			filepath.Join(pdir, "work", fmt.Sprint(id), "result", "share", "doc", "README"),
+		} {
+			if _, err := os.Stat(p); err != nil {
+				t.Errorf("ticket %d lost %s: %v", id, p, err)
+			}
+		}
+	}
+}
+
+// A link in a finished ticket's agent home to a read-only folder outside it
+// is unlinked when the home is deleted; the folder and its permissions stay
+// as they were.
+func TestCleanupReadOnlyKeepsLinkedFolder(t *testing.T) {
+	h := newHarness(t, withoutRun())
+	tk := h.newTicket(domain.Ticket{Status: domain.StatusDone, Stage: domain.StageMerged})
+	outside := filepath.Join(t.TempDir(), "outside")
+	writeFile(t, filepath.Join(outside, "lib", "f"), "x\n")
+	readOnly(t, outside)
+	before := modes(t, outside)
+	home := filepath.Join(h.o.projectDir(h.project.ID), "home", fmt.Sprint(tk.ID))
+	mod := filepath.Join(home, "go", "pkg", "mod", "example.com", "m@v1.0.0")
+	writeFile(t, filepath.Join(mod, "m.go"), "package m\n")
+	// One link in a read-only folder, one beside it.
+	for _, link := range []string{filepath.Join(mod, "outside"), filepath.Join(home, "outside")} {
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readOnly(t, mod)
+	h.cleanDisk()
+	if _, err := os.Lstat(home); err == nil {
+		t.Fatal("agent home kept")
+	}
+	if after := modes(t, outside); !maps.Equal(after, before) {
+		t.Fatalf("the linked folder changed:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+// A folder whose directories lack read and search permission is deleted
+// too, the folder itself included.
+func TestRemoveAllInUnreadableFolders(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "7", "a", "b", "f"), "x\n")
+	for _, p := range []string{"7/a/b", "7/a", "7"} {
+		if err := os.Chmod(filepath.Join(dir, p), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, p := range []string{"7", "7/a", "7/a/b"} {
+			_ = os.Chmod(filepath.Join(dir, p), 0o755)
+		}
+	})
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := removeAllIn(root, "7"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "7")); err == nil {
+		t.Fatal("folder kept")
 	}
 }
 
