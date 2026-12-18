@@ -391,3 +391,59 @@ func TestDeletedProjectIDNotReused(t *testing.T) {
 		t.Fatalf("new project got id %d, want %d", d.ID, b.ID+2)
 	}
 }
+
+// Accounts from before ChatGPT accounts stay Claude accounts, with their
+// tokens, and lists by kind keep them apart.
+func TestAccountsBeforeKinds(t *testing.T) {
+	path := t.TempDir() + "/db.sqlite"
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`CREATE TABLE accounts (
+		id INTEGER PRIMARY KEY, label TEXT NOT NULL, token TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+		exhausted_till TIMESTAMP, warning INTEGER NOT NULL DEFAULT 0, utilization REAL NOT NULL DEFAULT 0,
+		created_at TIMESTAMP NOT NULL);
+		INSERT INTO accounts(label, token, created_at) VALUES('max', 'sk-ant-oat01-old', '2026-01-01 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	c, err := s.AccountsOf(ctx, domain.AccountClaude)
+	if err != nil || len(c) != 1 || c[0].Kind != domain.AccountClaude || c[0].NeedsSignIn {
+		t.Fatalf("claude accounts = %+v, %v", c, err)
+	}
+	if tok, _ := s.AccountToken(ctx, c[0].ID); tok != "sk-ant-oat01-old" {
+		t.Fatalf("token = %q", tok)
+	}
+	g, err := s.CreateAccount(ctx, domain.Account{Kind: domain.AccountChatGPT, Label: "plus"}, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.AccountsOf(ctx, domain.AccountChatGPT); len(got) != 1 || got[0].ID != g.ID {
+		t.Fatalf("chatgpt accounts = %+v", got)
+	}
+	if err := s.MarkAccountNeedsSignIn(ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Updating the usage state leaves the mark; a new credential clears it.
+	g.Label = "plus 2"
+	if err := s.UpdateAccount(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Account(ctx, g.ID); !got.NeedsSignIn || got.Label != "plus 2" {
+		t.Fatalf("after update = %+v", got)
+	}
+	if err := s.SetAccountToken(ctx, g.ID, `{"refresh":"new"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Account(ctx, g.ID); got.NeedsSignIn {
+		t.Fatal("a new credential did not clear the mark")
+	}
+}

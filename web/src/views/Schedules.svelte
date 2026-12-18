@@ -1,5 +1,5 @@
 <script lang="ts">
-  import AgentPickers from '../components/AgentPickers.svelte';
+  import ModelPicker from '../components/ModelPicker.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
@@ -132,7 +132,7 @@
     </div>
   </div>
   <label class="field">Prompt <textarea bind:value={form.prompt} rows="4" placeholder="What the agent does on each run"></textarea></label>
-  <AgentPickers agent={form.agent} model={form.model} effort={form.effort} onchange={(v) => Object.assign(form, v)} />
+  <ModelPicker agent={form.agent} model={form.model} effort={form.effort} onchange={(v) => Object.assign(form, v)} />
   <label class="row"><input type="checkbox" bind:checked={form.enabled} /> Enabled</label>
   {#snippet footer()}
     {#if editing}<button class="btn danger" type="button" onclick={remove}>Delete</button>{/if}
