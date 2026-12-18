@@ -200,3 +200,9 @@ _Avoid_: PAT, credential, key
 **Owner**:
 The GitHub user or organization a repository belongs to, the part before the slash in `owner/name`; it decides which GitHub token a project uses.
 _Avoid_: org (when it may be the user), account (see Account)
+
+## Server
+
+**App version**:
+One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
+_Avoid_: generation (Nix's word for it), release, build, deployment
