@@ -35,6 +35,10 @@ let
       systemctl start remote-agent.service
       touch /tmp/rolled-back
     else
+      if [ -e /tmp/fail-build ]; then
+        # The build fails: nothing is switched.
+        exit 1
+      fi
       ${newVersion} "$(cat /tmp/fake-rev)"
       if [ -e /tmp/break-deploy ]; then
         # The new version does not come up.
@@ -260,21 +264,35 @@ pkgs.testers.runNixOSTest {
           assert versions() == before, versions()
           server.succeed("test ! -e /tmp/nix-store.log")
 
-      with subtest("auto-deploy: healthy deploy keeps the new version and the 3 before it, and undrains"):
+      with subtest("auto-deploy: a failed build switches nothing and deletes the versions before the last 3"):
           new_versions("v7", "v8")
           before = versions()
-          assert list(before) == ["v3", "v4", "v5", "v6", "v7", "v8"], before
-          server.succeed("rm /tmp/break-deploy /tmp/rolled-back; echo good-rev > /tmp/fake-rev")
+          server.succeed("rm /tmp/break-deploy /tmp/rolled-back; touch /tmp/fail-build; echo new-rev > /tmp/fake-rev")
+          out = server.fail("${env} ${deploy} 2>&1")
+          print(out)
+          assert "before activation" in out and "undrained" in out
+          assert list(versions()) == ["v5", "v6", "v7", "v8"], versions()
+          assert running() == "v8"
+          server.succeed("grep -qx 'nix-store --gc' /tmp/nix-store.log")
+          for name in ("v3", "v4"):
+              server.succeed(f"test ! -e {before[name]}")
+          server.succeed("rm /tmp/fail-build /tmp/nix-store.log")
+
+      with subtest("auto-deploy: healthy deploy keeps the new version and the 3 before it, and undrains"):
+          new_versions("v9", "v10")
+          before = versions()
+          assert list(before) == ["v5", "v6", "v7", "v8", "v9", "v10"], before
+          server.succeed("echo good-rev > /tmp/fake-rev")
           out = server.succeed("${env} ${deploy} 2>&1")
           print(out)
           assert "deployed good-rev" in out and "undrained" in out
           server.succeed("grep -q 'switch --flake path:/fake?rev=good-rev#server' /tmp/fake-rebuild.log")
-          assert list(versions()) == ["v6", "v7", "v8", "good-rev"], versions()
+          assert list(versions()) == ["v8", "v9", "v10", "good-rev"], versions()
           assert running() == "good-rev"
           server.succeed("grep -qx 'nix-store --gc' /tmp/nix-store.log")
-          for name in ("v3", "v4", "v5"):
+          for name in ("v5", "v6", "v7"):
               server.succeed(f"test ! -e {before[name]}")
-          for name in ("v6", "v7", "v8"):
+          for name in ("v8", "v9", "v10"):
               server.succeed(f"test -e {before[name]}")
           server.succeed("test ! -e /tmp/rolled-back")
           server.succeed("curl -fsS http://127.0.0.1:7700/api/idle | jq -e '.draining == false'")

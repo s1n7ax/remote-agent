@@ -186,6 +186,8 @@ if [[ "$new_profile" == "$old_profile" ]]; then
   # Build or evaluation failed: nothing was activated, nothing to roll back.
   log "ERROR: nixos-rebuild failed with $switch_rc before activation; system unchanged"
   undrain
+  # A build that failed for lack of space gets it for the next attempt.
+  prune
   exit 1
 fi
 if ((switch_rc != 0)); then

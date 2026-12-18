@@ -184,9 +184,10 @@ setting or replace the token file and restart the service.
 5. `POST /api/drain {"drain":false}`.
 6. Keeps the running app version and the `keepVersions` (default 3) before
    it, so the droplet can always roll back that far, and deletes the older
-   ones (`nix-env --delete-generations +4`) after a healthy deploy, when the
-   check found nothing new, and when it skipped a failed revision. How old a
-   version is never matters. When a version was deleted, `nix-store --gc`
+   ones (`nix-env --delete-generations +<keepVersions + 1>`, `+4` by
+   default) after a healthy deploy, when the check found nothing new, when it
+   skipped a failed revision, and when the build failed before anything was
+   switched. How old a version is never matters. When a version was deleted, `nix-store --gc`
    removes the store files nothing uses any more. A failure here is only
    logged. The weekly `nix.gc` of the example host deletes no versions; it
    only collects unused store files.
