@@ -435,6 +435,48 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
   expect(body).not.toContain('/api/artifacts');
 });
 
+// The Model picker: where the run goes, then that platform's models, each
+// platform named once; switching platform keeps a model both platforms offer.
+test('the Model picker picks where a run goes, then its model', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New ticket' });
+  const runsOn = sheet.getByRole('radiogroup', { name: 'Runs on' });
+  const models = sheet.getByRole('radiogroup', { name: 'Model' });
+  const efforts = sheet.getByRole('radiogroup', { name: 'Effort' });
+  await expect(runsOn.getByRole('radio')).toHaveText(['Claude', 'ChatGPT plan', 'OpenRouter']);
+
+  await runsOn.getByRole('radio', { name: 'ChatGPT plan' }).click();
+  await expect(runsOn.getByRole('radio', { name: 'ChatGPT plan' })).toHaveAttribute('aria-checked', 'true');
+  await expect(sheet.getByText("Pi on your ChatGPT accounts' included usage")).toBeVisible();
+  await expect(models.getByRole('radio')).toHaveText(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-5.5']);
+  await expect(efforts.getByRole('radio')).toHaveText(['off', 'low', 'medium', 'high', 'xhigh']);
+  // On a phone every control keeps its visible label.
+  for (const label of ['Runs on', 'Model', 'Effort']) await expect(sheet.getByText(label, { exact: true })).toBeVisible();
+
+  await models.getByRole('radio', { name: 'gpt-5.5', exact: true }).click();
+  await runsOn.getByRole('radio', { name: 'OpenRouter' }).click();
+  await expect(models.getByRole('radio', { name: 'gpt-5.5', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(models.getByRole('radio')).toHaveText(['claude-sonnet-latest', 'deepseek-v4.1-flash', 'gpt-5.5', 'gemini-3-pro']);
+  await expect(sheet.getByText('Pi, billed per token, counts toward spend caps')).toBeVisible();
+
+  await runsOn.getByRole('radio', { name: 'ChatGPT plan' }).click();
+  await expect(models.getByRole('radio', { name: 'gpt-5.5', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await efforts.getByRole('radio', { name: 'high', exact: true }).click();
+  await sheet.getByPlaceholder(/What should change/).fill('Run this one on the ChatGPT plan');
+  await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(sheet).toBeHidden();
+
+  const backlog = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns.backlog as { id: number; title: string }[];
+  const id = backlog.find((t) => t.title.startsWith('Run this one on the ChatGPT plan'))!.id;
+  const created = await ticket(request, id);
+  expect({ agent: created.agent, model: created.model, effort: created.effort }).toEqual({ agent: 'pi', model: 'chatgpt/gpt-5.5', effort: 'high' });
+  expect((await request.delete(`/api/tickets/${id}`, { headers })).ok()).toBeTruthy();
+});
+
 // Runs after the first test, which leaves the "Add a greeting" ticket in Done.
 // Runs after the tests above, which add the e2e/demo project.
 test('a Manager draft is created with Create or Create & start', async ({ page, request }) => {
