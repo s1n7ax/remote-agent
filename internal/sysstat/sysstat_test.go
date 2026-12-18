@@ -134,6 +134,14 @@ func TestSamplerRun(t *testing.T) {
 	}
 }
 
+// The header's disk reading is read again within an hour, so it shows space
+// freed outside the app (old app versions) within the hour.
+func TestDiskReadHourly(t *testing.T) {
+	if _, disk := (&Sampler{}).intervals(); disk <= 0 || disk > time.Hour {
+		t.Fatalf("the disk is read every %s, want at most an hour", disk)
+	}
+}
+
 // RefreshDisk reads the disk at once and publishes the new reading.
 func TestRefreshDisk(t *testing.T) {
 	used := uint64(20 << 30)
