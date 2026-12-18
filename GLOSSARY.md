@@ -122,6 +122,10 @@ _Avoid_: budget
 Where a Pi run's model is served and paid for: the ChatGPT plan, on a ChatGPT account's included usage, or OpenRouter, billed per token. Every Pi model the user picks names its platform.
 _Avoid_: provider (Pi's word), backend, route
 
+**Model picker**:
+The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan and OpenRouter, then that platform's models, then the effort, so each platform is named once.
+_Avoid_: model chips, model selector, provider selector, agent pickers
+
 **Manager**:
 A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything itself.
 _Avoid_: assistant, chatbot, supervisor
