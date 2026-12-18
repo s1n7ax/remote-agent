@@ -1,31 +1,51 @@
 # NixOS VM test: the module on a 2 GB machine, bound to loopback only, small
 # idle RSS, bubblewrap usable by the service user (also under the unit's own
-# hardening), and the auto-deploy rollback path.
+# hardening), and auto-deploy: the rollback path and keeping only the last
+# app versions.
 { self, pkgs }:
 let
   inherit (pkgs) lib;
 
   # Fakes for the auto-deploy script: they simulate a deploy without a real
-  # flake or nixos-rebuild.
+  # flake or nixos-rebuild. App versions are real generations of a profile
+  # next to the system one, made and deleted by the real nix-env, and the
+  # Nix store clean-up is the real one.
+  fakeProfile = "/nix/var/nix/profiles/fake-system";
   fakeNix = pkgs.writeShellScript "fake-nix" ''
     # nix flake metadata --json --refresh <ref>
     echo "{\"revision\":\"$(cat /tmp/fake-rev)\",\"url\":\"path:/fake?rev=$(cat /tmp/fake-rev)\"}"
   '';
   fakeNixosVersion = pkgs.writeShellScript "fake-nixos-version" "echo old-rev";
+  # new-version <name>: a new app version, a store path of its own made the
+  # profile's next generation, as nixos-rebuild switch does. Its store path
+  # is kept in /tmp/fake-versions/<name>.path.
+  newVersion = pkgs.writeShellScript "new-version" ''
+    set -eu
+    mkdir -p /tmp/fake-versions
+    echo "$1" > "/tmp/fake-versions/$1"
+    path=$(nix-store --add "/tmp/fake-versions/$1")
+    echo "$path" > "/tmp/fake-versions/$1.path"
+    nix-env --profile ${fakeProfile} --set "$path"
+  '';
   fakeNixosRebuild = pkgs.writeShellScript "fake-nixos-rebuild" ''
     set -eu
     echo "fake-nixos-rebuild $*" >> /tmp/fake-rebuild.log
     if [ "$2" = --rollback ]; then
-      ln -sfn /fake/gen-1 /tmp/fake-profile
+      nix-env --profile ${fakeProfile} --rollback
       systemctl start remote-agent.service
       touch /tmp/rolled-back
     else
-      ln -sfn /fake/gen-2-$(cat /tmp/fake-rev) /tmp/fake-profile
+      ${newVersion} "$(cat /tmp/fake-rev)"
       if [ -e /tmp/break-deploy ]; then
-        # The "new generation" does not come up.
+        # The new version does not come up.
         systemctl stop remote-agent.service
       fi
     fi
+  '';
+  # The real nix-store, with each call logged.
+  loggedNixStore = pkgs.writeShellScript "logged-nix-store" ''
+    echo "nix-store $*" >> /tmp/nix-store.log
+    exec nix-store "$@"
   '';
 in
 pkgs.testers.runNixOSTest {
@@ -99,6 +119,8 @@ pkgs.testers.runNixOSTest {
         "fake/nix".source = fakeNix;
         "fake/nixos-version".source = fakeNixosVersion;
         "fake/nixos-rebuild".source = fakeNixosRebuild;
+        "fake/new-version".source = newVersion;
+        "fake/nix-store".source = loggedNixStore;
       };
     };
 
@@ -116,7 +138,8 @@ pkgs.testers.runNixOSTest {
         "RA_NIX=/etc/fake/nix"
         "RA_NIXOS_VERSION=/etc/fake/nixos-version"
         "RA_NIXOS_REBUILD=/etc/fake/nixos-rebuild"
-        "RA_SYSTEM_PROFILE=/tmp/fake-profile"
+        "RA_NIX_STORE=/etc/fake/nix-store"
+        "RA_SYSTEM_PROFILE=${fakeProfile}"
         "RA_STATE_DIR=/tmp/deploy-state"
         "RA_HEALTH_RETRIES=5"
         "RA_HEALTH_DELAY=1"
@@ -172,39 +195,92 @@ pkgs.testers.runNixOSTest {
           server.succeed("systemctl start bwrap-probe.service")
           print(server.succeed("journalctl -u bwrap-probe.service --no-pager | tail -n 5"))
 
-      with subtest("auto-deploy: up to date is a no-op"):
-          server.succeed("echo old-rev > /tmp/fake-rev; ln -sfn /fake/gen-1 /tmp/fake-profile")
+      def versions():
+          """The app versions, oldest first: name -> store path."""
+          out = server.succeed("for l in $(ls -v ${fakeProfile}-*-link); do readlink $l; done").split()
+          return {p.split("-", 1)[1]: p for p in out}
+
+      def running():
+          return server.succeed("readlink -f ${fakeProfile}").strip().split("-", 1)[1]
+
+      def new_versions(*names):
+          for name in names:
+              server.succeed(f"/etc/fake/new-version {name}")
+
+      with subtest("auto-deploy: up to date with no version to delete"):
+          server.succeed("echo old-rev > /tmp/fake-rev")
+          new_versions("v1", "v2", "v3")
           out = server.succeed("${env} ${deploy} 2>&1")
           print(out)
           assert "up to date" in out
+          assert list(versions()) == ["v1", "v2", "v3"], versions()
+          # Nothing deleted: no Nix store clean-up.
+          server.succeed("test ! -e /tmp/nix-store.log")
 
-      with subtest("auto-deploy: failing health check rolls back"):
+      with subtest("auto-deploy: up to date deletes the versions before the last 3"):
+          new_versions("v4", "v5", "v6")
+          before = versions()
+          out = server.succeed("${env} ${deploy} 2>&1")
+          print(out)
+          assert "up to date" in out and "deleted 2 app version(s)" in out
+          assert list(versions()) == ["v3", "v4", "v5", "v6"], versions()
+          assert running() == "v6"
+          server.succeed("grep -qx 'nix-store --gc' /tmp/nix-store.log")
+          for name in ("v1", "v2"):
+              server.succeed(f"test ! -e {before[name]}")
+          for name in ("v3", "v4", "v5", "v6"):
+              server.succeed(f"test -e {before[name]}")
+
+      with subtest("auto-deploy: failing health check rolls back and deletes the failed version"):
+          server.succeed("rm /tmp/nix-store.log")
+          before = versions()
           server.succeed("echo bad-rev > /tmp/fake-rev; touch /tmp/break-deploy")
           out = server.fail("${env} ${deploy} 2>&1")
           print(out)
           assert "draining" in out and "app is idle" in out
           assert "rolling back" in out and "rolled back to the previous generation" in out
           assert "app healthy after rollback" in out
+          assert "deleting the failed version" in out
           server.succeed("test -e /tmp/rolled-back")
           server.succeed("grep -x 'fake-nixos-rebuild switch --rollback' /tmp/fake-rebuild.log")
+          # The failed version is gone, its store files too; the versions
+          # before it are untouched.
+          assert versions() == before, versions()
+          assert running() == "v6"
+          server.succeed("grep -qx 'nix-store --gc' /tmp/nix-store.log")
+          server.succeed("test ! -e \"$(cat /tmp/fake-versions/bad-rev.path)\"")
           server.wait_for_unit("remote-agent.service")
           server.succeed("curl -fsS http://127.0.0.1:7700/api/idle | jq -e '.draining == false'")
-          # The failed revision is not retried.
+          # The failed revision is not retried, and with no version to
+          # delete there is no Nix store clean-up.
+          server.succeed("rm /tmp/nix-store.log")
           out = server.succeed("${env} ${deploy} 2>&1")
           print(out)
           assert "skipping bad-rev" in out
+          assert versions() == before, versions()
+          server.succeed("test ! -e /tmp/nix-store.log")
 
-      with subtest("auto-deploy: healthy deploy keeps the new generation and undrains"):
+      with subtest("auto-deploy: healthy deploy keeps the new version and the 3 before it, and undrains"):
+          new_versions("v7", "v8")
+          before = versions()
+          assert list(before) == ["v3", "v4", "v5", "v6", "v7", "v8"], before
           server.succeed("rm /tmp/break-deploy /tmp/rolled-back; echo good-rev > /tmp/fake-rev")
           out = server.succeed("${env} ${deploy} 2>&1")
           print(out)
           assert "deployed good-rev" in out and "undrained" in out
-          server.succeed("test \"$(readlink /tmp/fake-profile)\" = /fake/gen-2-good-rev")
           server.succeed("grep -q 'switch --flake path:/fake?rev=good-rev#server' /tmp/fake-rebuild.log")
+          assert list(versions()) == ["v6", "v7", "v8", "good-rev"], versions()
+          assert running() == "good-rev"
+          server.succeed("grep -qx 'nix-store --gc' /tmp/nix-store.log")
+          for name in ("v3", "v4", "v5"):
+              server.succeed(f"test ! -e {before[name]}")
+          for name in ("v6", "v7", "v8"):
+              server.succeed(f"test -e {before[name]}")
           server.succeed("test ! -e /tmp/rolled-back")
           server.succeed("curl -fsS http://127.0.0.1:7700/api/idle | jq -e '.draining == false'")
 
       with subtest("auto-deploy unit is wired"):
           server.succeed("systemctl cat remote-agent-auto-deploy.service | grep -q RA_FLAKE=path:/fake#server")
+          server.succeed("systemctl cat remote-agent-auto-deploy.service | grep -q RA_KEEP_VERSIONS=3")
     '';
 }

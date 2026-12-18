@@ -1,5 +1,6 @@
 # remote-agent auto-deploy: deploy the latest revision of a flake between
-# agent runs, roll back if the health check fails.
+# agent runs, roll back if the health check fails, and keep only the running
+# app version and the RA_KEEP_VERSIONS before it.
 #
 # Configured through the environment (set by the NixOS module):
 #   RA_FLAKE           flake reference with attribute, e.g. github:o/r#droplet
@@ -8,8 +9,9 @@
 #   RA_POLL_SECS       idle poll interval (default 30)
 #   RA_HEALTH_RETRIES  health check attempts after the switch (default 20)
 #   RA_HEALTH_DELAY    seconds between health check attempts (default 6)
+#   RA_KEEP_VERSIONS   app versions kept before the running one (default 3)
 # Overridable commands (for tests):
-#   RA_NIX, RA_NIXOS_REBUILD, RA_NIXOS_VERSION, RA_HEALTHCHECK
+#   RA_NIX, RA_NIX_ENV, RA_NIX_STORE, RA_NIXOS_REBUILD, RA_NIXOS_VERSION, RA_HEALTHCHECK
 #   RA_SYSTEM_PROFILE  (default /nix/var/nix/profiles/system)
 #   RA_STATE_DIR       remembers a revision that failed (default /var/lib/remote-agent-deploy)
 #   RA_TOKEN_FILE      the app's login token, sent as a bearer (default /var/lib/remote-agent/login-token)
@@ -20,7 +22,10 @@
 : "${RA_POLL_SECS:=30}"
 : "${RA_HEALTH_RETRIES:=20}"
 : "${RA_HEALTH_DELAY:=6}"
+: "${RA_KEEP_VERSIONS:=3}"
 : "${RA_NIX:=nix}"
+: "${RA_NIX_ENV:=nix-env}"
+: "${RA_NIX_STORE:=nix-store}"
 : "${RA_NIXOS_REBUILD:=nixos-rebuild}"
 : "${RA_NIXOS_VERSION:=nixos-version}"
 : "${RA_HEALTHCHECK:=remote-agent healthcheck --url $RA_URL}"
@@ -75,6 +80,45 @@ idle() {
   curl -fsS --max-time 10 "$RA_URL/api/idle" | jq -e '.idle == true' >/dev/null
 }
 
+# An app version is a generation of the system profile.
+count_versions() {
+  "$RA_NIX_ENV" --profile "$RA_SYSTEM_PROFILE" --list-generations | wc -l
+}
+
+# remove_versions <generations>: delete these app versions
+# (nix-env --delete-generations), then, when that deleted one, the Nix store
+# files nothing uses any more. A failure is only a warning: it never changes
+# how the check ends.
+remove_versions() {
+  local before after out
+  if ! before="$(count_versions)"; then
+    log "WARNING: cannot list the app versions; none deleted"
+    return 0
+  fi
+  if ! "$RA_NIX_ENV" --profile "$RA_SYSTEM_PROFILE" --delete-generations "$@"; then
+    log "WARNING: deleting app versions ($*) failed"
+  fi
+  if ! after="$(count_versions)"; then
+    log "WARNING: cannot list the app versions after deleting"
+    return 0
+  fi
+  if ((after >= before)); then
+    return 0
+  fi
+  log "deleted $((before - after)) app version(s); $after left"
+  if out="$("$RA_NIX_STORE" --gc 2>&1)"; then
+    log "Nix store clean-up: $(tail -n 1 <<<"$out")"
+  else
+    log "WARNING: Nix store clean-up failed: $(tail -n 3 <<<"$out")"
+  fi
+}
+
+# prune keeps the running app version and the RA_KEEP_VERSIONS before it.
+# How old a version is never matters.
+prune() {
+  remove_versions "+$((RA_KEEP_VERSIONS + 1))"
+}
+
 # 1. Is there anything to deploy?
 if ! meta="$("$RA_NIX" flake metadata --json --refresh "$flake_ref")"; then
   log "ERROR: cannot resolve $flake_ref"
@@ -90,10 +134,12 @@ if [[ -z "$latest_rev" ]]; then
 fi
 if [[ "$latest_rev" == "$current_rev" ]]; then
   log "up to date at $current_rev"
+  prune
   exit 0
 fi
 if [[ -f "$failed_file" && "$(cat "$failed_file")" == "$latest_rev" ]]; then
   log "skipping $latest_rev: it failed its health check before (delete $failed_file to retry)"
+  prune
   exit 0
 fi
 log "new revision: ${current_rev:-<none>} -> $latest_rev"
@@ -151,6 +197,7 @@ if wait_healthy; then
   log "deployed $latest_rev"
   rm -f "$failed_file"
   undrain
+  prune
   exit 0
 fi
 
@@ -162,8 +209,10 @@ fi
 log "ERROR: health check failed after deploying $latest_rev; rolling back"
 mkdir -p "$RA_STATE_DIR"
 echo "$latest_rev" >"$failed_file"
+rolled_back=false
 if "$RA_NIXOS_REBUILD" switch --rollback; then
   log "rolled back to the previous generation"
+  rolled_back=true
 else
   log "ERROR: nixos-rebuild switch --rollback failed"
 fi
@@ -173,4 +222,11 @@ else
   log "ERROR: app unhealthy after rollback"
 fi
 undrain
+# The failed version never takes one of the places of the versions kept;
+# the versions before it stay as they are.
+if [[ "$rolled_back" == true && "$(readlink "$RA_SYSTEM_PROFILE" || true)" != "$new_profile" &&
+  "$new_profile" =~ -([0-9]+)-link$ ]]; then
+  log "deleting the failed version (generation ${BASH_REMATCH[1]})"
+  remove_versions "${BASH_REMATCH[1]}"
+fi
 exit 1
