@@ -149,6 +149,9 @@ func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tre
 	stage := ar.ticket.Stage
 	switch purpose {
 	case domain.PurposeRequirement, domain.PurposeDesign:
+		if ar.ticket.FromCIWatch() {
+			return 0, invalid("this is a CI-failure ticket: it gets no requirement or design round. Decide with your own recommended answers; submit a follow_up round only when you are truly stuck")
+		}
 		stage = nextStage(stage)
 	case domain.PurposeFollowUp:
 	default:
@@ -190,6 +193,9 @@ func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, m
 	if err != nil {
 		return err
 	}
+	ar.mu.Lock()
+	ar.requirement = true
+	ar.mu.Unlock()
 	o.syncIssue(ctx, t)
 	return nil
 }

@@ -264,6 +264,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 		RunTimeout    *int              `json:"runTimeoutMinutes"`
 		ManagerChecks *bool             `json:"managerChecks"`
 		CheckHours    *int              `json:"managerCheckHours"`
+		CIWatch       *bool             `json:"ciWatch"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -282,10 +283,53 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 	setIf(&p.Model, in.Model)
 	setIf(&p.Effort, in.Effort)
 	setIf(&p.Agent, in.Agent)
+	setIf(&p.CIWatch, in.CIWatch)
 	if err := s.Store.UpdateProject(r.Context(), p); err != nil {
 		return err
 	}
+	if in.CIWatch != nil {
+		s.Orch.CIWatchChanged(p.ID)
+	}
 	return ok(w, p)
+}
+
+// ciWorkflows lists the project's GitHub Actions workflows with their CI
+// watch switches, read from GitHub now.
+func (s *Server) ciWorkflows(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	ws, err := s.Orch.CIWorkflows(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"workflows": ws})
+}
+
+// setCIWorkflow sets one workflow's CI watch switch: {"watch": bool}.
+func (s *Server) setCIWorkflow(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	wid, err := pathID(r, "wid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Watch *bool `json:"watch"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Watch == nil {
+		return badRequest("watch is required")
+	}
+	if err := s.Orch.SetCIWorkflow(r.Context(), id, wid, *in.Watch); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"watch": *in.Watch})
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {

@@ -179,6 +179,45 @@ func (g *GitHub) FailedLogs(ctx context.Context, repo string, c orchestrator.Che
 	return g.C.FailedLogs(ctx, repo, c.ID)
 }
 
+// Workflows implements orchestrator.GitHub.
+func (g *GitHub) Workflows(ctx context.Context, repo string) ([]orchestrator.Workflow, error) {
+	ws, err := g.C.Workflows(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]orchestrator.Workflow, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, orchestrator.Workflow{ID: w.ID, Name: w.Name, Path: w.Path, State: w.State, URL: w.HTMLURL})
+	}
+	return out, nil
+}
+
+// WorkflowRuns implements orchestrator.GitHub.
+func (g *GitHub) WorkflowRuns(ctx context.Context, repo string, workflowID int64, branch, event string, n int) ([]orchestrator.WorkflowRun, error) {
+	rs, err := g.C.WorkflowRuns(ctx, repo, workflowID, branch, event, n)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]orchestrator.WorkflowRun, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, orchestrator.WorkflowRun{ID: r.ID, Event: r.Event, Conclusion: r.Conclusion, HeadSHA: r.HeadSHA, URL: r.HTMLURL})
+	}
+	return out, nil
+}
+
+// RunJobs implements orchestrator.GitHub.
+func (g *GitHub) RunJobs(ctx context.Context, repo string, runID int64) ([]orchestrator.WorkflowJob, error) {
+	js, err := g.C.RunJobs(ctx, repo, runID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]orchestrator.WorkflowJob, 0, len(js))
+	for _, j := range js {
+		out = append(out, orchestrator.WorkflowJob{ID: j.ID, Name: j.Name, Conclusion: j.Conclusion, URL: j.HTMLURL})
+	}
+	return out, nil
+}
+
 // Clone implements orchestrator.GitHub.
 func (g *GitHub) Clone(ctx context.Context, repo, dir string) error { return g.G.Clone(ctx, repo, dir) }
 

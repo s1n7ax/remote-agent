@@ -14,7 +14,7 @@ import (
 const ticketCols = `id, project_id, kind, title, idea, status, stage, agent, model, effort, prototypes,
 	issue, branch, pr, verified_sha, requirement, decisions, status_note, start_at, wait_until, fix_rounds,
 	fix_trigger, spend_usd, spend_cap_usd, job_prompt, wont_do_at, wont_do_reason, wont_do_closed_issue,
-	wont_do_closed_pr, notice_key, queued_at, created_at, updated_at`
+	wont_do_closed_pr, notice_key, origin, ci_workflow_id, queued_at, created_at, updated_at`
 
 func scanTicket(r interface{ Scan(...any) error }) (domain.Ticket, error) {
 	var t domain.Ticket
@@ -22,7 +22,7 @@ func scanTicket(r interface{ Scan(...any) error }) (domain.Ticket, error) {
 	err := r.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.Idea, &t.Status, &t.Stage, &t.Agent,
 		&t.Model, &t.Effort, &t.Prototypes, &t.Issue, &t.Branch, &t.PR, &t.VerifiedSHA, &t.Requirement, &t.Decisions,
 		&t.StatusNote, &startAt, &waitUntil, &t.FixRounds, &t.FixTrigger, &t.SpendUSD, &t.SpendCapUSD, &t.JobPrompt,
-		&wontDoAt, &t.WontDoReason, &t.WontDoClosedIssue, &t.WontDoClosedPR, &t.NoticeKey, &queuedAt, &t.CreatedAt, &t.UpdatedAt)
+		&wontDoAt, &t.WontDoReason, &t.WontDoClosedIssue, &t.WontDoClosedPR, &t.NoticeKey, &t.Origin, &t.CIWorkflowID, &queuedAt, &t.CreatedAt, &t.UpdatedAt)
 	t.StartAt = timePtr(startAt)
 	t.WontDoAt = timePtr(wontDoAt)
 	t.WaitUntil = timePtr(waitUntil)
@@ -44,12 +44,13 @@ func insertTicket(ctx context.Context, db execer, t domain.Ticket) (domain.Ticke
 	}
 	res, err := db.ExecContext(ctx, `INSERT INTO tickets(project_id, kind, title, idea, status, stage,
 		agent, model, effort, prototypes, issue, branch, pr, verified_sha, requirement, decisions, status_note, start_at,
-		wait_until, fix_rounds, fix_trigger, spend_usd, spend_cap_usd, job_prompt, notice_key, queued_at, created_at, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		wait_until, fix_rounds, fix_trigger, spend_usd, spend_cap_usd, job_prompt, notice_key, origin, ci_workflow_id,
+		queued_at, created_at, updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ProjectID, t.Kind, t.Title, t.Idea, t.Status, t.Stage, t.Agent, t.Model, t.Effort, t.Prototypes,
 		t.Issue, t.Branch, t.PR, t.VerifiedSHA, t.Requirement, t.Decisions, t.StatusNote, nullTime(t.StartAt),
 		nullTime(t.WaitUntil), t.FixRounds, t.FixTrigger, t.SpendUSD, t.SpendCapUSD, t.JobPrompt, t.NoticeKey,
-		nullTime(t.QueuedAt), t.CreatedAt, t.UpdatedAt)
+		t.Origin, t.CIWorkflowID, nullTime(t.QueuedAt), t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return t, fmt.Errorf("create ticket: %w", err)
 	}
