@@ -1,6 +1,6 @@
 import { ensureSyntaxTree, LanguageDescription } from '@codemirror/language';
-import { EditorState } from '@codemirror/state';
-import { keymap, type KeyBinding } from '@codemirror/view';
+import { EditorState, type Transaction } from '@codemirror/state';
+import { keymap, type EditorView, type KeyBinding } from '@codemirror/view';
 import { highlightTree } from '@lezer/highlight';
 import { describe, expect, it } from 'vitest';
 import { codeLanguages, editorExtensions, markdownHighlighter, markdownSupport, markupDecorations } from './liveMarkdown';
@@ -116,7 +116,9 @@ describe('editorExtensions', () => {
       const enter = bindings(start).find((b) => b.key === 'Enter')!;
       for (const run of [enter.run!, enter.shift!]) {
         let state = start;
-        expect(run({ state, dispatch: (tr) => (state = tr.state) } as never)).toBe(true);
+        // Enter's commands only use the state and dispatch of the view they get.
+        const target = { state, dispatch: (tr: Transaction) => (state = tr.state) } as unknown as EditorView;
+        expect(run(target)).toBe(true);
         expect(state.doc.toString()).toBe(doc.slice(0, pos) + '\n' + doc.slice(pos));
       }
     }
