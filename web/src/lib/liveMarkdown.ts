@@ -240,6 +240,31 @@ const livePreview = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
+/** The lines each selection range touches, as a comparable key. */
+function selectedLines(state: EditorState): string {
+  return state.selection.ranges.map((r) => `${state.doc.lineAt(r.from).number}-${state.doc.lineAt(r.to).number}`).join();
+}
+
+/**
+ * Keeps the phone's caret where the editor says it is. On Chrome for Android,
+ * CodeMirror (since 6.44) stops moving the browser's selection for a second
+ * after a tap, so that dragging a selection handle is not cut short. The live
+ * preview redraws a line whenever the text changes or the caret enters or
+ * leaves it, and that redraw moves the browser's stale selection; CodeMirror
+ * then reads it back as a caret move, and what you type next lands somewhere
+ * else (type `# Hello`, Enter, `Hi`, and `Hi` lands before `Hello`). So that
+ * pause ends as soon as the text, the focus or the edited lines change, which
+ * a handle drag inside the edited lines never does.
+ */
+const syncPhoneSelection = EditorView.updateListener.of((u) => {
+  if (u.docChanged || u.focusChanged || (u.selectionSet && selectedLines(u.startState) !== selectedLines(u.state))) {
+    // CodeMirror has no public call for this, so this uses an internal one. It
+    // does nothing when no pause is on. If a later CodeMirror drops it, the e2e
+    // phone typing test fails again.
+    (u.view as unknown as { inputState?: { endAndroidSelection?: () => void } }).inputState?.endAndroidSelection?.();
+  }
+});
+
 /** Stable class names for the formatting and the code colours; the theme styles them. */
 export const markdownHighlighter = tagHighlighter([
   { tag: tags.strong, class: 'cm-md-strong' },
@@ -326,6 +351,7 @@ export function editorExtensions(label: string, placeholder?: string): Extension
     markdownSupport(),
     syntaxHighlighting(markdownHighlighter),
     livePreview,
+    syncPhoneSelection,
     theme,
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),

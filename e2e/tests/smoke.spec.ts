@@ -534,6 +534,34 @@ test('the Model picker picks where a run goes, then its model', async ({ page, r
   expect((await request.delete(`/api/tickets/${id}`, { headers })).ok()).toBeTruthy();
 });
 
+test('on a phone, the live markdown editor keeps the typed text in order', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New ticket' });
+  const box = sheet.getByRole('textbox', { name: 'Rough idea' });
+  // Tap, then type key by key straight away, as on a phone keyboard. Each
+  // Enter moves the caret to a new line, so the markdown symbols of the line
+  // left behind hide; the text has to stay where it was typed. (CodeMirror
+  // applies an Enter on Android one frame later, so it is held a little.)
+  await box.tap();
+  const lines = ['# Hello', 'Some **bold** text', '```js', 'const a = "b"', '```'];
+  for (const [i, line] of lines.entries()) {
+    if (i) await page.keyboard.press('Enter', { delay: 150 });
+    await page.keyboard.type(line, { delay: 60 });
+  }
+  await expect(box.locator('.cm-md-h1')).toHaveText('Hello');
+  await expect(box.locator('.cm-md-strong')).toHaveText('bold');
+  await expect(box.locator('.cm-tok-keyword')).toHaveText('const');
+  const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/projects/${project.id}/tickets`));
+  await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+  const { id } = (await (await created).json()) as { id: number };
+  expect((await ticket(request, id)).idea).toBe(lines.join('\n'));
+  expect((await request.delete(`/api/tickets/${id}`, { headers })).ok()).toBeTruthy();
+});
+
 // Runs after the first test, which leaves the "Add a greeting" ticket in Done.
 // Runs after the tests above, which add the e2e/demo project.
 test('a Manager draft is created with Create or Create & start', async ({ page, request }) => {
