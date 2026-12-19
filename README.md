@@ -14,7 +14,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
 
 ## Features
 
-- **Projects and kanban:** each project has a board (backlog → needs input → ready → working → waiting → in review → done). Issues, PRs and CI sit in one view, with a merge button.
+- **Projects and boards:** each project has a board where every ticket is a track through the `/ship` stages (explore → design → build → ci → fix → verify → merged), lit where it stands and grouped by who must act next: what is stopped for you comes first, with each working agent's time and latest log line below. Issues, PRs and CI sit in one view, with a merge button.
 - **Async `/ship`:**
   - Answers to a question round save as you go; the round finishes, and the ticket advances, when you tap Submit.
   - Up to 5 agents run in parallel by default; change it in Settings.

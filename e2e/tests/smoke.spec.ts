@@ -351,8 +351,10 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
   expect(gh.issues[created.issue].state_reason).toBe('not_planned');
   expect(gh.comments.some((c: { issue: number; body: string }) => c.issue === created.issue && c.body.includes('Nobody reads translations'))).toBe(true);
 
+  // On the board, Done sits folded under Arrived, one tap away.
   await page.goto(`/#/p/${project!.id}/board`);
-  await expect(page.getByRole('link', { name: /Translate the README/ }).getByText("won't do")).toBeAttached();
+  await page.getByRole('heading', { name: /^Arrived/ }).click();
+  await expect(page.getByRole('link', { name: /Translate the README/ }).getByText("won't do")).toBeVisible();
 
   await page.goto(`/#/p/${project!.id}/t/${id}/requirement`);
   await page.getByRole('button', { name: 'Reopen', exact: true }).click();
@@ -724,6 +726,26 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
     expect(side!.x).toBeCloseTo(box!.x, 0);
     expect(side!.width).toBeCloseTo(box!.width, 0);
   }
+
+  // On the board a long unbroken title wraps inside its row's text column, on a phone and on a
+  // desktop, and the row's ticket ID stays in sight (the row clips what runs past it).
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/#/p/${project.id}/board`);
+    const row = page.locator('.line', { hasText: 'A_very_long_unbreakable' });
+    await expect(row).toBeVisible();
+    const fit = await row.evaluate((el) => {
+      const inside = (inner: Element, outer: Element) => {
+        const a = inner.getBoundingClientRect();
+        const b = outer.getBoundingClientRect();
+        return a.left >= b.left && a.right <= b.right;
+      };
+      const name = el.querySelector('.name')!;
+      return { name: inside(name, el), title: inside(el.querySelector('.title')!, name), id: inside(el.querySelector('.meta')!, name) };
+    });
+    expect(fit, `board at ${width}px`).toEqual({ name: true, title: true, id: true });
+  }
+  await page.setViewportSize({ width: 390, height: 800 }); // back on the phone for the checks below
 
   // Bigger text, and a pill of at most three items with big labels.
   await page.goto(`/#/p/${project.id}/board`);

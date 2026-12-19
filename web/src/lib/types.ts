@@ -478,6 +478,8 @@ export interface WorkingRun {
   /** The run works in the question lane. */
   lane: boolean;
   run: Run;
+  /** The first line of the run's newest log line that is neither a tool's output nor the user's message; absent while it logged none. */
+  lastLine?: string;
 }
 
 /** One reading of the server's load; null when that value could not be read. */

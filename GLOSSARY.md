@@ -5,8 +5,16 @@ A self-hosted board where coding agents work tickets through the /ship flow whil
 ## Work
 
 **Project**:
-A GitHub repository registered on the board, with its own kanban and its own clone of the repository on the server, from which every ticket clone is made.
+A GitHub repository registered on the board, with its own clone of the repository on the server, from which every ticket clone is made.
 _Avoid_: repo (when meaning the board entry), workspace
+
+**Board**:
+A project's screen of its tickets and jobs, each with its status, grouped by who must act next: Stopped for you (Needs input, In review, Failed), Moving, Backlog and Arrived (Done). It has no status columns; a tap opens a ticket.
+_Avoid_: kanban (the board no longer has status columns), dashboard
+
+**Track**:
+A ticket's line on the board through the stages from explore to merged, lit at the stage the ticket is in. Jobs have none.
+_Avoid_: progress bar, timeline
 
 **Ticket**:
 One unit of work on a project's board, anchored to a GitHub issue, carrying its idea, requirement, decisions, rounds, runs and proof.

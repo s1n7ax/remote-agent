@@ -5,6 +5,7 @@ import { ApiError, setArtifactResolver, setEventSource, setTransport, type Trans
 import { MAX_IMAGE_MB, MAX_IMAGES } from './images';
 import { inQuestionLane } from './lane';
 import { progress } from './questions';
+import { glance, glanceable } from './tracks';
 import type {
   Account,
   Artifact,
@@ -534,6 +535,9 @@ runEvents.set(901, [
   ev(901, 'tool_call', 'start_preview pnpm dev --port 5173', 60, { name: 'mcp__app__start_preview' }),
   ev(901, 'system', 'Round 2 posted. Run finished.', 25),
 ]);
+runEvents.set(911, [ev(911, 'system', 'started explore stage with claude opus high', 3), ev(911, 'tool_call', 'Read web/src/components/CiBadge.svelte', 2)]);
+runEvents.set(912, [ev(912, 'tool_call', 'Bash nix-env --list-generations', 30)]);
+runEvents.set(913, [ev(913, 'text', 'Splitting hosts/common.nix into one file per machine.', 10), ev(913, 'system', 'paused', 8)]);
 runEvents.forEach((list) => list.sort((a, b) => a.id - b.id));
 
 const proofs: Record<number, Proof> = {
@@ -809,7 +813,8 @@ function workingList(): AppState['working'] {
     const t = tickets.find((x) => x.id === run.ticketId);
     const p = t && projects.find((x) => x.id === t.projectId);
     if (!t || !p || t.kind === 'manager' || !run.startedAt || (run.status !== 'running' && run.status !== 'paused')) return [];
-    return [{ projectId: p.id, projectName: p.name, ticketId: t.id, title: t.title, kind: t.kind, lane: inQuestionLane(t), run: { ...run } }];
+    const last = runEvents.get(run.id)?.filter((e) => glanceable(e.kind)).at(-1);
+    return [{ projectId: p.id, projectName: p.name, ticketId: t.id, title: t.title, kind: t.kind, lane: inQuestionLane(t), run: { ...run }, lastLine: last && glance(last.text) }];
   });
 }
 

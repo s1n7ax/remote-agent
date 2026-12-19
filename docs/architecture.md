@@ -35,7 +35,7 @@ remote-agent is one Go binary (`remote-agent`) with an embedded Svelte SPA and a
 
 ## Ticket lifecycle
 
-A ticket's `status` is its board column; its `stage` says which `/ship` step runs next.
+A ticket's `status` is what the board shows it as, and decides its board group (Stopped for you, Moving, Backlog, Arrived); its `stage` says which `/ship` step runs next and is where its track is lit.
 
 | Status        | Meaning                                                                    |
 | ------------- | -------------------------------------------------------------------------- |
