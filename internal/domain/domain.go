@@ -673,3 +673,84 @@ type NewDraftLink struct {
 	Ticket int64    `json:"ticket,omitempty"`
 	Draft  int64    `json:"draft,omitempty"`
 }
+
+// MCPKind is how the app reaches an added MCP server.
+type MCPKind string
+
+const (
+	// MCPCommand is a local program the app starts for each run.
+	MCPCommand MCPKind = "command"
+	// MCPRemote is a remote server reached by URL, with stored headers.
+	MCPRemote MCPKind = "remote"
+	// MCPSignIn is a remote server that needs a browser sign-in (OAuth).
+	MCPSignIn MCPKind = "sign_in"
+)
+
+// MCPSignInStatus is where a sign-in server's login stands.
+type MCPSignInStatus string
+
+const (
+	MCPNeedsSignIn   MCPSignInStatus = "needs_sign_in"
+	MCPSignedIn      MCPSignInStatus = "signed_in"
+	MCPSignInExpired MCPSignInStatus = "sign_in_expired"
+)
+
+// AddedMCPServer is an MCP server added in Settings (ADR 0017). It never
+// carries a secret: Env and Headers list only the names of the values set.
+type AddedMCPServer struct {
+	Name    string   `json:"name"`
+	Kind    MCPKind  `json:"kind"`
+	Command string   `json:"command,omitempty"`
+	Args    []string `json:"args"`
+	URL     string   `json:"url,omitempty"`
+	// Env and Headers name the environment values and headers set; their
+	// values are MCP secrets.
+	Env     []string `json:"env"`
+	Headers []string `json:"headers"`
+	// ClientID and ClientSecretSet describe a pre-registered OAuth client
+	// of a sign-in server; empty means dynamic client registration.
+	ClientID        string `json:"clientId,omitempty"`
+	ClientSecretSet bool   `json:"clientSecretSet"`
+	// Browser marks a server that drives a browser: only the run holding
+	// the browser slot gets it.
+	Browser bool `json:"browser"`
+	// SignIn is a sign-in server's login state; SignInError says why the
+	// last sign-in or refresh failed.
+	SignIn      MCPSignInStatus `json:"signIn,omitempty"`
+	SignInError string          `json:"signInError,omitempty"`
+	// Version goes up on every edit; a running run keeps the version it
+	// started with.
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// MCPSecrets are an added server's secret values. They never leave the app:
+// no API returns them and no run sees them.
+type MCPSecrets struct {
+	Env          map[string]string `json:"env,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
+	ClientSecret string            `json:"clientSecret,omitempty"`
+}
+
+// MCPOAuth is a sign-in server's OAuth client and tokens, all MCP secrets.
+type MCPOAuth struct {
+	ClientID     string    `json:"clientId"`
+	ClientSecret string    `json:"clientSecret,omitempty"`
+	AuthURL      string    `json:"authUrl"`
+	TokenURL     string    `json:"tokenUrl"`
+	AuthStyle    int       `json:"authStyle"`
+	Scopes       []string  `json:"scopes,omitempty"`
+	AccessToken  string    `json:"accessToken"`
+	RefreshToken string    `json:"refreshToken,omitempty"`
+	TokenType    string    `json:"tokenType,omitempty"`
+	Expiry       time.Time `json:"expiry"`
+}
+
+// ConfiguredMCPServer is an MCP server set in the server config (the NixOS
+// module), shown read-only next to the added ones.
+type ConfiguredMCPServer struct {
+	Name    string  `json:"name"`
+	Kind    MCPKind `json:"kind"`
+	Browser bool    `json:"browser"`
+}

@@ -287,6 +287,21 @@ CREATE TABLE IF NOT EXISTS ticket_draft_links (
 CREATE INDEX IF NOT EXISTS ticket_draft_links_draft ON ticket_draft_links(draft_id);
 CREATE INDEX IF NOT EXISTS ticket_draft_links_ticket ON ticket_draft_links(to_ticket);
 
+-- MCP servers added in Settings (ADR 0017). config holds what Settings
+-- shows; secrets and oauth hold MCP secrets, which no API returns. version
+-- goes up on every edit, not on a token refresh.
+CREATE TABLE IF NOT EXISTS mcp_servers (
+	name TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	config TEXT NOT NULL,
+	secrets TEXT NOT NULL DEFAULT '{}',
+	oauth TEXT NOT NULL DEFAULT '',
+	sign_in_error TEXT NOT NULL DEFAULT '',
+	version INTEGER NOT NULL DEFAULT 1,
+	created_at TIMESTAMP NOT NULL,
+	updated_at TIMESTAMP NOT NULL
+);
+
 -- CI watch's record of one GitHub Actions workflow of a project. watch is
 -- the user's switch for it: NULL follows the default (on for a workflow
 -- with scheduled runs), 0 is off, 1 is on. run_id is the newest failed run

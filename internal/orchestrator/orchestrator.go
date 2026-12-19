@@ -54,6 +54,9 @@ type Options struct {
 	// Register gives a starting run its MCP bearer token; Revoke ends it.
 	Register func(RunInfo) (token string, err error)
 	Revoke   func(token string)
+	// AddedMCP gives runs the MCP servers added in Settings (ADR 0017);
+	// nil means none.
+	AddedMCP AddedMCP
 	// Tick is the scheduler period (default 5s).
 	Tick time.Duration
 	// CIPoll is how often waiting PRs are polled (default 60s).
@@ -70,6 +73,17 @@ type Options struct {
 	// CIWatchEvery is how often CI watch checks each project with it on
 	// (default 5 minutes); negative turns the CI watch loop off (tests).
 	CIWatchEvery time.Duration
+}
+
+// AddedMCP passes runs' calls to the MCP servers added in Settings.
+type AddedMCP interface {
+	// Attach fixes the added servers the run with token gets, as they are
+	// now, and returns their names; browser says whether it holds the
+	// browser slot. logf writes to the run's log why a server was left out
+	// or failed.
+	Attach(ctx context.Context, token string, browser bool, logf func(string)) ([]string, error)
+	// Detach ends the run's access to them and stops its local servers.
+	Detach(token string)
 }
 
 // RunInfo describes a starting run to the MCP server.
@@ -102,6 +116,7 @@ type Orchestrator struct {
 	sandbox  func(rw, ro []string, workdir string) func(argv, env []string) ([]string, []string)
 	register func(RunInfo) (string, error)
 	revoke   func(string)
+	added    AddedMCP
 	prev     preview
 
 	cleanupEvery time.Duration
@@ -186,7 +201,7 @@ func New(o Options) *Orchestrator {
 	return &Orchestrator{
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
 		skills: o.Skills, chatgpt: o.ChatGPT, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
-		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke,
+		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke, added: o.AddedMCP,
 		cleanupEvery: o.CleanupEvery, diskFreed: o.DiskFreed, ciWatchEvery: o.CIWatchEvery,
 		ciKick:    make(chan struct{}, 1),
 		lastWatch: map[int64]time.Time{},

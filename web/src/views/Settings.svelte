@@ -3,6 +3,7 @@
   import Chips from '../components/Chips.svelte';
   import DeleteProjectSheet from '../components/DeleteProjectSheet.svelte';
   import Icon from '../components/Icon.svelte';
+  import McpServers from '../components/McpServers.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, usd } from '../lib/format';
@@ -483,6 +484,8 @@
             {/if}
           </div>
         </form>
+
+        <McpServers />
 
         <form class="panel" onsubmit={saveLimits}>
           <h2>Limits</h2>
