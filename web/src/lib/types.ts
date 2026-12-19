@@ -718,3 +718,62 @@ export interface DeleteSummary {
   /** Runs working right now (Manager replies included); deleting stops them. */
   workingRuns: number;
 }
+
+/** How the app reaches an added MCP server. */
+export type McpKind = 'command' | 'remote' | 'sign_in';
+
+/** Where a sign-in server's login stands. */
+export type McpSignIn = 'needs_sign_in' | 'signed_in' | 'sign_in_expired';
+
+/** An MCP server added in Settings. Never its secrets: env and headers name only the values set. */
+export interface AddedMcpServer {
+  name: string;
+  kind: McpKind;
+  command?: string;
+  args: string[];
+  url?: string;
+  env: string[];
+  headers: string[];
+  clientId?: string;
+  clientSecretSet: boolean;
+  browser: boolean;
+  signIn?: McpSignIn;
+  signInError?: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An MCP server of the server config (NixOS module), shown read-only. */
+export interface ConfiguredMcpServer {
+  name: string;
+  kind: McpKind;
+  browser: boolean;
+}
+
+/** GET /api/mcp/servers. */
+export interface McpServerList {
+  configured: ConfiguredMcpServer[];
+  added: AddedMcpServer[];
+}
+
+/** One environment value or header in an add or edit; no value keeps the stored one. */
+export interface McpSecretInput {
+  name: string;
+  value?: string;
+}
+
+/** POST /api/mcp/servers, PUT /api/mcp/servers/{name}. env and headers are the whole new set. */
+export interface McpServerInput {
+  name: string;
+  kind: McpKind;
+  command: string;
+  args: string[];
+  url: string;
+  env: McpSecretInput[];
+  headers: McpSecretInput[];
+  clientId: string;
+  /** Absent keeps the stored client secret; empty removes it. */
+  clientSecret?: string;
+  browser: boolean;
+}
