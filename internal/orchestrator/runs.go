@@ -50,6 +50,8 @@ type activeRun struct {
 	// skillsWarning says why the run's skills are not the latest commit of
 	// the agent config repo; written at the top of its log.
 	skillsWarning string
+	// addedMCP names the added MCP servers the run got at its start.
+	addedMCP []string
 
 	// updated lists the dependency links whose merge the run's prompt asks
 	// it to bring in; cleared once the run started.
@@ -198,9 +200,20 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		}
 		ar.token = tok
 	}
+	if o.added != nil && ar.token != "" {
+		// A server that cannot be used never stops the run: it is left
+		// out, and the run's log says why.
+		logCtx := context.WithoutCancel(ctx)
+		names, err := o.added.Attach(ctx, ar.token, browser, func(line string) { o.event(logCtx, ar, domain.EventSystem, line) })
+		if err != nil {
+			o.event(logCtx, ar, domain.EventSystem, "added MCP servers left out: "+err.Error())
+		}
+		ar.addedMCP = names
+	}
 
 	spec, err := o.buildSpec(ctx, ar, kind, account, env)
 	if err != nil {
+		o.dropTools(ar)
 		releaseBrowser()
 		o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
 		return false, err
@@ -212,6 +225,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	o.mu.Lock()
 	if o.deleting[t.ProjectID] {
 		o.mu.Unlock()
+		o.dropTools(ar)
 		releaseBrowser()
 		o.finishRunRecord(ctx, ar, domain.RunFailed, errProjectDeleting.Error())
 		return false, nil
@@ -383,9 +397,7 @@ func (o *Orchestrator) revokeTools(ar *activeRun) {
 	o.mu.Lock()
 	delete(o.byRun, ar.run.ID)
 	o.mu.Unlock()
-	if o.revoke != nil && ar.token != "" {
-		o.revoke(ar.token)
-	}
+	o.dropTools(ar)
 }
 
 func (o *Orchestrator) unregister(ar *activeRun) {
@@ -393,8 +405,19 @@ func (o *Orchestrator) unregister(ar *activeRun) {
 	delete(o.active, ar.ticket.ID)
 	delete(o.byRun, ar.run.ID)
 	o.mu.Unlock()
-	if o.revoke != nil && ar.token != "" {
+	o.dropTools(ar)
+}
+
+// dropTools revokes the run's MCP token and its added MCP servers.
+func (o *Orchestrator) dropTools(ar *activeRun) {
+	if ar.token == "" {
+		return
+	}
+	if o.revoke != nil {
 		o.revoke(ar.token)
+	}
+	if o.added != nil {
+		o.added.Detach(ar.token)
 	}
 }
 
@@ -462,6 +485,15 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 	app := map[string]any{"type": "http", "url": mcpURL, "headers": map[string]string{"Authorization": "Bearer " + ar.token}}
 	if kind == domain.AgentPi {
 		app["exposure"] = "direct"
+	}
+	// Added servers go through the app's MCP listener with the run's own
+	// token, so no secret of theirs is written here (ADR 0017).
+	for _, name := range ar.addedMCP {
+		entry := map[string]any{"type": "http", "url": mcpURL + "/added/" + name, "headers": map[string]string{"Authorization": "Bearer " + ar.token}}
+		if kind == domain.AgentPi {
+			entry["exposure"] = "direct"
+		}
+		servers[name] = entry
 	}
 	servers["remote-agent"] = app
 	mcpJSON, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")

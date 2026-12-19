@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s1n7ax/remote-agent/internal/addedmcp"
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/skills"
@@ -40,11 +41,13 @@ type GitHubTokens interface {
 
 // Server holds the API's dependencies.
 type Server struct {
-	Orch    *orchestrator.Orchestrator
-	Store   *store.Store
-	GitHub  orchestrator.GitHub
-	Tokens  GitHubTokens
-	Skills  *skills.Manager
+	Orch   *orchestrator.Orchestrator
+	Store  *store.Store
+	GitHub orchestrator.GitHub
+	Tokens GitHubTokens
+	Skills *skills.Manager
+	// MCP keeps the MCP servers added in Settings.
+	MCP     *addedmcp.Manager
 	Bench   *skills.Bench
 	Push    Push
 	Auth    *Auth
@@ -140,6 +143,12 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/github/tokens", s.addGitHubToken)
 	h("DELETE /api/github/tokens/{tid}", s.deleteGitHubToken)
 	h("GET /api/github/repos", s.githubRepos)
+	h("GET /api/mcp/servers", s.listMCPServers)
+	h("POST /api/mcp/servers", s.addMCPServer)
+	h("PUT /api/mcp/servers/{name}", s.updateMCPServer)
+	h("DELETE /api/mcp/servers/{name}", s.deleteMCPServer)
+	h("POST /api/mcp/servers/{name}/sign-in", s.signInMCPServer)
+	h("GET "+addedmcp.CallbackPath, s.mcpOAuthCallback)
 	h("GET /api/settings", s.getSettings)
 	h("PUT /api/settings", s.putSettings)
 
@@ -222,7 +231,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = he.code
 	case errors.Is(err, store.ErrNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid):
+	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, addedmcp.ErrInvalid):
 		code = http.StatusBadRequest
 	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy):
 		code = http.StatusConflict
