@@ -18,17 +18,15 @@ const (
 	StatusReady      Status = "ready"
 	StatusWorking    Status = "working"
 	StatusWaiting    Status = "waiting"
-	// StatusReadyForTesting: CI is green; a verify run tests the PR next.
-	StatusReadyForTesting Status = "ready_for_testing"
-	StatusInReview        Status = "in_review"
-	StatusDone            Status = "done"
-	StatusFailed          Status = "failed"
+	StatusInReview   Status = "in_review"
+	StatusDone       Status = "done"
+	StatusFailed     Status = "failed"
 )
 
 // Statuses lists every status in board order.
 var Statuses = []Status{
 	StatusBacklog, StatusNeedsInput, StatusReady, StatusWorking,
-	StatusWaiting, StatusReadyForTesting, StatusInReview, StatusDone, StatusFailed,
+	StatusWaiting, StatusInReview, StatusDone, StatusFailed,
 }
 
 // Stage is the /ship step a ticket runs next.
@@ -164,9 +162,22 @@ type Ticket struct {
 	WontDoClosedPR    bool `json:"wontDoClosedPr,omitempty"`
 	// NoticeKey is set on a Manager conversation opened by a notice: the
 	// notice's key.
-	NoticeKey string    `json:"noticeKey,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	NoticeKey string `json:"noticeKey,omitempty"`
+	// QueuedAt is when the ticket entered Ready; nil outside Ready. The
+	// store sets it, and the start queue is ordered by it.
+	QueuedAt *time.Time `json:"queuedAt,omitempty"`
+	// Wait is why a ticket in Ready has not started; never stored, the
+	// scheduler works it out on every pass.
+	Wait      *WaitReason `json:"wait,omitempty"`
+	CreatedAt time.Time   `json:"createdAt"`
+	UpdatedAt time.Time   `json:"updatedAt"`
+}
+
+// WaitReason is the first thing that stops a queued ticket's run from
+// starting, and since when the ticket has waited.
+type WaitReason struct {
+	Text  string    `json:"text"`
+	Since time.Time `json:"since"`
 }
 
 // LinkKind is how a linked ticket relates to the ticket it is seen from.

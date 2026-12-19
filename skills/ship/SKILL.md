@@ -26,9 +26,9 @@ explore   run      read, build the requirement tree       → round 1 → user a
 design    run      requirement + glossary/ADRs, decisions  → round 2 → user answers
                    ↳ prototypes, only when asked
 build     run      implement, validate, review, fix, simplify, push, draft PR
-ci        app      waits until every check finished — no agent runs; red → fix, green → ready for testing
+ci        app      waits until every check finished — no agent runs; red → fix, green → ready (verify)
 fix       run      red CI, a merge conflict, failed testing or a change request; fix, review, simplify, push → ci again (max 2)
-verify    run      ready for testing: final validation + /verify, verdict → PASS: app marks the PR ready → user merges
+verify    run      ready (verify): final validation + /verify, verdict → PASS: app marks the PR ready → user merges
                                                                           FAIL: app sends the ticket to fix
 job       run      a scheduled job's prompt, once
 ```
@@ -129,7 +129,7 @@ When the fix changed code, follow `/implement`'s Review, Fix and Simplify steps 
 
 ## Stage: verify
 
-The ticket is Ready for testing: CI is green on the PR head. This run is the checker. You never saw how the work was done; the requirement in the prompt is the source of truth, and nothing beyond what the documents say. When the prompt has `## Change requests`, the latest one is checked as acceptance criteria alongside the requirement (the earlier ones still hold), and the proof reports on it. You report; you never fix: never edit, commit or push project code in a verify run, and write only reports, screenshots and throwaway state. Never mark an item PASS without evidence you gathered in this run (for `/verify`, a screenshot you took and looked at).
+The ticket was Ready at the verify stage: CI is green on the PR head. This run is the checker. You never saw how the work was done; the requirement in the prompt is the source of truth, and nothing beyond what the documents say. When the prompt has `## Change requests`, the latest one is checked as acceptance criteria alongside the requirement (the earlier ones still hold), and the proof reports on it. You report; you never fix: never edit, commit or push project code in a verify run, and write only reports, screenshots and throwaway state. Never mark an item PASS without evidence you gathered in this run (for `/verify`, a screenshot you took and looked at).
 
 1. **Final validation** — in this session (below). Write its report.
 2. **`/verify`** — in this session: read `<skills>/verify/SKILL.md` and follow it in full. Its report and screenshots go under `.ship/<goal>/verify/`.

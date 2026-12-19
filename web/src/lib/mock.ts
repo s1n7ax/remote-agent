@@ -230,7 +230,16 @@ const tickets: Ticket[] = [
     stage: 'explore',
     startAt: ahead(60 * 9),
   }),
-  ticket({ id: 105, title: 'Dark-mode contrast audit', status: 'ready', stage: 'explore', model: 'sonnet', effort: 'low' }),
+  ticket({
+    id: 105,
+    title: 'Dark-mode contrast audit',
+    status: 'ready',
+    stage: 'explore',
+    model: 'sonnet',
+    effort: 'low',
+    queuedAt: ago(12),
+    wait: { text: 'waiting for a free run slot (3 of 3 busy; question lane full) · 1st in line', since: ago(12) },
+  }),
   ticket({ id: 113, title: 'Show CI duration on the card', status: 'working', stage: 'explore', statusNote: 'in the question lane' }),
   ticket({
     id: 106,

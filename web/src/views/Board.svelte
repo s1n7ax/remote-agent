@@ -9,6 +9,7 @@
   import { app } from '../lib/app.svelte';
   import { errorText } from '../lib/format';
   import { inQuestionLane, LANE_TITLE } from '../lib/lane';
+  import { waitNote } from '../lib/queue';
   import { defaultTab, href } from '../lib/router.svelte';
   import { glance, glanceable, groupBoard, stateText, stopOf, STOPS, type Group } from '../lib/tracks';
   import type { Board, Project, Ticket } from '../lib/types';
@@ -78,6 +79,7 @@
   {@const said = w && (lines[w.run.id] ?? w.lastLine)}
   {@const at = stopOf(t)}
   {@const state = stateText(t, w, now)}
+  {@const wait = waitNote(t, now)}
   <a class={['line', { off: t.kind === 'job' || at < 0 }]}
     href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })}
     style:--lamp="var(--lamp-{t.status})">
@@ -94,10 +96,10 @@
       <span class="title">{t.title}</span>
       {#if said}
         <span class="said">{said}</span>
+      {:else if wait}
+        <span class="note">{wait}</span>
       {:else if t.status === 'failed' && t.statusNote}
         <span class="note bad">{t.statusNote}</span>
-      {:else if t.status === 'ready' && t.statusNote?.startsWith('waiting on ')}
-        <span class="note">{t.statusNote}</span>
       {/if}
     </span>
     {#if t.kind !== 'job'}

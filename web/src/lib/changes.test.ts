@@ -5,7 +5,7 @@ import type { ChangeRequest, Status, TicketImage } from './types';
 describe('inReview', () => {
   it('is true only for an In review ticket that is not closed', () => {
     expect(inReview({ status: 'in_review' })).toBe(true);
-    for (const s of ['backlog', 'needs_input', 'ready', 'working', 'waiting', 'ready_for_testing', 'done', 'failed'] as Status[]) {
+    for (const s of ['backlog', 'needs_input', 'ready', 'working', 'waiting', 'done', 'failed'] as Status[]) {
       expect(inReview({ status: s })).toBe(false);
     }
     expect(inReview({ status: 'in_review', wontDoAt: '2026-01-01T00:00:00Z' })).toBe(false);

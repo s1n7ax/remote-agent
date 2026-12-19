@@ -479,10 +479,12 @@ type BoardItem struct {
 	Issue      int           `json:"issue,omitempty"`
 	PR         int           `json:"pr,omitempty"`
 	StatusNote string        `json:"statusNote,omitempty"`
-	FixRounds  int           `json:"fixRounds,omitempty"`
-	CreatedAt  time.Time     `json:"createdAt"`
-	UpdatedAt  time.Time     `json:"updatedAt"`
-	Link       string        `json:"link"`
+	// Wait is why a ticket in Ready has not started yet.
+	Wait      *domain.WaitReason `json:"wait,omitempty"`
+	FixRounds int                `json:"fixRounds,omitempty"`
+	CreatedAt time.Time          `json:"createdAt"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+	Link      string             `json:"link"`
 }
 
 // ToolBoard lists every ticket and job of the Manager's project.
@@ -499,7 +501,7 @@ func (o *Orchestrator) ToolBoard(ctx context.Context, runID int64) (any, error) 
 	for _, t := range ts {
 		items = append(items, BoardItem{
 			ID: t.ID, Kind: t.Kind, Title: t.Title, Status: t.Status, Stage: t.Stage, Issue: t.Issue, PR: t.PR,
-			StatusNote: t.StatusNote, FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
+			StatusNote: t.StatusNote, Wait: o.WaitFor(t), FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
 		})
 	}
 	return map[string]any{"project": ar.project.Repo, "now": o.now(), "tickets": items}, nil
@@ -978,7 +980,7 @@ const checkInstructions = `Check this project's board for problems the user shou
 
 Look for:
 - a ticket failed for more than 24 hours (status failed, updatedAt older than 24 hours);
-- a ticket stuck: working, waiting, ready or ready_for_testing with no update for more than 24 hours;
+- a ticket stuck: working, waiting or ready with no update for more than 24 hours;
 - a ticket going round fix after fix: on its second fix round, or failed after its fix rounds;
 - a PR in review (status in_review) whose CI is red or that has a merge conflict (ci_status: a failing check, or mergeable state "dirty");
 - two open tickets that describe the same work (duplicates: compare their titles, ideas and requirements);

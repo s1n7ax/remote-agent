@@ -39,7 +39,7 @@ describe('groupBoard', () => {
     const g = groupBoard({ projectId: 1, columns, doneLimit: 10, olderDone: false });
     const status = (list: Ticket[]) => [...new Set(list.map((x) => x.status))];
     expect(status(g.you)).toEqual(['needs_input', 'in_review', 'failed']);
-    expect(status(g.moving)).toEqual(['ready', 'working', 'waiting', 'ready_for_testing']);
+    expect(status(g.moving)).toEqual(['ready', 'working', 'waiting']);
     expect(status(g.backlog)).toEqual(['backlog']);
     expect(status(g.done)).toEqual(['done']);
     const all = [...g.you, ...g.moving, ...g.backlog, ...g.done].map((x) => x.id).sort((a, b) => a - b);
@@ -67,7 +67,7 @@ describe('stopOf', () => {
 
 describe('stateText', () => {
   it('says the exact status', () => {
-    expect(stateText(t(1, 'ready_for_testing'), undefined, now)).toBe('Ready for testing');
+    expect(stateText(t(1, 'in_review'), undefined, now)).toBe('In review');
     expect(stateText(t(1, 'needs_input'), undefined, now)).toBe('Needs input');
   });
   it('adds how long the run has worked, and that it is paused', () => {

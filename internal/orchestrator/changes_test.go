@@ -169,7 +169,7 @@ func TestRequestChangesRoundTrip(t *testing.T) {
 func TestRequestChangesRefused(t *testing.T) {
 	h := newHarness(t)
 	h.o.Drain(true)
-	for _, st := range []domain.Status{domain.StatusBacklog, domain.StatusWaiting, domain.StatusReadyForTesting, domain.StatusFailed, domain.StatusDone} {
+	for _, st := range []domain.Status{domain.StatusBacklog, domain.StatusWaiting, domain.StatusReady, domain.StatusFailed, domain.StatusDone} {
 		tk := h.newTicket(domain.Ticket{Status: st, Stage: domain.StageCI, PR: 7})
 		if _, err := h.o.RequestChanges(h.ctx, tk.ID, ChangeRequestInput{Note: "fix it"}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%s: err = %v", st, err)

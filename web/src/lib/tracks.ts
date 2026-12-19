@@ -15,7 +15,6 @@ export const GROUP_OF: Record<Status, Group> = {
   ready: 'moving',
   working: 'moving',
   waiting: 'moving',
-  ready_for_testing: 'moving',
   backlog: 'backlog',
   done: 'done',
 };
