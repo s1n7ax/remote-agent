@@ -161,7 +161,7 @@ A run ends with its turn: the app starts Claude runs with background tasks disab
 | `explore` | `submit_questions` (`purpose: requirement`), or none                                     | questions → `needs_input`, then `ready(design)`; none → `ready(design)`              |
 | `design`  | `submit_requirement`, `submit_decisions`, `submit_questions` (`purpose: design`); with prototypes also `upload_artifact`, `submit_prototypes`, `start_preview` | `needs_input`, then `ready(build)` |
 | `build`   | `push_branch`, `open_pr(draft: true)` (or `update_pr` when resumed)                     | `waiting` (CI, stage `ci`)                                                           |
-| `ci`      | no run: the app polls until every check finished                                         | any check failed → `ready(fix)`; all green → `ready_for_testing(verify)`             |
+| `ci`      | no run: the app polls until every check finished                                         | any check failed → `ready(fix)`; all green → `ready(verify)`                         |
 | `fix`     | `push_branch`                                                                           | `waiting` (CI); after 2 fix rounds still red → `failed`                              |
 | `verify`  | `submit_proof(verdict)`, `update_pr` on PASS                                             | PASS: app marks the PR ready, waits for CI once more → `in_review`; FAIL → `ready(fix)` |
 | `in_review` | no run: the user merges, or taps Request changes                                      | Request changes → `ready(fix)` with kind `change_request`; the verified commit is cleared |
