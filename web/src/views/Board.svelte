@@ -1,121 +1,164 @@
 <script lang="ts">
-  // Prototype "Tracks": one project; every ticket is a line through the /ship
-  // stages, lit where it stands. Look only: a tap opens the ticket.
+  // The board: one project's tickets and jobs, each ticket a track through the
+  // /ship stages lit where it stands, grouped by who must act next. Look only:
+  // a tap opens the ticket.
   import { onMount } from 'svelte';
   import NewTicketSheet from '../components/NewTicketSheet.svelte';
   import Icon from '../components/Icon.svelte';
-  import { duration, relative } from '../lib/format';
-  import { LiveBoards, STOPS, TURN, type Turn } from '../lib/live.svelte';
+  import { api, subscribe } from '../lib/api';
+  import { app } from '../lib/app.svelte';
+  import { errorText } from '../lib/format';
+  import { inQuestionLane, LANE_TITLE } from '../lib/lane';
   import { defaultTab, href } from '../lib/router.svelte';
-  import { STATUS_LABEL, type Project, type Ticket } from '../lib/types';
+  import { glance, glanceable, groupBoard, stateText, stopOf, STOPS, type Group } from '../lib/tracks';
+  import type { Board, Project, Ticket } from '../lib/types';
 
   let { project }: { project: Project } = $props();
 
-  const live = new LiveBoards(() => [project.id]);
+  let board = $state<Board | null>(null);
+  let error = $state<string | null>(null);
   let creating = $state(false);
-  let open = $state<Record<string, boolean>>({ later: false, done: false });
+  /** Per run, its newest line worth a glance, logged while the board is open. */
+  let lines = $state<Record<number, string>>({});
+  let now = $state(Date.now());
+  let reload: ReturnType<typeof setTimeout> | undefined;
+
+  async function load() {
+    const id = project.id;
+    try {
+      const b = await api.board(id);
+      if (id !== project.id) return; // the user switched projects meanwhile
+      board = b;
+      error = null;
+    } catch (e) {
+      if (id === project.id) error = errorText(e);
+    }
+  }
 
   $effect(() => {
     void project.id;
-    live.loaded = false;
-    live.load();
+    board = null;
+    error = null;
+    load();
   });
-  onMount(() => live.watch());
 
-  const GROUPS: { id: Turn; title: string; empty: string }[] = [
+  onMount(() => {
+    const unsubscribe = subscribe((ev) => {
+      if (ev.projectId !== project.id) return;
+      if (ev.type === 'run_event') {
+        if (glanceable(ev.data.kind)) lines[ev.data.runId] = glance(ev.data.text);
+      } else if (ev.type === 'board' || ev.type === 'ticket') {
+        clearTimeout(reload);
+        reload = setTimeout(load, 250);
+      }
+    });
+    // Working times and "resumes in …" stay current.
+    const tick = setInterval(() => (now = Date.now()), 1000);
+    return () => {
+      unsubscribe();
+      clearInterval(tick);
+      clearTimeout(reload);
+    };
+  });
+
+  /** This project's working runs, by ticket. */
+  const working = $derived(new Map((app.state?.working ?? []).filter((w) => w.projectId === project.id).map((w) => [w.ticketId, w])));
+  const groups = $derived(groupBoard(board));
+
+  const GROUPS: { id: Group; title: string; empty: string; folded?: boolean }[] = [
     { id: 'you', title: 'Stopped for you', empty: 'Nothing is waiting on you.' },
-    { id: 'agents', title: 'Moving', empty: 'No agent is on the line.' },
-    { id: 'later', title: 'Backlog', empty: 'The backlog is empty.' },
-    { id: 'done', title: 'Arrived', empty: 'Nothing has arrived yet.' },
+    { id: 'moving', title: 'Moving', empty: 'No agent is on the line.' },
+    { id: 'backlog', title: 'Backlog', empty: 'The backlog is empty.', folded: true },
+    { id: 'done', title: 'Arrived', empty: 'Nothing has arrived yet.', folded: true },
   ];
-  const groups = $derived(Object.fromEntries(GROUPS.map((g) => [g.id, live.all.filter((t) => TURN[t.status] === g.id)])) as Record<Turn, Ticket[]>);
-  const board = $derived(live.boards[project.id]);
-
-  function at(t: Ticket): number {
-    if (t.status === 'backlog') return -1;
-    return STOPS.indexOf(t.stage);
-  }
-
-  function sub(t: Ticket): string {
-    const ms = live.worked(t);
-    if (ms !== null) return `${STATUS_LABEL[t.status]} · ${duration(ms)}`;
-    if (t.waitUntil) return `${STATUS_LABEL[t.status]} · resumes ${relative(t.waitUntil, live.now)}`;
-    if (t.startAt && t.status === 'backlog') return `Starts ${relative(t.startAt, live.now)}`;
-    return STATUS_LABEL[t.status];
-  }
 </script>
 
-{#snippet track(t: Ticket)}
-  {@const i = at(t)}
-  {#if t.kind === 'job'}
-    <div class="track job"><span class="pill">job · {sub(t)}</span></div>
+{#snippet row(t: Ticket)}
+  {@const w = working.get(t.id)}
+  {@const said = w && (lines[w.run.id] ?? w.lastLine)}
+  {@const at = stopOf(t)}
+  {@const state = stateText(t, w, now)}
+  <a class={['line', { off: t.kind === 'job' || at < 0 }]}
+    href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })}
+    style:--lamp="var(--lamp-{t.status})">
+    <span class="name">
+      <span class="head">
+        <span class="state">{state}</span>
+        <span class="meta">
+          {#if t.kind === 'job'}<span class="tag job">job</span>{/if}
+          {#if t.wontDoAt}<span class="tag">won't do</span>{/if}
+          {#if inQuestionLane(t)}<span class="tag" title={LANE_TITLE}>question lane</span>{/if}
+          <span>#{t.id}{t.pr ? ` · PR #${t.pr}` : ''}</span>
+        </span>
+      </span>
+      <span class="title">{t.title}</span>
+      {#if said}
+        <span class="said">{said}</span>
+      {:else if t.status === 'failed' && t.statusNote}
+        <span class="note bad">{t.statusNote}</span>
+      {:else if t.status === 'ready' && t.statusNote?.startsWith('waiting on ')}
+        <span class="note">{t.statusNote}</span>
+      {/if}
+    </span>
+    {#if t.kind !== 'job'}
+      <ol class="track" aria-label="Stage: {t.stage}">
+        {#each STOPS as stop, k (stop)}
+          <li class={{ past: k < at, now: k === at, live: k === at && w?.run.status === 'running', late: k >= 4 }}>
+            <span class="seg"></span><span class="stop"></span>
+            {#if k === at}<span class="here">{stop}</span><span class="pill">{state}</span>{/if}
+          </li>
+        {/each}
+      </ol>
+    {/if}
+  </a>
+{/snippet}
+
+{#snippet rows(id: Group, empty: string, list: Ticket[])}
+  {#each list as t (t.id)}
+    {@render row(t)}
   {:else}
-    <ol class="track" aria-label="Stage {t.stage}">
-      {#each STOPS as st, k (st)}
-        <li class={{ past: k < i, now: k === i, live: k === i && live.worked(t) !== null }}>
-          <span class="seg"></span><span class="stop"></span>
-          {#if k === i}<span class="here">{st}</span>{/if}
-          {#if k === i}<span class="pill">{sub(t)}</span>{/if}
-        </li>
-      {/each}
-    </ol>
+    <p class="none">{empty}</p>
+  {/each}
+  {#if id === 'done' && board?.olderDone}
+    <p class="none">
+      Done shows the newest {board.doneLimit} tickets and {board.doneLimit} jobs. Ask the
+      <a href={href({ name: 'manager', projectId: project.id })}>Manager</a> about older ones.
+    </p>
   {/if}
 {/snippet}
 
 <div class="tracks">
-  <header class="legend" aria-hidden="true">
-    <span class="h">Ticket</span>
-    {#each STOPS as st (st)}<span>{st}</span>{/each}
-  </header>
+  <div class="legend" aria-hidden="true">
+    <span>Ticket</span>
+    <span class="stops">{#each STOPS as stop (stop)}<span>{stop}</span>{/each}</span>
+  </div>
 
-  {#if live.error}
+  {#if error}
     <div class="empty">
-      <p>Could not load the board: {live.error}</p>
-      <button class="btn" type="button" onclick={live.load}>Try again</button>
+      <p>Could not load the board: {error}</p>
+      <button class="btn" type="button" onclick={load}>Try again</button>
     </div>
-  {:else if !live.loaded}
-    <p class="muted pad">Loading…</p>
+  {:else if !board}
+    <p class="none">Loading…</p>
   {:else}
     {#each GROUPS as g (g.id)}
       {@const list = groups[g.id]}
-      {@const folds = g.id === 'later' || g.id === 'done'}
-      <section class={['group', g.id]}>
-        <h2>
-          {#if folds}
-            <button type="button" aria-expanded={open[g.id]} onclick={() => (open[g.id] = !open[g.id])}
-              ><Icon name={open[g.id] ? 'down' : 'chevron'} size={16} />{g.title} <span class="n">{list.length}</span></button>
-          {:else}
-            {g.title} <span class="n">{list.length}</span>
-          {/if}
-        </h2>
-        {#if !folds || open[g.id]}
-          {#each list as t (t.id)}
-            {@const line = live.lines[t.id]?.at(-1)}
-            <a class="line" href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })} style:--lamp="var(--lamp-{t.status})">
-              <span class="name">
-                <span class="title">{t.title}</span>
-                <span class="state">{t.kind === 'job' ? 'job · ' : ''}{sub(t)}</span>
-                <span class="meta">
-                  #{t.id}{#if t.pr} · PR #{t.pr}{/if}{#if t.wontDoAt} · won't do{/if}
-                </span>
-                {#if line}<span class="said">{line.text}</span>
-                {:else if t.status === 'failed' && t.statusNote}<span class="said bad">{t.statusNote}</span>{/if}
-              </span>
-              {@render track(t)}
-            </a>
-          {:else}
-            <p class="none">{g.empty}</p>
-          {/each}
-          {#if g.id === 'done' && board?.olderDone}
-            <p class="none">Done shows the newest {board.doneLimit} tickets and {board.doneLimit} jobs. Ask the <a href={href({ name: 'manager', projectId: project.id })}>Manager</a> about older ones.</p>
-          {/if}
-        {/if}
-      </section>
+      {#if g.folded}
+        <details class={['group', g.id]}>
+          <summary><h2><Icon name="chevron" size={16} />{g.title} <span class="n">{list.length}</span></h2></summary>
+          {@render rows(g.id, g.empty, list)}
+        </details>
+      {:else}
+        <section class={['group', g.id]} aria-label={g.title}>
+          <h2>{g.title} <span class="n">{list.length}</span></h2>
+          {@render rows(g.id, g.empty, list)}
+        </section>
+      {/if}
     {/each}
   {/if}
 
   <button class="fab" type="button" onclick={() => (creating = true)}><Icon name="plus" /> New ticket</button>
-  <NewTicketSheet bind:open={creating} {project} oncreated={live.load} />
+  <NewTicketSheet bind:open={creating} {project} oncreated={load} />
 </div>
 
 <style>
@@ -130,6 +173,9 @@
     margin-top: 18px;
   }
   h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     padding: 0 16px 8px;
     font-size: 0.8rem;
     font-weight: 600;
@@ -140,16 +186,19 @@
     color: var(--attention-ink);
     font-size: 1.05rem;
   }
-  h2 button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border: 0;
-    background: none;
-    padding: 0;
-    font: inherit;
-    color: inherit;
+  summary {
+    list-style: none;
     cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary h2 :global(svg) {
+    transform: rotate(-90deg);
+    transition: transform 0.15s;
+  }
+  details[open] summary h2 :global(svg) {
+    transform: none;
   }
   .n {
     color: var(--muted);
@@ -165,6 +214,7 @@
     box-shadow: var(--shadow-card);
     color: inherit;
     text-decoration: none;
+    overflow-x: clip;
   }
   .group.you .line {
     box-shadow:
@@ -181,15 +231,36 @@
     font-size: 1rem;
     line-height: 1.3;
   }
-  .state {
+  .head {
     order: -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 10px;
+  }
+  .state {
     font-size: 0.78rem;
     font-weight: 600;
     color: color-mix(in srgb, var(--lamp) 70%, var(--ink));
   }
   .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
     font-size: 0.76rem;
     color: var(--muted);
+  }
+  .tag {
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--sunken);
+    color: var(--ink-2);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
   }
   .said {
     font-family: var(--mono);
@@ -199,18 +270,25 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .said.bad {
-    font-family: inherit;
-    color: var(--bad);
+  .note {
+    font-size: 0.78rem;
+    color: var(--ink-2);
   }
-  /* The line: one cell per stage, a segment leading into each stop. */
+  .note.bad {
+    color: var(--bad);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  /* The track: one cell per stage, a segment leading into each stop. */
   .track {
     list-style: none;
     margin: 0;
-    padding: 0 0 30px;
+    padding: 0 0 26px;
     display: grid;
     grid-template-columns: repeat(7, 1fr);
-    position: relative;
   }
   .track li {
     position: relative;
@@ -221,7 +299,6 @@
     top: 7px;
     left: 0;
     right: 0;
-    height: 4px;
     border-top: 4px dotted var(--track);
   }
   .past .seg,
@@ -231,6 +308,18 @@
   .now .seg {
     right: 50%;
     border-top-color: var(--lamp);
+  }
+  /* The rest of the lamp's cell is still ahead. */
+  .now::after {
+    content: '';
+    position: absolute;
+    top: 7px;
+    left: calc(50% + 13px);
+    right: 0;
+    border-top: 4px dotted var(--track);
+  }
+  .now:last-child::after {
+    display: none;
   }
   .stop {
     position: absolute;
@@ -259,6 +348,7 @@
   .live .stop {
     animation: beacon 1.6s ease-in-out infinite;
   }
+  /* Phones: the stage's name sits under its lamp; the status sits above the title. */
   .here {
     position: absolute;
     top: 24px;
@@ -267,16 +357,6 @@
     font-size: 0.72rem;
     font-weight: 600;
   }
-  .pill {
-    position: absolute;
-    top: 24px;
-    white-space: nowrap;
-    font-size: 0.72rem;
-    font-weight: 600;
-    color: var(--ink-2);
-    display: none;
-  }
-  /* Phones: the stage name sits under the lamp; status and time go under the title. */
   .track li:first-child .here {
     left: 0;
     transform: none;
@@ -286,21 +366,19 @@
     right: 0;
     transform: none;
   }
-  .track.job {
-    display: block;
-    padding: 0;
+  .pill {
+    display: none;
   }
-  .track.job .pill {
-    position: static;
-    display: inline-block;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--lamp) 16%, transparent);
+  .tag.job {
+    background: color-mix(in srgb, var(--lamp) 18%, var(--raised));
     color: var(--ink);
   }
-  .none,
-  .pad {
-    margin: 0 16px;
+  /* No lamp, no stage name under it. */
+  .off .track {
+    padding-bottom: 0;
+  }
+  .none {
+    margin: 0 16px 8px;
     font-size: 0.86rem;
     color: var(--muted);
   }
@@ -331,52 +409,71 @@
     .live .stop {
       animation: none;
     }
+    summary h2 :global(svg) {
+      transition: none;
+    }
   }
-  /* Desktop: one row per ticket across a shared stage header. */
+  /* Desktop: one row per ticket under a shared stage header; the status rides next to the lamp. */
   @media (min-width: 900px) {
     .tracks {
       max-width: 1320px;
       margin: 0 auto;
       padding: 0 24px 96px;
     }
+    .legend,
+    .line {
+      grid-template-columns: 360px 1fr;
+      column-gap: 16px;
+    }
     .legend {
       position: sticky;
       top: var(--topbar-h);
       z-index: 2;
       display: grid;
-      grid-template-columns: 360px repeat(7, 1fr);
-      column-gap: 0;
       padding: 14px 14px 10px;
       background: var(--bg);
       border-bottom: 1px solid var(--line);
       font-size: 0.78rem;
       font-weight: 600;
       color: var(--ink-2);
-      text-align: center;
     }
-    .legend .h {
-      text-align: left;
-      margin-right: 10px;
+    .stops {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      text-align: center;
     }
     h2 {
       padding: 0 2px 8px;
     }
+    .none {
+      margin: 0 2px 8px;
+    }
     .line {
       margin: 0 0 6px;
-      grid-template-columns: 360px 1fr;
       align-items: center;
       padding: 12px 14px;
       border-radius: var(--r-m);
     }
+    .line:not(.off) .state,
+    .here {
+      display: none;
+    }
+    .line:not(.off) .head {
+      order: 1;
+    }
+    .said,
+    .note {
+      order: 2;
+    }
     .track {
       padding: 0;
-      height: 44px;
       align-items: center;
     }
     .track li {
       height: 44px;
     }
-    .seg {
+    .seg,
+    .now::after {
       top: 19px;
     }
     .stop {
@@ -385,12 +482,9 @@
     .now .stop {
       top: 10px;
     }
-    .here,
-    .state {
-      display: none;
-    }
     .pill {
       display: block;
+      position: absolute;
       z-index: 1;
       top: 11px;
       left: calc(50% + 18px);
@@ -398,9 +492,18 @@
       border-radius: 999px;
       background: color-mix(in srgb, var(--lamp) 14%, var(--raised));
       color: var(--ink);
+      font-size: 0.72rem;
+      font-weight: 600;
+      white-space: nowrap;
     }
-    .track.job {
-      padding-left: 8px;
+    /* Near the end of the track the status rides on the lamp's left, so it stays on the card. */
+    .late .pill {
+      left: auto;
+      right: calc(50% + 18px);
+    }
+    .head {
+      order: 0;
+      justify-content: flex-start;
     }
     .fab {
       bottom: 24px;
