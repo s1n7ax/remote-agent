@@ -9,8 +9,12 @@ A GitHub repository registered on the board, with its own checkout and agent hom
 _Avoid_: repo (when meaning the board entry), workspace
 
 **Board**:
-The screen where the user sees the tickets and jobs, each with its status, and opens or acts on them; it has no status columns.
+A project's screen of its tickets and jobs, each with its status, grouped by who must act next: Stopped for you (Needs input, In review, Failed), Moving, Backlog and Arrived (Done). It has no status columns; a tap opens a ticket.
 _Avoid_: kanban (the board no longer has status columns), dashboard
+
+**Track**:
+A ticket's line on the board through the stages from explore to merged, lit at the stage the ticket is in. Jobs have none.
+_Avoid_: progress bar, timeline
 
 **Ticket**:
 One unit of work on a project's board, anchored to a GitHub issue, carrying its idea, requirement, decisions, rounds, runs and proof.
