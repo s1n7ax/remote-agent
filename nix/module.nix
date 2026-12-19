@@ -215,7 +215,7 @@ in
           };
         }
       '';
-      description = "MCP servers given to every agent run (rendered to Claude --mcp-config and Pi mcp.json).";
+      description = "MCP servers given to every agent run (rendered to Claude --mcp-config and Pi mcp.json). More can be added in the app's Settings without a redeploy (docs/adr/0017).";
     };
 
     browserMcpServers = mkOption {
@@ -254,9 +254,11 @@ in
         ripgrep
         fd
         python3
+        # uvx starts Python MCP servers added in Settings, as npx does Node ones.
+        uv
         go
       ];
-      defaultText = lib.literalMD "git, coreutils, bash, nodejs, gnumake, gcc, ripgrep, python3, go and common CLI tools";
+      defaultText = lib.literalMD "git, coreutils, bash, nodejs, gnumake, gcc, ripgrep, python3, uv, go and common CLI tools";
       description = ''
         Packages on the sandbox PATH. They are joined into one buildEnv in
         /nix/store, which the sandbox binds read-only.

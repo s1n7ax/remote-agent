@@ -38,6 +38,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Run with/without benchmarks via `claude plugin eval`.
 - **MCP servers:**
   - Configured in the NixOS module, including Playwright.
+  - Add, change and remove more in Settings, with no redeploy: a local command (like `npx some-mcp` or `uvx …`), a remote URL with an API key or any header, or a remote server with a browser sign-in (OAuth) the app keeps fresh. Every run and every project's Manager gets them; their keys and sign-ins stay in the app, which passes the calls through ([ADR 0017](docs/adr/0017-added-mcp-servers-run-outside-the-agent-sandbox.md), [ADR 0018](docs/adr/0018-the-manager-gets-the-added-mcp-servers.md)).
   - The app's own MCP server holds the GitHub tokens, so agents never do ([ADR 0002](docs/adr/0002-agents-hold-no-github-credential.md)).
 - **Isolation:** one bubblewrap sandbox per run ([ADR 0003](docs/adr/0003-bubblewrap-per-run.md)).
 - **Push notifications:** choose which events notify you.
