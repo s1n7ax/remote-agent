@@ -117,12 +117,15 @@ export function markupDecorations(state: EditorState, active: (line: number) => 
       const atx = /^ATXHeading(\d)$/.exec(name);
       if (atx) {
         out.push(lineClass(`cm-md-h${atx[1]}`).range(doc.lineAt(node.from).from));
+        let openEnd = node.from;
         for (const mark of node.getChildren('HeaderMark')) {
           if (mark.from === node.from) {
-            hideRange(mark.from, spacesAfter(mark.to));
+            openEnd = spacesAfter(mark.to);
+            hideRange(mark.from, openEnd);
           } else {
+            // A closing `##` goes with the spaces before it, up to what the opening one hid.
             let start = mark.from;
-            while (start > node.from && /[ \t]/.test(doc.sliceString(start - 1, start))) start--;
+            while (start > openEnd && /[ \t]/.test(doc.sliceString(start - 1, start))) start--;
             hideRange(start, mark.to);
           }
         }
@@ -329,7 +332,7 @@ export function editorExtensions(label: string, placeholder?: string): Extension
     history(),
     // Enter is a plain line break, as in a text box: nothing is added for you.
     // Escape is left to the page, so it still closes the sheet the box is in.
-    keymap.of([{ key: 'Enter', run: insertNewline }, ...defaultKeymap.filter((b) => b.key !== 'Escape'), ...historyKeymap]),
+    keymap.of([{ key: 'Enter', run: insertNewline, shift: insertNewline }, ...defaultKeymap.filter((b) => b.key !== 'Escape'), ...historyKeymap]),
     markdownSupport(),
     syntaxHighlighting(markdownHighlighter),
     livePreview,
@@ -354,6 +357,8 @@ export function createMarkdownEditor(o: MarkdownEditorOptions): EditorView {
               o.onpaste?.(e);
               return e.defaultPrevented;
             },
+            // Dropped files are attachments, never text; the page decides what to do with them.
+            drop: (e) => !!e.dataTransfer?.files.length,
           }),
         ),
         EditorView.updateListener.of((u) => {

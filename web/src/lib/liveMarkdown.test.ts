@@ -1,8 +1,9 @@
 import { ensureSyntaxTree, LanguageDescription } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
+import { keymap, type KeyBinding } from '@codemirror/view';
 import { highlightTree } from '@lezer/highlight';
 import { describe, expect, it } from 'vitest';
-import { codeLanguages, markdownHighlighter, markdownSupport, markupDecorations } from './liveMarkdown';
+import { codeLanguages, editorExtensions, markdownHighlighter, markdownSupport, markupDecorations } from './liveMarkdown';
 
 function parsed(doc: string): EditorState {
   const state = EditorState.create({ doc, extensions: [markdownSupport()] });
@@ -43,6 +44,7 @@ describe('markupDecorations', () => {
     expect(shown('# Hello')).toBe('Hello');
     expect(shown('# Hello', [1])).toBe('# Hello');
     expect(shown('## Hello ##')).toBe('Hello');
+    expect(shown('# #')).toBe('');
     expect(lineClasses('# Hello\n## Two\ntext')).toEqual({ 1: 'cm-md-h1', 2: 'cm-md-h2' });
   });
 
@@ -95,6 +97,33 @@ describe('markupDecorations', () => {
   it('never changes the text itself', () => {
     const doc = '# Hello\n\n**bold** `code`\n\n```js\nconst a = 1\n```';
     expect(parsed(doc).doc.toString()).toBe(doc);
+  });
+});
+
+describe('editorExtensions', () => {
+  const bindings = (state: EditorState): readonly KeyBinding[] => state.facet(keymap).flat();
+
+  it('makes Enter and Shift+Enter a plain line break, even in code', async () => {
+    await LanguageDescription.matchLanguageName(codeLanguages, 'js', true)!.load();
+    for (const [doc, at] of [
+      ['```js\nfunction f() {\n```', 'function f() {'],
+      ['- item', '- item'],
+      ['> quote', '> quote'],
+    ]) {
+      const pos = doc.indexOf(at) + at.length;
+      const start = EditorState.create({ doc, selection: { anchor: pos }, extensions: editorExtensions('Idea') });
+      ensureSyntaxTree(start, doc.length, 5000);
+      const enter = bindings(start).find((b) => b.key === 'Enter')!;
+      for (const run of [enter.run!, enter.shift!]) {
+        let state = start;
+        expect(run({ state, dispatch: (tr) => (state = tr.state) } as never)).toBe(true);
+        expect(state.doc.toString()).toBe(doc.slice(0, pos) + '\n' + doc.slice(pos));
+      }
+    }
+  });
+
+  it('leaves Escape to the page', () => {
+    expect(bindings(EditorState.create({ extensions: editorExtensions('Idea') })).filter((b) => b.key === 'Escape')).toEqual([]);
   });
 });
 
