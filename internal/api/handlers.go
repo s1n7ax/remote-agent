@@ -449,6 +449,7 @@ func (s *Server) ticketAction(action string) func(w http.ResponseWriter, r *http
 		if err != nil {
 			return err
 		}
+		t.Wait = s.Orch.WaitFor(t)
 		return ok(w, t)
 	}
 }

@@ -473,10 +473,12 @@ type BoardItem struct {
 	Issue      int           `json:"issue,omitempty"`
 	PR         int           `json:"pr,omitempty"`
 	StatusNote string        `json:"statusNote,omitempty"`
-	FixRounds  int           `json:"fixRounds,omitempty"`
-	CreatedAt  time.Time     `json:"createdAt"`
-	UpdatedAt  time.Time     `json:"updatedAt"`
-	Link       string        `json:"link"`
+	// Wait is why a ticket in Ready has not started yet.
+	Wait      *domain.WaitReason `json:"wait,omitempty"`
+	FixRounds int                `json:"fixRounds,omitempty"`
+	CreatedAt time.Time          `json:"createdAt"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+	Link      string             `json:"link"`
 }
 
 // ToolBoard lists every ticket and job of the Manager's project.
@@ -493,7 +495,7 @@ func (o *Orchestrator) ToolBoard(ctx context.Context, runID int64) (any, error) 
 	for _, t := range ts {
 		items = append(items, BoardItem{
 			ID: t.ID, Kind: t.Kind, Title: t.Title, Status: t.Status, Stage: t.Stage, Issue: t.Issue, PR: t.PR,
-			StatusNote: t.StatusNote, FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
+			StatusNote: t.StatusNote, Wait: o.WaitFor(t), FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
 		})
 	}
 	return map[string]any{"project": ar.project.Repo, "now": o.now(), "tickets": items}, nil

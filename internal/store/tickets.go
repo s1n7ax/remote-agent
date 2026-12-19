@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -214,6 +215,9 @@ func updateTicket(ctx context.Context, db querier, t *domain.Ticket) error {
 		t.WontDoClosedIssue, t.WontDoClosedPR,
 		t.Status, domain.StatusReady, domain.StatusReady, t.UpdatedAt,
 		t.UpdatedAt, t.ID).Scan(&queuedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // deleted meanwhile: like any UPDATE, nothing to write
+	}
 	if err != nil {
 		return fmt.Errorf("update ticket: %w", err)
 	}

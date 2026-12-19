@@ -506,3 +506,19 @@ func TestOpenFoldsReadyForTesting(t *testing.T) {
 		}
 	}
 }
+
+// Writing a ticket that was deleted meanwhile writes nothing and is no error.
+func TestUpdateDeletedTicket(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "d", Repo: "o/d"})
+	tk, _ := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindTicket, Title: "t", Status: domain.StatusReady,
+		Stage: domain.StageBuild, Agent: domain.AgentFake})
+	if err := s.DeleteTicket(ctx, tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	tk.Title = "edited"
+	if err := s.UpdateTicket(ctx, &tk); err != nil {
+		t.Fatalf("update a deleted ticket: %v", err)
+	}
+}
