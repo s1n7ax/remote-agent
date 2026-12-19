@@ -131,7 +131,7 @@ The one control, used everywhere a run's model is chosen (a new ticket, a ticket
 _Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
-A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything itself.
+A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything on the board or GitHub itself.
 _Avoid_: assistant, chatbot, supervisor
 
 **Ticket draft**:
@@ -169,6 +169,18 @@ _Avoid_: seed skills, default skills, local skills
 **Browser**:
 The one browser the app shares across every project, which a verify run, a job's run or a design run with prototypes holds while it works, paused or not.
 _Avoid_: browser slot, Playwright (the tool that drives it)
+
+**MCP server**:
+A program or URL that gives runs extra tools; every run gets the app's own `remote-agent` server, the servers set in the server config, and the added MCP servers.
+_Avoid_: MCP, tool server, plugin, integration
+
+**Added MCP server**:
+An MCP server the user added in Settings: a local command, a remote URL with a key or header, or a remote URL with a sign-in. It reaches every run and Manager of every project.
+_Avoid_: custom MCP, user MCP, extra server
+
+**MCP secret**:
+A key, header value, environment value or sign-in token of an added MCP server; only the app holds it, and no agent ever sees it.
+_Avoid_: MCP credential, MCP token (the run's token for the app's own server)
 
 **Sandbox**:
 The bubblewrap jail one run executes in, seeing only its project directory.

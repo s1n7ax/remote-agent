@@ -61,10 +61,24 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   const headings = page.locator('main h2');
   await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
   await expect(settingsTabs.getByRole('img')).toHaveCount(0); // no token or account has a problem
+  // An MCP server added in Settings: its header value never comes back, and
+  // the name of the app's own server is refused.
+  const mcpAdded = await request.post('/api/mcp/servers', {
+    headers,
+    data: { name: 'e2e-docs', kind: 'remote', url: 'http://127.0.0.1:9/mcp', headers: [{ name: 'Authorization', value: 'Bearer e2e-mcp-secret' }] },
+  });
+  expect(mcpAdded.status()).toBe(201);
+  const mcpList = await (await request.get('/api/mcp/servers', { headers })).text();
+  expect(mcpList).toContain('e2e-docs');
+  expect(mcpList).not.toContain('e2e-mcp-secret');
+  const mcpRefused = await request.post('/api/mcp/servers', { headers, data: { name: 'remote-agent', kind: 'remote', url: 'http://127.0.0.1:9/mcp' } });
+  expect(mcpRefused.status()).toBe(400);
   await page.getByPlaceholder('Max — personal').fill('Unsaved label');
   await settingsTabs.getByRole('link', { name: 'Runs' }).click();
   await expect(page).toHaveURL(/#\/settings\/runs$/);
-  await expect(headings).toHaveText(['Agent config repo', 'Limits']);
+  await expect(headings).toHaveText(['Agent config repo', 'MCP servers', 'Limits']);
+  await expect(page.getByText('e2e-docs')).toBeVisible();
+  expect((await request.delete('/api/mcp/servers/e2e-docs', { headers })).status()).toBe(200);
   await page.goBack();
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
   await expect(page.getByPlaceholder('Max — personal')).toHaveValue('Unsaved label');
