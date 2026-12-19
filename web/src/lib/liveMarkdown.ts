@@ -80,9 +80,9 @@ const inlineCode = Decoration.mark({ class: 'cm-md-code' });
 const lineClass = (cls: string) => Decoration.line({ class: cls });
 
 /**
- * The decorations that format the markdown. Markdown
- * symbols are hidden on every line for which `active(line)` is false; the
- * styling (heading size, code blocks, quotes) shows on every line.
+ * The decorations that format the markdown. Markdown symbols are hidden on
+ * every line for which `active(line)` is false; the styling (heading size,
+ * code blocks, quotes) shows on every line.
  */
 export function markupDecorations(state: EditorState, active: (line: number) => boolean): DecorationSet {
   const doc = state.doc;
@@ -97,11 +97,6 @@ export function markupDecorations(state: EditorState, active: (line: number) => 
   };
   const linesOf = (a: number, b: number, cls: string) => {
     for (let n = lineNo(a), last = lineNo(b); n <= last; n++) out.push(lineClass(cls).range(doc.line(n).from));
-  };
-  const children = (node: SyntaxNode): SyntaxNode[] => {
-    const list: SyntaxNode[] = [];
-    for (let c = node.firstChild; c; c = c.nextSibling) list.push(c);
-    return list;
   };
   /** The end of the spaces and tabs from `pos`, on the same line. */
   const spacesAfter = (pos: number) => {
@@ -203,11 +198,11 @@ export function markupDecorations(state: EditorState, active: (line: number) => 
 
   /** `[text](url)`: only the text shows. Reference links (`[text]`) stay as typed. */
   function link(node: SyntaxNode) {
-    const parts = children(node);
-    if (!parts.some((c) => c.name === 'URL')) return;
-    const open = parts[0];
-    const close = parts.find((c) => c.name === 'LinkMark' && doc.sliceString(c.from, c.to) === ']');
-    if (!open || open.name !== 'LinkMark' || !close) return;
+    if (!node.getChild('URL')) return;
+    const marks = node.getChildren('LinkMark');
+    const open = marks[0];
+    const close = marks.find((m) => doc.sliceString(m.from, m.to) === ']');
+    if (!open || open.from !== node.from || !close) return;
     if (node.name === 'Image' && close.from === open.to) return; // no alt text: nothing would be left to show
     hideRange(open.from, open.to);
     hideRange(close.from, node.to);
@@ -247,14 +242,11 @@ const livePreview = ViewPlugin.fromClass(
 
 /** Stable class names for the formatting and the code colours; the theme styles them. */
 export const markdownHighlighter = tagHighlighter([
-  { tag: tags.heading, class: 'cm-md-heading' },
   { tag: tags.strong, class: 'cm-md-strong' },
   { tag: tags.emphasis, class: 'cm-md-em' },
   { tag: tags.strikethrough, class: 'cm-md-strike' },
   { tag: [tags.link, tags.url], class: 'cm-md-link' },
-  { tag: tags.monospace, class: 'cm-md-mono' },
   { tag: [tags.processingInstruction, tags.labelName, tags.contentSeparator, tags.escape], class: 'cm-md-mark' },
-  { tag: tags.quote, class: 'cm-md-quotetext' },
   { tag: tags.keyword, class: 'cm-tok-keyword' },
   { tag: [tags.string, tags.regexp], class: 'cm-tok-string' },
   { tag: [tags.number, tags.bool, tags.null, tags.atom], class: 'cm-tok-number' },
@@ -287,7 +279,6 @@ const theme = EditorView.theme({
   '.cm-md-h1': { fontSize: '1.6em' },
   '.cm-md-h2': { fontSize: '1.35em' },
   '.cm-md-h3': { fontSize: '1.17em' },
-  '.cm-md-heading': { fontWeight: '700' },
   '.cm-md-strong': { fontWeight: '700' },
   '.cm-md-em': { fontStyle: 'italic' },
   '.cm-md-strike': { textDecoration: 'line-through' },
@@ -297,7 +288,6 @@ const theme = EditorView.theme({
   '.cm-md-bullet': { color: 'var(--ink-2)' },
   '.cm-md-hr': { display: 'inline-block', width: '100%', verticalAlign: 'middle', borderTop: '1px solid var(--line-strong)' },
   '.cm-md-code': { fontFamily: 'var(--mono)', fontSize: '0.86em', background: 'var(--sunken)', borderRadius: '4px', padding: '1px 3px' },
-  '.cm-md-mono': { fontFamily: 'var(--mono)' },
   '.cm-md-codeblock': { fontFamily: 'var(--mono)', fontSize: '0.86em', background: 'var(--sunken)', padding: '0 12px' },
   '.cm-md-codeblock-first': { borderTopLeftRadius: 'var(--r-m)', borderTopRightRadius: 'var(--r-m)', paddingTop: '6px' },
   '.cm-md-codeblock-last': { borderBottomLeftRadius: 'var(--r-m)', borderBottomRightRadius: 'var(--r-m)', paddingBottom: '6px' },
