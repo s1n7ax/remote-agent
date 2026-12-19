@@ -298,6 +298,25 @@ func TestCIWatchRerunGreenClosesTicket(t *testing.T) {
 	}
 }
 
+func TestCIWatchLeavesReopenedTicket(t *testing.T) {
+	h := ciHarness(t, false)
+	h.addRun(wfDaily, 5, runEvent, "failure", failedJob(1, "test"))
+	h.watch()
+	tk := h.ciTickets()[0]
+	h.addRun(wfDaily, 6, runEvent, "success")
+	h.watch()
+	if !h.ticket(tk.ID).WontDo() {
+		t.Fatal("ticket not closed after the workflow passed")
+	}
+	if _, err := h.o.Reopen(h.ctx, tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.watch()
+	if got := h.ticket(tk.ID); got.WontDo() || got.Status != domain.StatusBacklog {
+		t.Fatalf("a reopened ticket was closed again: status %s, won't do %v", got.Status, got.WontDo())
+	}
+}
+
 func TestCIWatchKeepsStartedTicketWhenWorkflowPasses(t *testing.T) {
 	h := ciHarness(t, false)
 	h.addRun(wfDaily, 5, runEvent, "failure", failedJob(1, "test"))
@@ -407,6 +426,9 @@ func TestCIFailureTicketSkipsRounds(t *testing.T) {
 	}
 	if !strings.Contains(b.Spec.Prompt, "there is no round 2") {
 		t.Errorf("build prompt lacks the no-round-2 line:\n%s", b.Spec.Prompt)
+	}
+	if got := h.ticket(tk.ID); got.Title != "daily" {
+		t.Errorf("title = %q, want the workflow's name kept", got.Title)
 	}
 	rds, err := h.st.Rounds(h.ctx, tk.ID)
 	if err != nil || len(rds) != 0 {

@@ -259,30 +259,36 @@ func (o *Orchestrator) openCITicket(ctx context.Context, rec store.CIWorkflow) (
 	return &t, nil
 }
 
-// errStarted refuses to close a CI-failure ticket an agent has started.
-var errStarted = errors.New("an agent has started the ticket")
+// errKeep refuses to close a CI-failure ticket an agent has started or the
+// user moved.
+var errKeep = errors.New("the ticket stays open")
 
 // closePassed closes a CI-failure ticket as won't do after its workflow
-// passed again, unless an agent has started it: then the user decides.
+// passed again, unless an agent has started it (then the user decides) or
+// it is in Backlog: a ticket with no run gets there only by the user's
+// Reopen or Stop, and the user's choice stands.
 func (o *Orchestrator) closePassed(ctx context.Context, t domain.Ticket, run WorkflowRun) error {
 	reason := "the workflow passed again: " + run.URL
 	_, err := o.wontDo(ctx, t.ID, reason, func(c *domain.Ticket) error {
+		if c.Status == domain.StatusBacklog {
+			return errKeep
+		}
 		o.mu.Lock()
 		busy := o.busyLocked(c.ID)
 		o.mu.Unlock()
 		if busy {
-			return errStarted
+			return errKeep
 		}
 		runs, err := o.st.TicketRuns(ctx, c.ID)
 		if err != nil {
 			return err
 		}
 		if len(runs) > 0 {
-			return errStarted
+			return errKeep
 		}
 		return nil
 	})
-	if errors.Is(err, errStarted) {
+	if errors.Is(err, errKeep) {
 		return nil
 	}
 	if err == nil {

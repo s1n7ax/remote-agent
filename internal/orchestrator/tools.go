@@ -186,7 +186,8 @@ func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, m
 	}
 	t, err := o.mutate(ctx, ar.ticket.ID, func(t *domain.Ticket) {
 		t.Requirement = markdown
-		if title := requirementTitle(markdown); title != "" {
+		// A CI-failure ticket keeps its workflow's name as its title.
+		if title := requirementTitle(markdown); title != "" && !t.FromCIWatch() {
 			t.Title = title
 		}
 	})

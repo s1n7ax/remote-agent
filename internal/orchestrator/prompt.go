@@ -348,7 +348,7 @@ func writeCIFailure(line func(string, ...any), t domain.Ticket) {
 	line("")
 	line("## CI failure")
 	line("")
-	line("CI watch opened this ticket, with no agent involved, because a GitHub Actions workflow failed on the base branch. The idea holds the failed run, its failing jobs and the end of each one's log. Work it through the /ship flow like any other ticket, except that the user is not asked the usual rounds:")
+	line("CI watch opened this ticket, with no agent involved, because a GitHub Actions workflow failed on the base branch. Its idea (sent to the design run, and the body of the ticket's issue) holds the failed run, its failing jobs and the end of each one's log; later stages find them in the requirement. Work it through the /ship flow like any other ticket, except that the user is not asked the usual rounds:")
 	line("")
 	line("- Never submit a `requirement` or `design` round; the app refuses them. Decide every question yourself with your own recommended answer, and record it in the decisions as `Decided by: agent`.")
 	line("- Submit a `follow_up` round only when you are truly stuck: when the fix needs a decision, a secret or a permission only the user has, or a change under `.github/`, which agents can never push.")

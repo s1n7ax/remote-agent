@@ -251,8 +251,11 @@
 
   // The workflow list is read from GitHub while the Project tab shows a
   // project with CI watch on.
+  // Read through a derived number, so a reload of the app state (a new
+  // project object with the same id) does not read the list again.
+  const projectId = $derived(project?.id);
   $effect(() => {
-    const id = project?.id;
+    const id = projectId;
     if (current === 'project' && id && ciOn) untrack(() => loadWorkflows(id));
   });
 
