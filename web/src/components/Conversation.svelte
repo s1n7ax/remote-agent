@@ -8,7 +8,7 @@
   import { linkTickets } from '../lib/markdown';
   import { href, router } from '../lib/router.svelte';
   import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
-  import AgentPickers from './AgentPickers.svelte';
+  import ModelPicker from './ModelPicker.svelte';
   import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
   import DraftCard from './DraftCard.svelte';
   import Icon from './Icon.svelte';
@@ -145,7 +145,7 @@
   {#if conv}
     <details class="pickers">
       <summary class="muted small">{app.agent(conv.agent)?.label ?? conv.agent} · {app.modelLabel(conv.agent, conv.model)} · {conv.effort}</summary>
-      <AgentPickers agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={setAgent} />
+      <ModelPicker agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={setAgent} />
     </details>
   {/if}
 

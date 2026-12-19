@@ -7,19 +7,36 @@
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, usd } from '../lib/format';
   import { href, router } from '../lib/router.svelte';
-  import { accountProblems, atLimit, expiresSoon, SETTINGS_TABS, settingsTab } from '../lib/settings';
+  import { accountProblems, accountsOf, atLimit, expiresSoon, SETTINGS_TABS, settingsTab } from '../lib/settings';
   import { enablePush, pushEnabled, pushSupported } from '../lib/push';
   import { applyTheme, getTheme, type Theme } from '../lib/theme';
-  import { NOTIFY_LABEL, type Account, type GitHubToken, type NotificationPrefs, type NotifyEvent, type Project, type SettingsPatch } from '../lib/types';
+  import {
+    NOTIFY_LABEL,
+    type Account,
+    type ChatGPTSignIn,
+    type GitHubToken,
+    type NotificationPrefs,
+    type NotifyEvent,
+    type Project,
+    type SettingsPatch,
+  } from '../lib/types';
 
   // project: the project open in the app; the Project tab manages only that one.
   let { tab, project }: { tab?: string; project?: Project } = $props();
 
   const s = $derived(app.state!);
   // Writable deriveds: follow the server state, overridable by local edits.
-  let accounts = $derived([...s.accounts].sort((a, b) => a.priority - b.priority));
+  let accounts = $derived(accountsOf(s.accounts, 'claude'));
+  let chatgptAccounts = $derived(accountsOf(s.accounts, 'chatgpt'));
   let label = $state('');
   let token = $state('');
+  // A ChatGPT sign-in in progress: the link to open and the address to paste back.
+  let signIn = $state<ChatGPTSignIn | null>(null);
+  let signInLabel = $state('');
+  let signInAddress = $state('');
+  let signInBusy = $state(false);
+  // The account a sign-in in progress signs in again; none when it adds one.
+  const signInAgain = $derived(signIn?.accountId ? chatgptAccounts.find((a) => a.id === signIn?.accountId) : undefined);
   let ghToken = $state('');
   let ghLabel = $state('');
   let ghBusy = $state(false);
@@ -104,16 +121,60 @@
     if (ok) await app.load();
   }
 
-  async function move(i: number, d: -1 | 1) {
-    const next = [...accounts];
+  // Each kind has its own order; runs of one kind pick only among its accounts.
+  async function move(list: Account[], i: number, d: -1 | 1) {
+    const next = [...list];
     [next[i], next[i + d]] = [next[i + d], next[i]];
-    accounts = next;
+    const chatgpt = list[i].kind === 'chatgpt';
+    if (chatgpt) chatgptAccounts = next;
+    else accounts = next;
     // Priorities are dense 0..n-1 in list order; only changed ones are sent.
     const res = await app.attempt(() =>
       Promise.all(next.flatMap((a, p) => (a.priority === p ? [] : [api.patchAccount(a.id, { priority: p })]))),
     );
     await app.load();
-    if (!res) accounts = [...s.accounts];
+    if (!res) {
+      if (chatgpt) chatgptAccounts = accountsOf(s.accounts, 'chatgpt');
+      else accounts = accountsOf(s.accounts, 'claude');
+    }
+  }
+
+  // Adding a ChatGPT account, or signing one in again (a): the app makes the
+  // link, the user approves on their phone and pastes back where it landed.
+  async function startSignIn(a?: Account) {
+    signInBusy = true;
+    const res = await app.attempt(() => api.chatgptSignIn(a?.id));
+    signInBusy = false;
+    if (!res) return;
+    signIn = res;
+    signInAddress = '';
+  }
+
+  function cancelSignIn() {
+    signIn = null;
+    signInAddress = '';
+    signInLabel = '';
+  }
+
+  async function finishSignIn(e: SubmitEvent) {
+    e.preventDefault();
+    if (!signIn) return;
+    const { id } = signIn;
+    signInBusy = true;
+    const res = await app.attempt(
+      () => api.finishChatGPTSignIn(id, signInAddress.trim(), signInLabel.trim()),
+      signInAgain ? `${signInAgain.label} signed in again` : 'ChatGPT account added',
+    );
+    signInBusy = false;
+    if (!res) return;
+    cancelSignIn();
+    await app.load();
+  }
+
+  function chatgptState(a: Account) {
+    if (a.needsSignIn) return 'Needs a new sign-in. Runs skip it until you sign in again.';
+    if (atLimit(a)) return `At its usage limit until ${clock(a.exhaustedTill)} (${relative(a.exhaustedTill)})`;
+    return 'Ready';
   }
 
   async function clearLimit(a: Account) {
@@ -240,8 +301,8 @@
                   <span class="meter"><span class={{ bad: exhausted, warn: a.warning }} style:width="{Math.min(100, a.utilization * 100)}%"></span></span>
                 </div>
                 <div class="ops">
-                  <button class="icon-btn" type="button" aria-label="Move {a.label} up" disabled={i === 0} onclick={() => move(i, -1)}><Icon name="up" size={18} /></button>
-                  <button class="icon-btn" type="button" aria-label="Move {a.label} down" disabled={i === accounts.length - 1} onclick={() => move(i, 1)}><Icon name="down" size={18} /></button>
+                  <button class="icon-btn" type="button" aria-label="Move {a.label} up" disabled={i === 0} onclick={() => move(accounts, i, -1)}><Icon name="up" size={18} /></button>
+                  <button class="icon-btn" type="button" aria-label="Move {a.label} down" disabled={i === accounts.length - 1} onclick={() => move(accounts, i, 1)}><Icon name="down" size={18} /></button>
                   <button class="icon-btn" type="button" aria-label="Remove {a.label}" onclick={() => removeAccount(a)}><Icon name="trash" size={18} /></button>
                 </div>
               </li>
@@ -258,6 +319,63 @@
             </label>
             <button class="btn" type="submit" disabled={!label.trim() || !token.trim()}>Add account</button>
           </form>
+        </section>
+
+        <section class="panel">
+          <h2>ChatGPT accounts</h2>
+          <p class="muted small">
+            Pi models marked <em>ChatGPT plan</em> run on these accounts’ included usage, in this order. When one hits its usage limit the run moves to the next; when all of them have, the ticket waits for the reset.
+          </p>
+          <ol class="accounts">
+            {#each chatgptAccounts as a, i (a.id)}
+              {@const exhausted = atLimit(a)}
+              <li>
+                <span class="prio">{i + 1}</span>
+                <div class="grow">
+                  <strong>{a.label}</strong>
+                  <p class={['small', { bad: exhausted || a.needsSignIn }]}>
+                    {chatgptState(a)}
+                    {#if a.needsSignIn}
+                      <button class="link" type="button" disabled={signInBusy} onclick={() => startSignIn(a)}>Sign in again</button>
+                    {:else if exhausted}
+                      <button class="link" type="button" onclick={() => clearLimit(a)}>Mark available</button>
+                    {/if}
+                  </p>
+                </div>
+                <div class="ops">
+                  <button class="icon-btn" type="button" aria-label="Move {a.label} up" disabled={i === 0} onclick={() => move(chatgptAccounts, i, -1)}><Icon name="up" size={18} /></button>
+                  <button class="icon-btn" type="button" aria-label="Move {a.label} down" disabled={i === chatgptAccounts.length - 1} onclick={() => move(chatgptAccounts, i, 1)}><Icon name="down" size={18} /></button>
+                  <button class="icon-btn" type="button" aria-label="Remove {a.label}" onclick={() => removeAccount(a)}><Icon name="trash" size={18} /></button>
+                </div>
+              </li>
+            {:else}
+              <li class="muted">No ChatGPT accounts yet. Pi tickets on the ChatGPT plan cannot start until one is added.</li>
+            {/each}
+          </ol>
+          {#if signIn}
+            <form class="add" onsubmit={finishSignIn}>
+              {#if signInAgain}<p class="small"><strong>Signing in {signInAgain.label} again</strong></p>{/if}
+              <ol class="steps small">
+                <li><a href={signIn.url} target="_blank" rel="noopener noreferrer">Open the sign-in link</a> and approve in ChatGPT.</li>
+                <li>Your browser then lands on an address starting with <code>http://127.0.0.1:1455</code> that does not load. Copy that whole address.</li>
+                <li>Paste it below within 15 minutes.</li>
+              </ol>
+              {#if !signInAgain}<label class="field">Label <input type="text" bind:value={signInLabel} placeholder="Plus — personal" /></label>{/if}
+              <label class="field">
+                Address
+                <input type="text" inputmode="url" bind:value={signInAddress} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:1455/auth/callback?code=…" />
+              </label>
+              <div class="row wrap">
+                <button class="btn" type="submit" disabled={signInBusy || !signInAddress.trim()}>{signInAgain ? 'Sign in again' : 'Add account'}</button>
+                <button class="btn" type="button" onclick={cancelSignIn}>Cancel</button>
+              </div>
+            </form>
+          {:else}
+            <div class="add">
+              <button class="btn" type="button" disabled={signInBusy} onclick={() => startSignIn()}>Add a ChatGPT account</button>
+              <span class="muted small">ChatGPT’s settings list the sign-in as Pi, where you can set a weekly limit for it.</span>
+            </div>
+          {/if}
         </section>
 
         <section class="panel">
@@ -346,7 +464,7 @@
             Question lane: {s.settings.questionLaneRuns === 0 ? 'off' : s.settings.questionLaneRuns}. Explore and design runs may work this many on top of the parallel runs when
             every slot is busy, so new questions reach you without waiting for builds. 0 turns it off; lowering it stops no working run.
           </p>
-          <p class="muted small">Spend caps apply to Pi; reaching one pauses the run and asks on the card. 0 means no cap. The per-ticket cap is the default for new tickets.</p>
+          <p class="muted small">Spend caps apply to Pi on OpenRouter; reaching one pauses the run and asks on the card. Runs on the ChatGPT plan add nothing and ignore them. 0 means no cap. The per-ticket cap is the default for new tickets.</p>
           <div class="row wrap">
             <button class="btn" type="submit">Save limits</button>
             {#if s.settings.maxParallelRunsSet}
@@ -616,6 +734,12 @@
   }
   form.panel > .btn {
     justify-self: start;
+  }
+  .steps {
+    margin: 0;
+    padding-left: 1.2em;
+    display: grid;
+    gap: 4px;
   }
   .link {
     border: 0;

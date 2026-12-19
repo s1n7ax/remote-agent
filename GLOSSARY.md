@@ -99,11 +99,11 @@ The one list, opened from the header's “N working” count, of every run worki
 _Avoid_: activity feed, run list, agents page, dashboard
 
 **Account**:
-A Claude Pro/Max subscription login the app rotates between when one hits its usage limit.
-_Avoid_: profile, credential
+A subscription login the app runs agents on and rotates between when one hits its usage limit: a Claude account (a Claude Pro/Max subscription) for Claude runs, or a ChatGPT account (a ChatGPT plan) for Pi runs on the ChatGPT plan.
+_Avoid_: profile, credential, login
 
 **Usage limit**:
-The point where a Claude account's subscription quota is exhausted until its reset time.
+The point where an account's subscription quota, or a limit the user set on it, is exhausted until it resets.
 _Avoid_: rate limit (for the subscription quota), throttle
 
 **Parallel-run limit**:
@@ -121,6 +121,14 @@ _Avoid_: VIP slot, VIP agent, requirement lane, reserved slot
 **Spend cap**:
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
+
+**Platform**:
+Where a Pi run's model is served and paid for: the ChatGPT plan, on a ChatGPT account's included usage, or OpenRouter, billed per token. Every Pi model the user picks names its platform.
+_Avoid_: provider (Pi's word), backend, route
+
+**Model picker**:
+The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan and OpenRouter, then that platform's models, then the effort, so each platform is named once.
+_Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
 A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything itself.
@@ -200,3 +208,9 @@ _Avoid_: PAT, credential, key
 **Owner**:
 The GitHub user or organization a repository belongs to, the part before the slash in `owner/name`; it decides which GitHub token a project uses.
 _Avoid_: org (when it may be the user), account (see Account)
+
+## Server
+
+**App version**:
+One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
+_Avoid_: generation (Nix's word for it), release, build, deployment
