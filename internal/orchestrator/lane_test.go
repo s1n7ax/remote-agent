@@ -101,7 +101,7 @@ func TestQuestionLaneRefusesOtherStages(t *testing.T) {
 	waiting := []domain.Ticket{
 		h.newTicket(domain.Ticket{Title: "Build", Stage: domain.StageBuild}),
 		h.newTicket(domain.Ticket{Title: "Fix", Stage: domain.StageFix}),
-		h.newTicket(domain.Ticket{Title: "Verify", Stage: domain.StageVerify, Status: domain.StatusReadyForTesting}),
+		h.newTicket(domain.Ticket{Title: "Verify", Stage: domain.StageVerify}),
 	}
 	h.noRun(150 * time.Millisecond)
 
@@ -240,8 +240,9 @@ func TestQuestionLaneKeepsHolds(t *testing.T) {
 	a := h.create("Add an export API", NewTicket{})
 	b := h.create("Export button", NewTicket{DependsOn: []int64{a.ID}, Start: true})
 	h.noRun(150 * time.Millisecond)
-	if got := h.ticket(b.ID); got.Status != domain.StatusReady || !strings.HasPrefix(got.StatusNote, "waiting on #") {
-		t.Fatalf("held ticket = %s %q, want ready and waiting on its dependency", got.Status, got.StatusNote)
+	got := h.ticket(b.ID)
+	if w := h.o.WaitFor(got); got.Status != domain.StatusReady || w == nil || !strings.HasPrefix(w.Text, "waiting on #") {
+		t.Fatalf("held ticket = %s %+v, want ready and waiting on its dependency", got.Status, w)
 	}
 }
 

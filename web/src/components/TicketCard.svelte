@@ -2,11 +2,14 @@
   import { app } from '../lib/app.svelte';
   import { clock, relative } from '../lib/format';
   import { inQuestionLane, LANE_TITLE } from '../lib/lane';
+  import { now } from '../lib/now.svelte';
+  import { waitNote } from '../lib/queue';
   import { defaultTab, href } from '../lib/router.svelte';
   import type { Ticket } from '../lib/types';
 
   let { t }: { t: Ticket } = $props();
   const attention = $derived(t.status === 'needs_input');
+  const wait = $derived(waitNote(t, now.ms));
 </script>
 
 <a class={['card', { attention }]} href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })}>
@@ -25,14 +28,14 @@
     {#if t.pr}<span class="badge">PR #{t.pr}</span>{/if}
     {#if t.agent === 'pi' && t.spendUsd > 0}<span class="badge">${t.spendUsd.toFixed(2)}</span>{/if}
   </div>
-  {#if t.waitUntil}
+  {#if wait}
+    <p class="note">{wait}</p>
+  {:else if t.waitUntil}
     <p class="note">Resumes {relative(t.waitUntil)} <span class="muted">({clock(t.waitUntil)})</span></p>
   {:else if t.startAt && t.status === 'backlog'}
     <p class="note">Starts {relative(t.startAt)} <span class="muted">({clock(t.startAt)})</span></p>
   {:else if t.statusNote && t.status === 'failed'}
     <p class="note bad">{t.statusNote}</p>
-  {:else if t.statusNote?.startsWith('waiting on ') && t.status === 'ready'}
-    <p class="note">{t.statusNote}</p>
   {/if}
 </a>
 

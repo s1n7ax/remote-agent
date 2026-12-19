@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS tickets (
 	wont_do_closed_issue INTEGER NOT NULL DEFAULT 0,
 	wont_do_closed_pr INTEGER NOT NULL DEFAULT 0,
 	notice_key TEXT NOT NULL DEFAULT '',
+	-- When the ticket entered Ready; NULL outside Ready.
+	queued_at TIMESTAMP,
 	created_at TIMESTAMP NOT NULL,
 	updated_at TIMESTAMP NOT NULL
 );

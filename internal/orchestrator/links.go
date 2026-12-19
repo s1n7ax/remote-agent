@@ -324,33 +324,17 @@ func holdNote(links []domain.TicketLink) string {
 	return "waiting on " + strings.Join(waits, "; ")
 }
 
-// held reports whether a ready ticket must wait for its dependencies, and
-// shows why on its card. A held ticket keeps its status and takes no run
-// slot; the first scheduler pass after its last dependency is done starts
-// it.
-func (o *Orchestrator) held(ctx context.Context, t domain.Ticket) (bool, error) {
+// held returns why a ready ticket must wait for its dependencies, or "" when
+// it may run. A held ticket keeps its status and takes no run slot; the
+// first scheduler pass after its last dependency is done starts it. The
+// reason is its wait reason, never written to the ticket.
+func (o *Orchestrator) held(ctx context.Context, t domain.Ticket) (string, error) {
 	if t.Kind == domain.KindJob {
-		return false, nil
+		return "", nil
 	}
 	links, err := o.st.TicketLinks(ctx, t.ID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	note := holdNote(links)
-	if note == "" {
-		return false, nil
-	}
-	if note != t.StatusNote {
-		_, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
-			if c.Status != domain.StatusReady || c.StatusNote == note {
-				return errUnchanged
-			}
-			c.StatusNote = note
-			return nil
-		})
-		if err != nil && !errors.Is(err, errUnchanged) {
-			return true, err
-		}
-	}
-	return true, nil
+	return holdNote(links), nil
 }

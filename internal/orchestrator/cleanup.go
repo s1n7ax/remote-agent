@@ -98,7 +98,7 @@ func (o *Orchestrator) cleanDisk(ctx context.Context) error {
 // for the next pass.
 func (o *Orchestrator) settleUnwatchedPulls(ctx context.Context) (freed bool, err error) {
 	ts, err := o.st.TicketsByStatus(ctx, domain.StatusBacklog, domain.StatusNeedsInput, domain.StatusReady,
-		domain.StatusWorking, domain.StatusWaiting, domain.StatusReadyForTesting, domain.StatusFailed)
+		domain.StatusWorking, domain.StatusWaiting, domain.StatusFailed)
 	if err != nil {
 		return false, err
 	}

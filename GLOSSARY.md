@@ -36,12 +36,16 @@ The /ship step a ticket is in: explore, design, build, ci, fix, verify, merged o
 _Avoid_: phase, step
 
 **Status**:
-Where a ticket sits on the board: backlog, needs input, ready, working, waiting, ready for testing, in review, done or failed.
+Where a ticket sits on the board: backlog, needs input, ready, working, waiting, in review, done or failed.
 _Avoid_: column, state
 
 **Waiting on you**:
 A ticket or job in needs input, in review or failed: the statuses where nothing moves until the user acts. Each project's count of them is kept per status and shown in that status's color.
 _Avoid_: blocked (a dependency blocks), attention needed, unread
+
+**Wait reason**:
+The note a ticket or job in Ready shows while its run has not started: the first thing stopping it (a restart, a dependency, a free run slot, the browser), with how long it has waited since it was queued.
+_Avoid_: hold note, blocker, queue status
 
 **Dependency**:
 A link saying one ticket may not run any stage until another ticket of the same project is done (its PR merged); "B depends on A", "A blocks B".
@@ -161,6 +165,10 @@ _Avoid_: external skill, third-party skill, vendored skill, remote skill
 **Built-in skills**:
 The skills and subagents that ship with the app, in this repository's `skills/` and `agents/` folders; runs get every one of them that neither the agent config repo nor an imported skill replaces by name.
 _Avoid_: seed skills, default skills, local skills
+
+**Browser**:
+The one browser the app shares across every project, which a verify run, a job's run or a design run with prototypes holds while it works, paused or not.
+_Avoid_: browser slot, Playwright (the tool that drives it)
 
 **Sandbox**:
 The bubblewrap jail one run executes in, seeing only its project directory.
