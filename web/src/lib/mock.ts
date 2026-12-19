@@ -8,6 +8,7 @@ import { progress } from './questions';
 import type {
   Account,
   Artifact,
+  CIWorkflow,
   Conversation,
   GitHubRepoGroup,
   GitHubToken,
@@ -85,6 +86,7 @@ const projects: Project[] = [
     runTimeoutMinutes: 0,
     managerChecks: true,
     managerCheckHours: 24,
+    ciWatch: true,
     createdAt: ago(60 * 24 * 9),
   },
   {
@@ -98,6 +100,7 @@ const projects: Project[] = [
     runTimeoutMinutes: 240,
     managerChecks: false,
     managerCheckHours: 24,
+    ciWatch: false,
     createdAt: ago(60 * 24 * 30),
   },
   {
@@ -111,6 +114,7 @@ const projects: Project[] = [
     runTimeoutMinutes: 0,
     managerChecks: false,
     managerCheckHours: 24,
+    ciWatch: false,
     createdAt: ago(60 * 24 * 40),
   },
 ];
@@ -220,6 +224,18 @@ const tickets: Ticket[] = [
     effort: 'medium',
     model: 'sonnet',
     spendUsd: 0,
+  }),
+  ticket({
+    id: 120,
+    title: 'daily',
+    idea: 'CI watch found that the GitHub Actions workflow **daily** (`.github/workflows/daily.yml`) failed on the default branch.\n\n- Run: https://github.com/s1n7ax/remote-agent/actions/runs/9001 (failure, started by schedule)\n- Failing jobs (1):\n  - flake-update (failure)\n\nFind the cause and fix it, so the workflow passes again.',
+    status: 'ready',
+    stage: 'design',
+    issue: 52,
+    origin: 'ci_watch',
+    ciWorkflowId: 2,
+    statusNote: 'CI watch: daily failed',
+    queuedAt: ago(3),
   }),
   ticket({ id: 103, title: 'Account usage bar in settings', status: 'backlog', stage: 'explore', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium' }),
   ticket({
@@ -667,6 +683,7 @@ const notify: Record<string, boolean> = {
   merged: false,
   github_token: true,
   skills_update: true,
+  ci_failure: true,
 };
 
 // ---------- event bus ----------
@@ -834,7 +851,7 @@ on('GET', '/api/state', (): AppState => ({
     }
     return w;
   }, {}),
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true },
   system,
   working: workingList(),
 }));
@@ -853,6 +870,7 @@ on('POST', '/api/projects', (_m, b) => {
     runTimeoutMinutes: 0,
     managerChecks: true,
     managerCheckHours: 24,
+    ciWatch: false,
     createdAt: new Date().toISOString(),
   };
   projects.push(p);
@@ -1118,6 +1136,19 @@ on('POST', '/api/tickets/(\\d+)/preview', (m, b) => {
 on('DELETE', '/api/preview', () => {
   preview = null;
   return { stopped: true };
+});
+const ciWorkflows: Record<number, CIWorkflow[]> = {
+  1: [
+    { id: 1, name: 'ci', path: '.github/workflows/ci.yml', scheduled: false, watched: false, custom: false },
+    { id: 2, name: 'daily', path: '.github/workflows/daily.yml', scheduled: true, watched: true, custom: false },
+  ],
+};
+on('GET', '/api/projects/(\\d+)/ci-watch', (m) => ({ workflows: ciWorkflows[+m[1]] ?? [] }));
+on('PUT', '/api/projects/(\\d+)/ci-watch/workflows/(\\d+)', (m, b) => {
+  const w = find(ciWorkflows[+m[1]] ?? [], (x) => x.id === +m[2], 'workflow');
+  w.watched = !!b.watch;
+  w.custom = true;
+  return { watch: w.watched };
 });
 on('GET', '/api/projects/(\\d+)/github', (m) => {
   const byPr: Record<string, number> = {};

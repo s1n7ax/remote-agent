@@ -1,6 +1,7 @@
 // Typed client for the remote-agent HTTP API (docs/architecture.md).
 
 import type {
+  CIWorkflow,
   Account,
   Answer,
   AnswerResult,
@@ -135,6 +136,9 @@ export const api = {
   deleteProject: (id: number) => call<Done<'deleted'>>('DELETE', `/api/projects/${id}`),
   deleteSummary: (id: number) => call<DeleteSummary>('GET', `/api/projects/${id}/delete-summary`),
   board: (projectId: number) => call<Board>('GET', `/api/projects/${projectId}/board`),
+  ciWorkflows: (projectId: number) => call<{ workflows: CIWorkflow[] }>('GET', `/api/projects/${projectId}/ci-watch`),
+  setCIWorkflow: (projectId: number, workflowId: number, watch: boolean) =>
+    call<{ watch: boolean }>('PUT', `/api/projects/${projectId}/ci-watch/workflows/${workflowId}`, { watch }),
 
   // tickets
   createTicket: (projectId: number, t: TicketInput) => call<Ticket>('POST', `/api/projects/${projectId}/tickets`, t),

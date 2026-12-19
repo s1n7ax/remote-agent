@@ -5,7 +5,7 @@
   import { now } from '../lib/now.svelte';
   import { waitNote } from '../lib/queue';
   import { defaultTab, href } from '../lib/router.svelte';
-  import type { Ticket } from '../lib/types';
+  import { CI_BADGE_TITLE, type Ticket } from '../lib/types';
 
   let { t }: { t: Ticket } = $props();
   const attention = $derived(t.status === 'needs_input');
@@ -20,6 +20,7 @@
   {/if}
   <h3>{t.title}</h3>
   <div class="meta">
+    {#if t.origin === 'ci_watch'}<span class="badge ci" title={CI_BADGE_TITLE}>CI</span>{/if}
     {#if t.wontDoAt}<span class="badge wontdo">won't do</span>{/if}
     <span class="badge">{t.kind === 'job' ? 'job' : t.stage}</span>
     {#if inQuestionLane(t)}<span class="badge lane" title={LANE_TITLE}>question lane</span>{/if}
