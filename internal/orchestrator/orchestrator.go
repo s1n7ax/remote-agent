@@ -380,6 +380,18 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 	})
 	waits := map[int64]string{}
 	defer func() { o.setWaits(ctx, waits) }()
+	// waitBrowser gives t the browser reason when its stage needs the
+	// browser and another run holds it.
+	waitBrowser := func(t domain.Ticket) bool {
+		if !usesBrowser(t) {
+			return false
+		}
+		held, h := o.browserHeld()
+		if held {
+			waits[t.ID] = browserNote(t, h)
+		}
+		return held
+	}
 	inLine := 0
 	for _, t := range ready {
 		if o.isActive(t.ID) || o.isDeleting(t.ProjectID) {
@@ -410,11 +422,8 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 			waits[t.ID] = slotNote(regular, limit, laneSize > 0 && isQuestionStage(t), inLine)
 			continue
 		}
-		if usesBrowser(t) {
-			if held, h := o.browserHeld(); held {
-				waits[t.ID] = browserNote(t, h)
-				continue
-			}
+		if waitBrowser(t) {
+			continue
 		}
 		started, err := o.startRun(ctx, t, "", inLane)
 		if err != nil {
@@ -435,10 +444,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		}
 		switch {
 		case !started:
-			// Another run took the browser since the check above.
-			if held, h := o.browserHeld(); held && usesBrowser(t) {
-				waits[t.ID] = browserNote(t, h)
-			}
+			waitBrowser(t) // another run may have taken it since the check above
 		case inLane:
 			lane++
 		default:
