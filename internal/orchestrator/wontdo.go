@@ -14,7 +14,8 @@ import (
 const wontDoMarker = "<!-- remote-agent:wont-do -->"
 
 // WontDo closes a ticket as won't do: it moves to done with its stage kept,
-// its open round is cancelled, an active run is stopped, and its issue
+// its open round is cancelled, an active run is stopped, its clone and
+// agent home are deleted (once the run has ended), and its issue
 // (as not planned) and open PR are closed on GitHub. The ticket row is saved
 // before GitHub is touched, so the CI poller never sees the closed PR on a
 // ticket it still watches. GitHub failures do not undo it; the status note
@@ -45,6 +46,8 @@ func (o *Orchestrator) WontDo(ctx context.Context, id int64, reason string) (dom
 	if pv := o.Preview(); pv != nil && pv.TicketID == id {
 		o.StopPreview()
 	}
+	// With a run still stopping, its end deletes them (watch).
+	o.freeWorkspace(ctx, t)
 
 	closedIssue, closedPR, problems := o.closeOnGitHub(ctx, t, reason)
 	marked := *t.WontDoAt

@@ -1,6 +1,6 @@
 # remote-agent
 
-A lightweight, self-hosted, mobile-first board for coding agents. You file an idea as a ticket. Agents (Claude Code on your Pro/Max subscriptions, or Pi through OpenRouter) work it through the `/ship` flow:
+A lightweight, self-hosted, mobile-first board for coding agents. You file an idea as a ticket. Agents (Claude Code on your Pro/Max subscriptions, or Pi on your ChatGPT plan or through OpenRouter) work it through the `/ship` flow:
 
 https://github.com/user-attachments/assets/fb9f5ded-ba3d-4c05-843d-5589b313c9e3
 
@@ -24,9 +24,10 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Add several subscription accounts.
   - On a usage limit, the run moves to the next account, or waits for the reset.
   - Runs use only the official `claude` CLI ([ADR 0001](docs/adr/0001-drive-the-official-claude-cli.md)).
-- **Pi via OpenRouter:**
-  - Pick the model and effort with one tap.
-  - Per-ticket and daily spend caps.
+- **Pi on your ChatGPT plan or OpenRouter:**
+  - Pick the model and effort with one tap; every Pi model names its platform, the ChatGPT plan or OpenRouter.
+  - ChatGPT accounts are added from your phone in Settings and rotate like Claude accounts; at their usage limit the ticket waits for the reset ([ADR 0017](docs/adr/0017-pi-uses-the-chatgpt-plan-not-the-codex-cli.md)).
+  - Per-ticket and daily spend caps for OpenRouter.
 - **Live runs:** stream the log, send a message, pause, resume, stop.
 - **Skills:**
   - Taken from one GitHub repo you set in Settings (the Agent config repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).

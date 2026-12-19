@@ -30,7 +30,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/s1n7ax/remote-agent/internal/agent"
 	"github.com/s1n7ax/remote-agent/internal/agent/proc"
@@ -215,6 +219,9 @@ func (p *parser) messageEnd(m *piMessage) []agent.Event {
 			p.lastErr = "model call failed"
 		}
 		evs = append(evs, logEv(domain.EventError, p.lastErr, nil))
+		if lim := usageLimit(p.lastErr); lim != nil {
+			evs = append(evs, agent.Event{Limit: lim})
+		}
 	default:
 		p.lastErr = ""
 	}
@@ -222,6 +229,47 @@ func (p *parser) messageEnd(m *piMessage) []agent.Event {
 		evs = append(evs, agent.Event{Cost: m.Usage.Cost.Total})
 	}
 	return evs
+}
+
+// usageLimitCodes are the errors Sign in with ChatGPT answers with when the
+// ChatGPT plan's usage limit, or the weekly limit the user set for Pi in
+// ChatGPT's settings, is reached; the second is a ChatGPT Business
+// workspace's per-user limit. pi does not retry them (pi-ai 1.6.0
+// utils/retry.ts, api/openai-responses.ts).
+var usageLimitCodes = []string{
+	"subscription_sharing_usage_limit_exceeded",
+	"subscription_sharing_workplace_individual_usage_limit_exceeded",
+}
+
+// resetsAt finds a reset time in a limit error, when OpenAI sends one: a
+// Unix time ("resets_at") or seconds from now ("resets_in_seconds").
+var resetsAt = regexp.MustCompile(`"?(resets_at|resets_in_seconds)"?\s*[:=]\s*"?(\d+)`)
+
+// maxReset bounds a reset time read from a limit error: a ChatGPT plan's
+// limits, and the weekly limit set for Pi, reset within a week, so a later
+// time is a misread (milliseconds, another field) and is ignored.
+const maxReset = 8 * 24 * time.Hour
+
+// usageLimit returns the limit a failed model call reports, or nil. Its
+// ResetsAt is zero when the error does not say (or says something
+// implausible); the app then tries the account again after an hour.
+func usageLimit(msg string) *agent.Limit {
+	if !slices.ContainsFunc(usageLimitCodes, func(code string) bool { return strings.Contains(msg, code) }) {
+		return nil
+	}
+	lim := &agent.Limit{Type: "chatgpt"}
+	if m := resetsAt.FindStringSubmatch(msg); m != nil {
+		n, _ := strconv.ParseInt(m[2], 10, 64)
+		now := time.Now()
+		at := time.Unix(n, 0)
+		if m[1] == "resets_in_seconds" && n < int64(maxReset/time.Second) {
+			at = now.Add(time.Duration(n) * time.Second)
+		}
+		if at.After(now) && at.Before(now.Add(maxReset)) {
+			lim.ResetsAt = at.UTC()
+		}
+	}
+	return lim
 }
 
 // runErr is the run's error once it settled.

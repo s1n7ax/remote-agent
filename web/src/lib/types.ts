@@ -290,13 +290,19 @@ export interface RunEvent {
   createdAt: string;
 }
 
+/** Which subscription an account logs in to: Claude runs use Claude accounts, Pi runs on the ChatGPT plan use ChatGPT accounts. */
+export type AccountKind = 'claude' | 'chatgpt';
+
 export interface Account {
   id: number;
+  kind: AccountKind;
   label: string;
   priority: number;
   exhaustedTill?: string;
   warning: boolean;
   utilization: number;
+  /** The provider rejected the account's sign-in (revoked, or signed out); runs skip it until the user signs in again. */
+  needsSignIn: boolean;
   createdAt: string;
 }
 
@@ -408,8 +414,19 @@ export interface Settings {
   spentTodayUsd: number;
   openrouterConfigured: boolean;
   piModels: string[] | null;
+  /** The ChatGPT-plan model chips (OpenAI model ids) set through the settings API; null when the app's own list is used. */
+  chatgptModels: string[] | null;
   /** The Agent config repo ("owner/name"); empty when runs use the built-in skills. */
   skillsRepo: string;
+}
+
+/** A started ChatGPT sign-in: open `url`, approve in ChatGPT, and paste the address the browser lands on before `expiresAt`. */
+export interface ChatGPTSignIn {
+  id: string;
+  url: string;
+  expiresAt: string;
+  /** The account whose sign-in it replaces; absent when it adds an account. */
+  accountId?: number;
 }
 
 /** The running live prototype preview (one at a time). */
@@ -686,6 +703,8 @@ export interface SettingsPatch {
   dailyCapUsd?: number;
   ticketCapUsd?: number;
   piModels?: string[];
+  /** Replaces the ChatGPT-plan model chips (OpenAI model ids); [] goes back to the app's own list. */
+  chatgptModels?: string[];
   /** Sets the Agent config repo; "" goes back to the built-in skills. */
   skillsRepo?: string;
   /** Sets the parallel-run limit (1–20); 0 goes back to the server configuration's. */

@@ -5,7 +5,7 @@ A self-hosted board where coding agents work tickets through the /ship flow whil
 ## Work
 
 **Project**:
-A GitHub repository registered on the board, with its own checkout and agent home.
+A GitHub repository registered on the board, with its own clone of the repository on the server, from which every ticket clone is made.
 _Avoid_: repo (when meaning the board entry), workspace
 
 **Board**:
@@ -59,6 +59,14 @@ _Avoid_: blocker, prerequisite, parent
 A two-way link between two tickets of the same project that is only a cross-reference and never holds either back.
 _Avoid_: linked issue, see-also
 
+**Ticket clone**:
+A ticket's own copy of its project's repository on the server, which its runs work in; the app deletes it once the ticket no longer needs it, and only what was pushed to GitHub outlives it.
+_Avoid_: worktree, workspace, checkout (when meaning the folder on the server)
+
+**Agent home**:
+The home folder a ticket's runs get on the server, holding their caches, installed packages and agent transcripts; it is deleted together with the ticket clone.
+_Avoid_: home dir, sandbox home
+
 **Won't do**:
 A ticket the user closed from the board without building it; it sits in Done, labelled won't do, until it is reopened.
 _Avoid_: cancelled, rejected, wontfix, abandoned
@@ -95,11 +103,11 @@ The one list, opened from the header's “N working” count, of every run worki
 _Avoid_: activity feed, run list, agents page, dashboard
 
 **Account**:
-A Claude Pro/Max subscription login the app rotates between when one hits its usage limit.
-_Avoid_: profile, credential
+A subscription login the app runs agents on and rotates between when one hits its usage limit: a Claude account (a Claude Pro/Max subscription) for Claude runs, or a ChatGPT account (a ChatGPT plan) for Pi runs on the ChatGPT plan.
+_Avoid_: profile, credential, login
 
 **Usage limit**:
-The point where a Claude account's subscription quota is exhausted until its reset time.
+The point where an account's subscription quota, or a limit the user set on it, is exhausted until it resets.
 _Avoid_: rate limit (for the subscription quota), throttle
 
 **Parallel-run limit**:
@@ -117,6 +125,14 @@ _Avoid_: VIP slot, VIP agent, requirement lane, reserved slot
 **Spend cap**:
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
+
+**Platform**:
+Where a Pi run's model is served and paid for: the ChatGPT plan, on a ChatGPT account's included usage, or OpenRouter, billed per token. Every Pi model the user picks names its platform.
+_Avoid_: provider (Pi's word), backend, route
+
+**Model picker**:
+The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan and OpenRouter, then that platform's models, then the effort, so each platform is named once.
+_Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
 A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything itself.
@@ -192,3 +208,9 @@ _Avoid_: PAT, credential, key
 **Owner**:
 The GitHub user or organization a repository belongs to, the part before the slash in `owner/name`; it decides which GitHub token a project uses.
 _Avoid_: org (when it may be the user), account (see Account)
+
+## Server
+
+**App version**:
+One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
+_Avoid_: generation (Nix's word for it), release, build, deployment

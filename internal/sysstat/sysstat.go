@@ -23,7 +23,7 @@ type Sample struct {
 	DiskTotal *uint64 `json:"diskTotal"` // that file system's size in bytes
 }
 
-// Sampler reads CPU and RAM every 10 s and the disk once a day,
+// Sampler reads CPU and RAM every 10 s and the disk every hour,
 // keeps the latest sample and hands each new one to Publish.
 type Sampler struct {
 	Dir     string       // the directory whose file system is measured
@@ -32,7 +32,7 @@ type Sampler struct {
 
 	// Set only by tests.
 	interval     time.Duration // CPU and RAM; 10 s when zero
-	diskInterval time.Duration // disk; 24 h when zero
+	diskInterval time.Duration // disk; defaultDiskInterval when zero
 	procStat     string        // default /proc/stat
 	procMeminfo  string        // default /proc/meminfo
 	statfs       func(dir string) (used, total uint64, err error)
@@ -50,16 +50,30 @@ func (s *Sampler) Latest() Sample {
 	return s.latest
 }
 
-// Run samples until ctx ends: the disk and a first CPU reading at once, then
-// CPU and RAM every 10 s and the disk every 24 h.
-func (s *Sampler) Run(ctx context.Context) {
-	interval, diskInterval := s.interval, s.diskInterval
+// Default sampling intervals. The disk is read every hour so the header
+// shows space freed outside the app (the Nix store clean-up after a deploy)
+// within the hour; a statfs call costs nothing.
+const (
+	defaultInterval     = 10 * time.Second
+	defaultDiskInterval = time.Hour
+)
+
+// intervals returns how often CPU and RAM, and the disk, are read.
+func (s *Sampler) intervals() (interval, diskInterval time.Duration) {
+	interval, diskInterval = s.interval, s.diskInterval
 	if interval <= 0 {
-		interval = 10 * time.Second
+		interval = defaultInterval
 	}
 	if diskInterval <= 0 {
-		diskInterval = 24 * time.Hour
+		diskInterval = defaultDiskInterval
 	}
+	return interval, diskInterval
+}
+
+// Run samples until ctx ends: the disk and a first CPU reading at once, then
+// CPU and RAM every 10 s and the disk every hour.
+func (s *Sampler) Run(ctx context.Context) {
+	interval, diskInterval := s.intervals()
 	s.readDisk()
 	s.tick()
 	t := time.NewTicker(interval)
@@ -102,6 +116,15 @@ func (s *Sampler) tick() {
 	s.mu.Unlock()
 	if s.Publish != nil {
 		s.Publish(sample)
+	}
+}
+
+// RefreshDisk reads the disk now, outside the hourly reading, and publishes
+// the new sample: called after the app deleted files.
+func (s *Sampler) RefreshDisk() {
+	s.readDisk()
+	if s.Publish != nil {
+		s.Publish(s.Latest())
 	}
 }
 

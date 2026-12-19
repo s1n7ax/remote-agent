@@ -7,6 +7,7 @@ import type {
   AppState,
   BenchmarkResult,
   Board,
+  ChatGPTSignIn,
   Conversation,
   ConversationDetail,
   ConversationInput,
@@ -210,6 +211,11 @@ export const api = {
   patchAccount: (id: number, p: { label?: string; priority?: number; clearLimited?: boolean }) =>
     call<Account>('PATCH', `/api/accounts/${id}`, p),
   deleteAccount: (id: number) => call<Done<'deleted'>>('DELETE', `/api/accounts/${id}`),
+  /** Starts adding a ChatGPT account, or (accountId) signing one in again. */
+  chatgptSignIn: (accountId?: number) => call<ChatGPTSignIn>('POST', '/api/accounts/chatgpt/signin', accountId ? { accountId } : {}),
+  /** Completes a ChatGPT sign-in with the address the browser landed on. */
+  finishChatGPTSignIn: (id: string, address: string, label: string) =>
+    call<Account>('POST', `/api/accounts/chatgpt/signin/${encodeURIComponent(id)}`, { address, label }),
 
   // GitHub tokens
   githubTokens: () => call<GitHubToken[]>('GET', '/api/github/tokens'),

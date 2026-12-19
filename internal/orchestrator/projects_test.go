@@ -45,6 +45,8 @@ func TestDeleteProject(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "home", "escape")); err != nil {
 		t.Fatal(err)
 	}
+	// Read-only folders (Go's module cache) are deleted too.
+	h.plantReadOnly(backlog.ID)
 
 	sum, err := h.o.DeleteSummary(h.ctx, h.project.ID)
 	if err != nil {

@@ -39,8 +39,11 @@ type Options struct {
 	Runners  map[domain.AgentKind]agent.Runner
 	Notifier Notifier
 	Skills   Skills
-	Bus      *Bus
-	Log      *slog.Logger
+	// ChatGPT hands out ChatGPT accounts' access tokens; without it, Pi
+	// runs on the ChatGPT plan cannot start.
+	ChatGPT ChatGPT
+	Bus     *Bus
+	Log     *slog.Logger
 	// Now is the clock; tests replace it.
 	Now func() time.Time
 	// Sandbox wraps a command so it sees only the read-write dirs rw, the
@@ -58,6 +61,12 @@ type Options struct {
 	// RunTimeout stops a run that takes longer, unless its project sets
 	// its own (default: the config's runTimeoutMinutes).
 	RunTimeout time.Duration
+	// CleanupEvery is how often the disk cleanup runs after the one at
+	// start-up (default 1h); negative turns it off (tests).
+	CleanupEvery time.Duration
+	// DiskFreed is called after a cleanup deleted something, so the disk
+	// reading can be refreshed; may be nil.
+	DiskFreed func()
 }
 
 // RunInfo describes a starting run to the MCP server.
@@ -80,6 +89,7 @@ type Orchestrator struct {
 	runners  map[domain.AgentKind]agent.Runner
 	notifier Notifier
 	skills   Skills
+	chatgpt  ChatGPT
 	bus      *Bus
 	log      *slog.Logger
 	now      func() time.Time
@@ -90,6 +100,9 @@ type Orchestrator struct {
 	register func(RunInfo) (string, error)
 	revoke   func(string)
 	prev     preview
+
+	cleanupEvery time.Duration
+	diskFreed    func()
 
 	kick    chan struct{}
 	browser chan struct{} // one slot: runs that drive a browser
@@ -110,6 +123,11 @@ type Orchestrator struct {
 	byRun    map[int64]*activeRun
 	starting map[int64]bool // conversations whose reply is starting
 	deleting map[int64]bool // projects being deleted: nothing new starts
+	// preparing marks tickets inside startRun, before they are active.
+	preparing map[int64]bool
+	// cleaning marks tickets whose folders freeWorkspace is deleting:
+	// no run or preview of them starts meanwhile.
+	cleaning map[int64]bool
 	// launching counts, by project, the runs inside startRun: they write
 	// into the project's folder before they are active.
 	launching map[int64]int
@@ -142,6 +160,9 @@ func New(o Options) *Orchestrator {
 	if o.RunTimeout <= 0 {
 		o.RunTimeout = 120 * time.Minute
 	}
+	if o.CleanupEvery == 0 {
+		o.CleanupEvery = defaultCleanupEvery
+	}
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
@@ -150,14 +171,17 @@ func New(o Options) *Orchestrator {
 	}
 	return &Orchestrator{
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
-		skills: o.Skills, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
+		skills: o.Skills, chatgpt: o.ChatGPT, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke,
+		cleanupEvery: o.CleanupEvery, diskFreed: o.DiskFreed,
 		kick:      make(chan struct{}, 1),
 		browser:   make(chan struct{}, 1),
 		active:    map[int64]*activeRun{},
 		byRun:     map[int64]*activeRun{},
 		starting:  map[int64]bool{},
 		deleting:  map[int64]bool{},
+		preparing: map[int64]bool{},
+		cleaning:  map[int64]bool{},
 		launching: map[int64]int{},
 		lastCI:    map[int64]time.Time{},
 		repoMu:    map[int64]*sync.Mutex{},
@@ -188,6 +212,13 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 	o.mu.Lock()
 	o.runCtx = ctx
 	o.mu.Unlock()
+	if o.cleanupEvery > 0 {
+		o.wg.Add(1)
+		go func() {
+			defer o.wg.Done()
+			o.cleanLoop(ctx)
+		}()
+	}
 	t := time.NewTicker(o.tick)
 	defer t.Stop()
 	for {
@@ -224,6 +255,9 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 		run.Unpause(fin)
 		if err := o.st.UpdateRun(ctx, run); err != nil {
 			return err
+		}
+		if domain.OnChatGPT(run.Agent, run.Model) {
+			o.dropStaleChatGPT(ctx, run)
 		}
 		_, err = o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
 			if t.Status != domain.StatusWorking {
