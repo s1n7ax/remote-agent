@@ -128,6 +128,9 @@ type Orchestrator struct {
 	// into the project's folder before they are active.
 	launching map[int64]int
 	draining  bool
+	// waits holds, by ticket id, the wait reason the last scheduler pass
+	// found for each ready ticket that did not start.
+	waits map[int64]string
 	// runCtx is Run's context: runs the API starts (Manager replies) live
 	// on it, not on the request that asked.
 	runCtx context.Context
@@ -179,6 +182,7 @@ func New(o Options) *Orchestrator {
 		preparing: map[int64]bool{},
 		cleaning:  map[int64]bool{},
 		launching: map[int64]int{},
+		waits:     map[int64]string{},
 		lastCI:    map[int64]time.Time{},
 		repoMu:    map[int64]*sync.Mutex{},
 	}
@@ -349,9 +353,11 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 }
 
 // startReady starts runs for ready tickets while slots are free. Question
-// stages (explore, design) go before the other stages, each group oldest
-// first; a question stage takes a regular slot when one is free and the
-// question lane only when every regular slot is busy.
+// stages (explore, design) go before the other stages, each group in the
+// order it was queued; a question stage takes a regular slot when one is
+// free and the question lane only when every regular slot is busy. Every
+// ready ticket that does not start gets its wait reason, found in the same
+// order: the restart drain, a dependency, a free run slot, the browser.
 func (o *Orchestrator) startReady(ctx context.Context) error {
 	limit := o.parallelLimit(ctx)
 	laneSize := o.questionLane(ctx)
@@ -359,11 +365,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 	draining := o.draining
 	regular, lane := o.slotsUsedLocked()
 	o.mu.Unlock()
-	if draining {
-		return nil
-	}
-	free, laneFree := limit-regular, laneSize-lane
-	ready, err := o.st.TicketsByStatus(ctx, domain.StatusReady, domain.StatusReadyForTesting)
+	ready, err := o.st.QueuedTickets(ctx)
 	if err != nil {
 		return err
 	}
@@ -376,25 +378,43 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		}
 		return 1
 	})
-	// Every ready ticket's hold is checked, slot or not, so a held card
-	// says what it waits on even while all slots are busy.
+	waits := map[int64]string{}
+	defer func() { o.setWaits(ctx, waits) }()
+	inLine := 0
 	for _, t := range ready {
 		if o.isActive(t.ID) || o.isDeleting(t.ProjectID) {
 			continue
 		}
-		if held, err := o.held(ctx, t); err != nil || held {
-			if err != nil {
-				o.log.Error("check dependencies", "ticket", t.ID, "err", err)
-			}
+		if draining {
+			waits[t.ID] = drainNote
+			continue
+		}
+		// Every ready ticket's hold is checked, slot or not, so a held card
+		// says what it waits on even while all slots are busy.
+		hold, err := o.held(ctx, t)
+		if err != nil {
+			o.log.Error("check dependencies", "ticket", t.ID, "err", err)
+			continue
+		}
+		if hold != "" {
+			waits[t.ID] = hold
 			continue
 		}
 		inLane := false
 		switch {
-		case free > 0:
-		case laneFree > 0 && isQuestionStage(t):
+		case regular < limit:
+		case lane < laneSize && isQuestionStage(t):
 			inLane = true
 		default:
+			inLine++
+			waits[t.ID] = slotNote(regular, limit, laneSize > 0 && isQuestionStage(t), inLine)
 			continue
+		}
+		if usesBrowser(t) {
+			if held, h := o.browserHeld(); held {
+				waits[t.ID] = browserNote(t, h)
+				continue
+			}
 		}
 		started, err := o.startRun(ctx, t, "", inLane)
 		if err != nil {
@@ -415,10 +435,14 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		}
 		switch {
 		case !started:
+			// Another run took the browser since the check above.
+			if held, h := o.browserHeld(); held && usesBrowser(t) {
+				waits[t.ID] = browserNote(t, h)
+			}
 		case inLane:
-			laneFree--
+			lane++
 		default:
-			free--
+			regular++
 		}
 	}
 	return nil
@@ -496,6 +520,7 @@ func (o *Orchestrator) save(ctx context.Context, t *domain.Ticket) error {
 	if err := o.st.UpdateTicket(ctx, t); err != nil {
 		return err
 	}
+	t.Wait = o.WaitFor(*t)
 	typ := "ticket"
 	if isConversation(*t) {
 		typ = "conversation"

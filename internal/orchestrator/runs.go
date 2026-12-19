@@ -804,6 +804,9 @@ func (o *Orchestrator) signal(ctx context.Context, ticketID int64, sig syscall.S
 		ar.run.Unpause(o.now())
 		o.event(ctx, ar, domain.EventSystem, "resumed")
 	}
+	if ar.browser {
+		o.Kick() // the browser's waiters say whether its run is paused
+	}
 	return o.saveRun(ctx, ar)
 }
 

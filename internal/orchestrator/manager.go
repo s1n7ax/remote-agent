@@ -972,7 +972,7 @@ const checkInstructions = `Check this project's board for problems the user shou
 
 Look for:
 - a ticket failed for more than 24 hours (status failed, updatedAt older than 24 hours);
-- a ticket stuck: working, waiting, ready or ready_for_testing with no update for more than 24 hours;
+- a ticket stuck: working, waiting or ready with no update for more than 24 hours;
 - a ticket going round fix after fix: on its second fix round, or failed after its fix rounds;
 - a PR in review (status in_review) whose CI is red or that has a merge conflict (ci_status: a failing check, or mergeable state "dirty");
 - two open tickets that describe the same work (duplicates: compare their titles, ideas and requirements);
