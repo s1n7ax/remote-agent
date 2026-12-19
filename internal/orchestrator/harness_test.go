@@ -583,6 +583,8 @@ func newHarness(t *testing.T, opts ...harnessOpt) *harness {
 		},
 		Tick:   10 * time.Millisecond,
 		CIPoll: 5 * time.Millisecond,
+		// Tests that plant folders call cleanDisk themselves.
+		CleanupEvery: -1,
 	}
 	for _, f := range opts {
 		f(h, &o)

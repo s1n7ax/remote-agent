@@ -62,6 +62,8 @@ var addedColumns = []struct{ table, column, def string }{
 	{"projects", "manager_check_hours", "INTEGER NOT NULL DEFAULT 24"},
 	{"runs", "paused_ms", "INTEGER NOT NULL DEFAULT 0"},
 	{"runs", "paused_at", "TIMESTAMP"},
+	{"accounts", "kind", "TEXT NOT NULL DEFAULT 'claude'"},
+	{"accounts", "needs_signin", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 // addColumns adds every column of addedColumns that its table lacks, and

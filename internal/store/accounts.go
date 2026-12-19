@@ -8,21 +8,26 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
-const accountCols = `id, label, priority, exhausted_till, warning, utilization, created_at`
+const accountCols = `id, kind, label, priority, exhausted_till, warning, utilization, needs_signin, created_at`
 
 func scanAccount(r interface{ Scan(...any) error }) (domain.Account, error) {
 	var a domain.Account
 	var till sql.NullTime
-	err := r.Scan(&a.ID, &a.Label, &a.Priority, &till, &a.Warning, &a.Utilization, &a.CreatedAt)
+	err := r.Scan(&a.ID, &a.Kind, &a.Label, &a.Priority, &till, &a.Warning, &a.Utilization, &a.NeedsSignIn, &a.CreatedAt)
 	a.ExhaustedTill = timePtr(till)
 	return a, err
 }
 
-// CreateAccount stores a Claude account with its token.
+// CreateAccount stores an account with its token: a Claude account's
+// subscription token, or a ChatGPT account's credential. An account with no
+// kind is a Claude account.
 func (s *Store) CreateAccount(ctx context.Context, a domain.Account, token string) (domain.Account, error) {
 	a.CreatedAt = now()
-	res, err := s.db.ExecContext(ctx, `INSERT INTO accounts(label, token, priority, created_at) VALUES(?,?,?,?)`,
-		a.Label, token, a.Priority, a.CreatedAt)
+	if a.Kind == "" {
+		a.Kind = domain.AccountClaude
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO accounts(kind, label, token, priority, created_at) VALUES(?,?,?,?,?)`,
+		a.Kind, a.Label, token, a.Priority, a.CreatedAt)
 	if err != nil {
 		return a, fmt.Errorf("create account: %w", err)
 	}
@@ -30,9 +35,18 @@ func (s *Store) CreateAccount(ctx context.Context, a domain.Account, token strin
 	return a, nil
 }
 
-// Accounts lists accounts by priority (lowest number first).
+// Accounts lists accounts of every kind by priority (lowest number first).
 func (s *Store) Accounts(ctx context.Context) ([]domain.Account, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+accountCols+` FROM accounts ORDER BY priority, id`)
+	return s.accounts(ctx, `SELECT `+accountCols+` FROM accounts ORDER BY priority, id`)
+}
+
+// AccountsOf lists the accounts of one kind by priority.
+func (s *Store) AccountsOf(ctx context.Context, kind domain.AccountKind) ([]domain.Account, error) {
+	return s.accounts(ctx, `SELECT `+accountCols+` FROM accounts WHERE kind = ? ORDER BY priority, id`, kind)
+}
+
+func (s *Store) accounts(ctx context.Context, query string, args ...any) ([]domain.Account, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list accounts: %w", err)
 	}
@@ -66,7 +80,31 @@ func (s *Store) AccountToken(ctx context.Context, id int64) (string, error) {
 	return tok, nil
 }
 
-// UpdateAccount writes an account's label, priority and usage state.
+// SetAccountToken replaces an account's token and clears its need for a new
+// sign-in: a ChatGPT account's refreshed or newly signed-in credential.
+func (s *Store) SetAccountToken(ctx context.Context, id int64, token string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE accounts SET token = ?, needs_signin = 0 WHERE id = ?`, token, id)
+	if err != nil {
+		return fmt.Errorf("update account token: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("account: %w", ErrNotFound)
+	}
+	return nil
+}
+
+// MarkAccountNeedsSignIn records that the provider rejected an account's
+// sign-in; SetAccountToken clears it.
+func (s *Store) MarkAccountNeedsSignIn(ctx context.Context, id int64) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE accounts SET needs_signin = 1 WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("mark account: %w", err)
+	}
+	return nil
+}
+
+// UpdateAccount writes an account's label, priority and usage state; its
+// token and its need for a new sign-in change only through SetAccountToken
+// and MarkAccountNeedsSignIn.
 func (s *Store) UpdateAccount(ctx context.Context, a domain.Account) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE accounts SET label=?, priority=?, exhausted_till=?, warning=?, utilization=? WHERE id=?`,
 		a.Label, a.Priority, nullTime(a.ExhaustedTill), a.Warning, a.Utilization, a.ID)

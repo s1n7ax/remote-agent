@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s1n7ax/remote-agent/internal/chatgpt"
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/skills"
@@ -40,13 +41,15 @@ type GitHubTokens interface {
 
 // Server holds the API's dependencies.
 type Server struct {
-	Orch    *orchestrator.Orchestrator
-	Store   *store.Store
-	GitHub  orchestrator.GitHub
-	Tokens  GitHubTokens
-	Skills  *skills.Manager
-	Bench   *skills.Bench
-	Push    Push
+	Orch   *orchestrator.Orchestrator
+	Store  *store.Store
+	GitHub orchestrator.GitHub
+	Tokens GitHubTokens
+	Skills *skills.Manager
+	Bench  *skills.Bench
+	Push   Push
+	// ChatGPT signs ChatGPT accounts in.
+	ChatGPT *chatgpt.Service
 	Auth    *Auth
 	SPA     fs.FS // the built frontend (index.html at its root)
 	Log     *slog.Logger
@@ -136,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/accounts", s.createAccount)
 	h("PATCH /api/accounts/{aid}", s.patchAccount)
 	h("DELETE /api/accounts/{aid}", s.deleteAccount)
+	h("POST /api/accounts/chatgpt/signin", s.beginChatGPTSignIn)
+	h("POST /api/accounts/chatgpt/signin/{sid}", s.finishChatGPTSignIn)
 	h("GET /api/github/tokens", s.listGitHubTokens)
 	h("POST /api/github/tokens", s.addGitHubToken)
 	h("DELETE /api/github/tokens/{tid}", s.deleteGitHubToken)
@@ -222,7 +227,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = he.code
 	case errors.Is(err, store.ErrNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid):
+	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, chatgpt.ErrInvalid):
 		code = http.StatusBadRequest
 	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrStarted):
 		code = http.StatusConflict

@@ -119,7 +119,11 @@ CREATE TABLE IF NOT EXISTS accounts (
 	exhausted_till TIMESTAMP,
 	warning INTEGER NOT NULL DEFAULT 0,
 	utilization REAL NOT NULL DEFAULT 0,
-	created_at TIMESTAMP NOT NULL
+	created_at TIMESTAMP NOT NULL,
+	-- claude | chatgpt. A chatgpt account's token is its Sign in with
+	-- ChatGPT credential as JSON (store.ChatGPTCredential).
+	kind TEXT NOT NULL DEFAULT 'claude',
+	needs_signin INTEGER NOT NULL DEFAULT 0
 );
 
 -- GitHub tokens (ADR 0009). token_hash finds a token already stored.

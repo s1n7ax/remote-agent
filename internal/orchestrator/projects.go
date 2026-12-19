@@ -160,11 +160,11 @@ func (o *Orchestrator) DeleteProject(ctx context.Context, id int64) error {
 
 // removeProjectFolder deletes projects/<name>, which the agents could write
 // into, through an os.Root on projects/: a planted symlink is unlinked, not
-// followed.
+// followed, and read-only folders in it are deleted too.
 func (o *Orchestrator) removeProjectFolder(name string) {
 	root, err := os.OpenRoot(o.cfg.Path("projects"))
 	if err == nil {
-		err = root.RemoveAll(name)
+		err = removeAllIn(root, name)
 		_ = root.Close()
 	}
 	if err != nil {

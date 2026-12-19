@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,19 +45,47 @@ func (s *Server) drain(w http.ResponseWriter, r *http.Request) error {
 	return s.idle(w, r)
 }
 
-// Model choices shown as one-tap chips. Pi models are OpenRouter ids.
+// Model choices shown as one-tap chips. The Pi chips here are OpenRouter
+// ids; the ChatGPT-plan chips follow them (piModels).
 var models = map[domain.AgentKind][]string{
 	domain.AgentClaude: {"opus", "sonnet", "haiku", "fable"},
 	domain.AgentPi:     {"anthropic/claude-sonnet-latest", "deepseek/deepseek-v4.1-flash", "openai/gpt-5.5", "google/gemini-3-pro"},
 }
+
+// chatgptModels are the default ChatGPT-plan chips: OpenAI model ids from
+// pi's openai catalog (pi 1.6.0). gpt-5.5 is also an OpenRouter chip, so
+// the two platforms show side by side.
+var chatgptModels = []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.5"}
 
 var efforts = map[domain.AgentKind][]string{
 	domain.AgentClaude: {"low", "medium", "high", "xhigh", "max"},
 	domain.AgentPi:     {"off", "low", "medium", "high", "xhigh"},
 }
 
-// SettingPiModels holds a comma-separated override of the pi model chips.
+// SettingPiModels holds a comma-separated override of the pi model chips
+// on OpenRouter.
 const SettingPiModels = "pi_models"
+
+// SettingChatGPTModels holds a comma-separated override of the pi model
+// chips on the ChatGPT plan, as OpenAI model ids.
+const SettingChatGPTModels = "chatgpt_models"
+
+// piModels are the Pi chips as model values (domain.PiModel): the
+// OpenRouter ids, then the ChatGPT-plan models as "chatgpt/<id>". Each list
+// is its setting when set, else the default.
+func (s *Server) piModels(ctx context.Context) []string {
+	list := func(key string, def []string) []string {
+		if v, found, _ := s.Store.Setting(ctx, key); found && strings.TrimSpace(v) != "" {
+			return splitList(v)
+		}
+		return def
+	}
+	out := slices.Clone(list(SettingPiModels, models[domain.AgentPi]))
+	for _, id := range list(SettingChatGPTModels, chatgptModels) {
+		out = append(out, domain.ChatGPTModelPrefix+id)
+	}
+	return out
+}
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
@@ -78,10 +107,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	m := map[domain.AgentKind][]string{domain.AgentClaude: models[domain.AgentClaude], domain.AgentPi: models[domain.AgentPi]}
-	if v, found, _ := s.Store.Setting(ctx, SettingPiModels); found && strings.TrimSpace(v) != "" {
-		m[domain.AgentPi] = splitList(v)
-	}
+	m := map[domain.AgentKind][]string{domain.AgentClaude: models[domain.AgentClaude], domain.AgentPi: s.piModels(ctx)}
 	waiting, err := waitingOnYou(ctx, s.Store)
 	if err != nil {
 		return err
@@ -871,12 +897,47 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) error {
 	if strings.HasPrefix(in.Token, "sk-ant-api") {
 		return badRequest("that is an API key; paste the subscription token from `claude setup-token`")
 	}
-	a, err := s.Store.CreateAccount(r.Context(), domain.Account{Label: in.Label, Priority: in.Priority}, in.Token)
+	a, err := s.Store.CreateAccount(r.Context(), domain.Account{Kind: domain.AccountClaude, Label: in.Label, Priority: in.Priority}, in.Token)
 	if err != nil {
 		return err
 	}
 	s.Orch.Kick()
 	return created(w, a)
+}
+
+// beginChatGPTSignIn starts adding a ChatGPT account, or signing an account
+// that needs it in again: the link the user opens on their phone.
+func (s *Server) beginChatGPTSignIn(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		AccountID int64 `json:"accountId"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	si, err := s.ChatGPT.Begin(r.Context(), in.AccountID)
+	if err != nil {
+		return err
+	}
+	return ok(w, si)
+}
+
+// finishChatGPTSignIn completes a sign-in with the address the browser
+// landed on; a wrong, expired or foreign address adds nothing and says what
+// to do.
+func (s *Server) finishChatGPTSignIn(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Address string `json:"address"`
+		Label   string `json:"label"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	a, err := s.ChatGPT.Finish(r.Context(), r.PathValue("sid"), in.Address, in.Label)
+	if err != nil {
+		return err
+	}
+	s.Orch.Kick()
+	return ok(w, a)
 }
 
 func (s *Server) patchAccount(w http.ResponseWriter, r *http.Request) error {
@@ -978,6 +1039,9 @@ type Settings struct {
 	SpentTodayUSD          float64  `json:"spentTodayUsd"`
 	OpenRouterConfigured   bool     `json:"openrouterConfigured"`
 	PiModels               []string `json:"piModels"`
+	// ChatGPTModels overrides the ChatGPT-plan chips (OpenAI model ids);
+	// null when the app's own list is used.
+	ChatGPTModels []string `json:"chatgptModels"`
 	// QuestionLaneRuns is how many explore and design runs may work on top
 	// of the parallel-run limit; 0 means the question lane is off.
 	QuestionLaneRuns int `json:"questionLaneRuns"`
@@ -1015,6 +1079,9 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 	if v, found, _ := s.Store.Setting(ctx, SettingPiModels); found {
 		st.PiModels = splitList(v)
 	}
+	if v, found, _ := s.Store.Setting(ctx, SettingChatGPTModels); found {
+		st.ChatGPTModels = splitList(v)
+	}
 	st.SkillsRepo, _, err = s.Store.Setting(ctx, skills.SettingRepo)
 	return st, err
 }
@@ -1042,7 +1109,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		DailyCapUSD  *float64 `json:"dailyCapUsd"`
 		TicketCapUSD *float64 `json:"ticketCapUsd"`
 		PiModels     []string `json:"piModels"`
-		SkillsRepo   *string  `json:"skillsRepo"`
+		// ChatGPTModels replaces the ChatGPT-plan chips: OpenAI model ids,
+		// with or without the "chatgpt/" of a model value; [] goes back to
+		// the app's own list.
+		ChatGPTModels []string `json:"chatgptModels"`
+		SkillsRepo    *string  `json:"skillsRepo"`
 		// MaxParallelRuns sets the parallel-run limit; 0 goes back to the
 		// server config's value.
 		MaxParallelRuns *int `json:"maxParallelRuns"`
@@ -1082,6 +1153,15 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.PiModels != nil {
 		if err := s.Store.SetSetting(ctx, SettingPiModels, strings.Join(in.PiModels, ",")); err != nil {
+			return err
+		}
+	}
+	if in.ChatGPTModels != nil {
+		ids := make([]string, 0, len(in.ChatGPTModels))
+		for _, m := range in.ChatGPTModels {
+			ids = append(ids, strings.TrimPrefix(strings.TrimSpace(m), domain.ChatGPTModelPrefix))
+		}
+		if err := s.Store.SetSetting(ctx, SettingChatGPTModels, strings.Join(ids, ",")); err != nil {
 			return err
 		}
 	}

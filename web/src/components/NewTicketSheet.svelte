@@ -4,7 +4,7 @@
   import { confirmStart, filesOf, pastedFiles } from '../lib/images';
   import { router } from '../lib/router.svelte';
   import type { AgentKind, LinkKind, Project, Ticket, TicketLink } from '../lib/types';
-  import AgentPickers from './AgentPickers.svelte';
+  import ModelPicker from './ModelPicker.svelte';
   import LinkEditor from './LinkEditor.svelte';
   import Sheet from './Sheet.svelte';
   import UploadQueue, { type Queued } from './UploadQueue.svelte';
@@ -91,7 +91,7 @@
     </label>
     <UploadQueue bind:this={picker} projectId={project.id} bind:queued />
   </div>
-  <AgentPickers {agent} {model} {effort} images={queued.length} onchange={(v) => ({ agent, model, effort } = v)} />
+  <ModelPicker {agent} {model} {effort} images={queued.length} onchange={(v) => ({ agent, model, effort } = v)} />
   <label class="toggle">
     <input type="checkbox" bind:checked={prototypes} />
     <span>

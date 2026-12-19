@@ -244,7 +244,7 @@ func TestPickAccountPrefersAccountsWithoutWarning(t *testing.T) {
 	if err := h.st.UpdateAccount(h.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	acc, _, err := h.o.pickAccount(h.ctx)
+	acc, _, err := h.o.pickAccount(h.ctx, domain.AccountClaude)
 	if err != nil || acc == nil || acc.ID != b.ID {
 		t.Fatalf("pick = %+v, %v; want b", acc, err)
 	}
@@ -253,7 +253,7 @@ func TestPickAccountPrefersAccountsWithoutWarning(t *testing.T) {
 	if err := h.st.UpdateAccount(h.ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	acc, _, err = h.o.pickAccount(h.ctx)
+	acc, _, err = h.o.pickAccount(h.ctx, domain.AccountClaude)
 	if err != nil || acc == nil || acc.ID != a.ID {
 		t.Fatalf("pick = %+v, %v; want the warned account a over none", acc, err)
 	}
