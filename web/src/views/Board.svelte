@@ -227,6 +227,7 @@
     display: grid;
     gap: 2px;
     min-width: 0;
+    overflow-wrap: anywhere; /* a long unbroken title or note wraps instead of running off the row */
   }
   .title {
     font-weight: 600;

@@ -727,6 +727,26 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
     expect(side!.width).toBeCloseTo(box!.width, 0);
   }
 
+  // On the board a long unbroken title wraps inside its row's text column, on a phone and on a
+  // desktop, and the row's ticket ID stays in sight (the row clips what runs past it).
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/#/p/${project.id}/board`);
+    const row = page.locator('.line', { hasText: 'A_very_long_unbreakable' });
+    await expect(row).toBeVisible();
+    const fit = await row.evaluate((el) => {
+      const inside = (inner: Element, outer: Element) => {
+        const a = inner.getBoundingClientRect();
+        const b = outer.getBoundingClientRect();
+        return a.left >= b.left && a.right <= b.right;
+      };
+      const name = el.querySelector('.name')!;
+      return { name: inside(name, el), title: inside(el.querySelector('.title')!, name), id: inside(el.querySelector('.meta')!, name) };
+    });
+    expect(fit, `board at ${width}px`).toEqual({ name: true, title: true, id: true });
+  }
+  await page.setViewportSize({ width: 390, height: 800 }); // back on the phone for the checks below
+
   // Bigger text, and a pill of at most three items with big labels.
   await page.goto(`/#/p/${project.id}/board`);
   const px = (sel: string) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
