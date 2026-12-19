@@ -725,9 +725,11 @@ func TestOnlyUserMerges(t *testing.T) {
 	if done.StatusNote != "merged" {
 		t.Fatalf("note = %q", done.StatusNote)
 	}
-	if _, err := os.Stat(r.Info.Workdir); !os.IsNotExist(err) {
-		t.Fatalf("worktree still there after merge: %v", err)
-	}
+	// The ticket is saved done before its folders are deleted.
+	eventually(t, "worktree deleted after merge", func() bool {
+		_, err := os.Stat(r.Info.Workdir)
+		return os.IsNotExist(err)
+	})
 	if !strings.Contains(systemPrompt, "no way to merge") {
 		t.Fatal("system prompt no longer tells agents they cannot merge")
 	}
