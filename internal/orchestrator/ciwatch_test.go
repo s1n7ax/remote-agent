@@ -54,6 +54,13 @@ func (h *harness) addRun(wf, id int64, event, conclusion string, jobs ...Workflo
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
+// actionCount is how many GitHub Actions calls the fake answered.
+func (g *fakeGitHub) actionCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.actionCalls
+}
+
 // watch runs one CI watch check of the harness's project.
 func (h *harness) watch() {
 	h.t.Helper()
@@ -97,10 +104,7 @@ func TestCIWatchOffCreatesNothing(t *testing.T) {
 	if n := len(h.ciTickets()); n != 0 {
 		t.Fatalf("%d CI-failure tickets with CI watch off", n)
 	}
-	h.gh.mu.Lock()
-	calls := h.gh.actionCalls
-	h.gh.mu.Unlock()
-	if calls != 0 {
+	if calls := h.gh.actionCount(); calls != 0 {
 		t.Fatalf("%d GitHub Actions calls with CI watch off", calls)
 	}
 }
@@ -366,15 +370,11 @@ func TestCIWatchDueAndChanged(t *testing.T) {
 	if err := h.o.watchCI(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	h.gh.mu.Lock()
-	first := h.gh.actionCalls
-	h.gh.mu.Unlock()
+	first := h.gh.actionCount()
 	if err := h.o.watchCI(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	h.gh.mu.Lock()
-	second := h.gh.actionCalls
-	h.gh.mu.Unlock()
+	second := h.gh.actionCount()
 	if first == 0 || second != first {
 		t.Fatalf("calls %d then %d: a project is checked once per interval", first, second)
 	}
@@ -382,9 +382,7 @@ func TestCIWatchDueAndChanged(t *testing.T) {
 	if err := h.o.watchCI(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	h.gh.mu.Lock()
-	third := h.gh.actionCalls
-	h.gh.mu.Unlock()
+	third := h.gh.actionCount()
 	if third == second {
 		t.Fatal("a changed project was not checked again")
 	}
