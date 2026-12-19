@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Chips from './Chips.svelte';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -15,6 +15,10 @@
   let editing = $state<AddedMcpServer | null>(null);
   let form = $state<McpForm>(mcpForm());
   let busy = $state(false);
+  // Why the last save was refused. The sheet is a modal dialog that covers the
+  // app's toasts, so the reason is shown inside the sheet instead.
+  let failed = $state('');
+  let failedEl = $state<HTMLElement>();
   let signingIn = $state('');
 
   const redirectURL = `${location.origin}/api/mcp/oauth/callback`;
@@ -32,26 +36,35 @@
   function openAdd() {
     editing = null;
     form = mcpForm();
+    failed = '';
     open = true;
   }
 
   function openEdit(s: AddedMcpServer) {
     editing = s;
     form = mcpForm(s);
+    failed = '';
     open = true;
   }
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
+    failed = '';
     const input = mcpInput(form);
     const was = editing;
-    const res = await app.attempt(
-      () => (was ? api.updateMcpServer(was.name, input) : api.addMcpServer(input)),
-      was ? `${was.name} saved; runs that start now get the change` : `${input.name} added; runs that start now get it`,
-    );
-    busy = false;
-    if (!res) return;
+    try {
+      await (was ? api.updateMcpServer(was.name, input) : api.addMcpServer(input));
+    } catch (err) {
+      failed = errorText(err);
+      // A long form may be scrolled away from the reason; bring it into view.
+      await tick();
+      failedEl?.scrollIntoView({ block: 'nearest' });
+      return;
+    } finally {
+      busy = false;
+    }
+    app.notify(was ? `${was.name} saved; runs that start now get the change` : `${input.name} added; runs that start now get it`);
     open = false;
     await load();
   }
@@ -157,7 +170,7 @@
     <label class="field">
       Name
       <input type="text" bind:value={form.name} disabled={!!editing} required placeholder="sentry" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      <span class="muted small">Lowercase letters, digits and dashes. Tools show up as mcp__{form.name || 'name'}__tool.{#if editing} To rename, remove it and add it again.{/if}</span>
+      <span class="muted small">Lowercase letters, digits and dashes. Tools show up as mcp__{form.name || 'name'}__tool.{#if editing}{' '}To rename, remove it and add it again.{/if}</span>
     </label>
     <Chips label="Kind" options={MCP_KINDS} value={form.kind} onchange={(k: McpKind) => (form.kind = k)} />
 
@@ -220,6 +233,7 @@
       <span>Drives a browser. Only the run holding the browser (verify, jobs, prototypes) gets it.</span>
     </label>
   </form>
+  {#if failed}<p class="bad small" role="alert" bind:this={failedEl}>Not saved: {failed}</p>{/if}
   {#snippet footer()}
     <button class="btn" type="button" onclick={() => (open = false)}>Cancel</button>
     <button class="btn primary" type="submit" form="mcp-form" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save' : 'Add'}</button>
