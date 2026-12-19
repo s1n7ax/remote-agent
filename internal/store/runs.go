@@ -104,6 +104,21 @@ func (s *Store) LastEventAt(ctx context.Context, runID int64) (at time.Time, ok 
 	return last.Time.UTC(), last.Valid, nil
 }
 
+// LastLine returns the text of a run's newest log line that is neither a
+// tool's output nor a message the user sent; "" when it logged none.
+func (s *Store) LastLine(ctx context.Context, runID int64) (string, error) {
+	var text string
+	err := s.db.QueryRowContext(ctx, `SELECT text FROM run_events WHERE run_id = ? AND kind NOT IN (?, ?)
+		ORDER BY id DESC LIMIT 1`, runID, domain.EventToolResult, domain.EventUser).Scan(&text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("last line of run %d: %w", runID, err)
+	}
+	return text, nil
+}
+
 // AddEvent appends a run log line and returns it with its id.
 func (s *Store) AddEvent(ctx context.Context, ev domain.RunEvent) (domain.RunEvent, error) {
 	ev.CreatedAt = now()

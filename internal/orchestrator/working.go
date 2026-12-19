@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/store"
@@ -20,7 +21,15 @@ type WorkingRun struct {
 	// Lane is set when the run works in the question lane.
 	Lane bool       `json:"lane"`
 	Run  domain.Run `json:"run"`
+	// LastLine is the first line of the run's newest log line that is
+	// neither a tool's output nor the user's message, cut to lineRunes;
+	// empty while it logged none.
+	LastLine string `json:"lastLine,omitempty"`
 }
+
+// lineRunes is how much of a log line the working list carries: a glance,
+// not the log.
+const lineRunes = 140
 
 // Working returns the working list: every run of a ticket or job, across all
 // projects, that has started and is running or paused, oldest run first. A
@@ -77,7 +86,28 @@ func (o *Orchestrator) Working(ctx context.Context) ([]WorkingRun, error) {
 			name = p.Name
 			names[t.ProjectID] = name
 		}
-		out = append(out, WorkingRun{ProjectID: t.ProjectID, ProjectName: name, TicketID: t.ID, Title: t.Title, Kind: t.Kind, Lane: r.lane, Run: run})
+		line, err := o.st.LastLine(ctx, run.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, WorkingRun{ProjectID: t.ProjectID, ProjectName: name, TicketID: t.ID, Title: t.Title, Kind: t.Kind,
+			Lane: r.lane, Run: run, LastLine: glance(line)})
 	}
 	return out, nil
+}
+
+// glance returns the first non-blank line of text, trimmed and cut to
+// lineRunes runes, with an ellipsis when it was cut.
+func glance(text string) string {
+	for l := range strings.Lines(text) {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		if r := []rune(l); len(r) > lineRunes {
+			return string(r[:lineRunes]) + "…"
+		}
+		return l
+	}
+	return ""
 }

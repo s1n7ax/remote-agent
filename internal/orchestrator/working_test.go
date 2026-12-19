@@ -1,6 +1,8 @@
 package orchestrator
 
 import (
+	"maps"
+	"strings"
 	"testing"
 
 	"github.com/s1n7ax/remote-agent/internal/agent"
@@ -18,7 +20,7 @@ func TestWorking(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := h.newTicket(domain.Ticket{Title: "Dark mode", Stage: domain.StageBuild})
-	h.nextRun()
+	rb := h.nextRun()
 	job, err := h.st.CreateTicket(h.ctx, domain.Ticket{ProjectID: other.ID, Kind: domain.KindJob, Title: "Nightly", Idea: "Nightly",
 		Agent: domain.AgentFake, Status: domain.StatusReady, Stage: domain.StageJob})
 	if err != nil {
@@ -28,7 +30,7 @@ func TestWorking(t *testing.T) {
 	rj := h.nextRun()
 	// Every slot is busy: an explore run takes the question lane, a build waits.
 	lane := h.newTicket(domain.Ticket{Title: "New idea"})
-	h.nextRun()
+	rl := h.nextRun()
 	queued := h.newTicket(domain.Ticket{Title: "Waits", Stage: domain.StageBuild})
 	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "what's on the board?"})
 	if err != nil {
@@ -75,6 +77,38 @@ func TestWorking(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("working[%d] = %+v, want %+v", i, got[i], want[i])
 		}
+	}
+
+	// Each entry carries a glance at its run's log: the first line of its
+	// newest line that is neither a tool's output nor the user's message.
+	eventually(t, "the lane run's start lines", func() bool {
+		l, err := h.st.LastLine(h.ctx, rl.ID())
+		return err == nil && l == "started in the question lane: every run slot is busy"
+	})
+	for _, ev := range []domain.RunEvent{
+		{RunID: rb.ID(), Kind: domain.EventText, Text: "\n  Running the tests  \nthen the build"},
+		{RunID: rb.ID(), Kind: domain.EventToolResult, Text: "ok"},
+		{RunID: rb.ID(), Kind: domain.EventUser, Text: "hurry up"},
+		{RunID: rj.ID(), Kind: domain.EventThinking, Text: strings.Repeat("é", lineRunes+1)},
+	} {
+		if _, err := h.st.AddEvent(h.ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws, err := h.o.Working(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := map[int64]string{}
+	for _, w := range ws {
+		lines[w.TicketID] = w.LastLine
+	}
+	if want := map[int64]string{
+		build.ID: "Running the tests",
+		job.ID:   strings.Repeat("é", lineRunes) + "…",
+		lane.ID:  "started in the question lane: every run slot is busy",
+	}; !maps.Equal(lines, want) {
+		t.Fatalf("last lines = %v, want %v", lines, want)
 	}
 
 	// A run that ended is gone at once; the queued build takes its slot.
