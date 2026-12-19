@@ -2,10 +2,12 @@
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { confirmStart, filesOf, pastedFiles } from '../lib/images';
+  import { linkTickets } from '../lib/markdown';
   import { router } from '../lib/router.svelte';
   import type { AgentKind, LinkKind, Project, Ticket, TicketLink } from '../lib/types';
   import ModelPicker from './ModelPicker.svelte';
   import LinkEditor from './LinkEditor.svelte';
+  import MarkdownField from './MarkdownField.svelte';
   import Sheet from './Sheet.svelte';
   import UploadQueue, { type Queued } from './UploadQueue.svelte';
 
@@ -85,10 +87,16 @@
       e.preventDefault();
       picker?.add(filesOf(e.dataTransfer));
     }}>
-    <label class="field">
+    <div class="field">
       Rough idea
-      <textarea bind:value={idea} rows="5" {onpaste} placeholder="What should change, and why? The agent will ask what it needs."></textarea>
-    </label>
+      <MarkdownField
+        bind:value={idea}
+        label="Rough idea"
+        rows={5}
+        {onpaste}
+        preview={(s) => linkTickets(s, project.id)}
+        placeholder="What should change, and why? The agent will ask what it needs. Markdown works." />
+    </div>
     <UploadQueue bind:this={picker} projectId={project.id} bind:queued />
   </div>
   <ModelPicker {agent} {model} {effort} images={queued.length} onchange={(v) => ({ agent, model, effort } = v)} />
