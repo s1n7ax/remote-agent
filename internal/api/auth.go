@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/s1n7ax/remote-agent/internal/addedmcp"
 )
 
 // Agents share the host network, so they can reach the API like the user
@@ -49,12 +51,16 @@ func (a *Auth) ok(r *http.Request) bool {
 }
 
 // public lists what needs no credentials: liveness, the idle probe the
-// deploy timer polls, login itself, and the static SPA.
+// deploy timer polls, login itself, an MCP server's sign-in redirect, and
+// the static SPA.
 func public(r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/api/idle"):
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == "/api/login":
+		return true
+	case r.Method == http.MethodGet && r.URL.Path == addedmcp.CallbackPath:
+		// The OAuth provider's redirect: its state is the credential.
 		return true
 	}
 	return !strings.HasPrefix(r.URL.Path, "/api/")
