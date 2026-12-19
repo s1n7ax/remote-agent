@@ -326,6 +326,7 @@ func (s *Server) board(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	s.Orch.AttachWaits(ts)
 	cols := map[domain.Status][]domain.Ticket{}
 	for _, st := range domain.Statuses {
 		cols[st] = []domain.Ticket{}
@@ -364,6 +365,7 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	t.Wait = s.Orch.WaitFor(t)
 	rounds, err := s.Store.Rounds(ctx, id)
 	if err != nil {
 		return err
@@ -483,6 +485,7 @@ func (s *Server) ticketAction(action string) func(w http.ResponseWriter, r *http
 		if err != nil {
 			return err
 		}
+		t.Wait = s.Orch.WaitFor(t)
 		return ok(w, t)
 	}
 }

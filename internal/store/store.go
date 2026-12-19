@@ -41,6 +41,9 @@ func Open(path string) (*Store, error) {
 	if err == nil && added["runs.paused_ms"] {
 		err = backfillPausedMs(db)
 	}
+	if err == nil {
+		err = foldReadyForTesting(db, added["tickets.queued_at"])
+	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate db: %w", err)
@@ -62,6 +65,7 @@ var addedColumns = []struct{ table, column, def string }{
 	{"projects", "manager_check_hours", "INTEGER NOT NULL DEFAULT 24"},
 	{"runs", "paused_ms", "INTEGER NOT NULL DEFAULT 0"},
 	{"runs", "paused_at", "TIMESTAMP"},
+	{"tickets", "queued_at", "TIMESTAMP"},
 	{"accounts", "kind", "TEXT NOT NULL DEFAULT 'claude'"},
 	{"accounts", "needs_signin", "INTEGER NOT NULL DEFAULT 0"},
 }
@@ -145,6 +149,24 @@ func backfillPausedMs(db *sql.DB) error {
 		if _, err := db.Exec(`UPDATE runs SET paused_ms = ?, paused_at = ? WHERE id = ?`, p.ms, nullTime(p.open), id); err != nil {
 			return fmt.Errorf("backfill paused time of run %d: %w", id, err)
 		}
+	}
+	return nil
+}
+
+// foldReadyForTesting moves every ticket still in the old Ready for testing
+// status to Ready (ADR 0017). When queued_at was just added, every queued
+// ticket gets its last change as the time it was queued, the best guess an
+// older database holds.
+func foldReadyForTesting(db *sql.DB, backfill bool) error {
+	if backfill {
+		if _, err := db.Exec(`UPDATE tickets SET queued_at = updated_at
+			WHERE status IN ('ready', 'ready_for_testing') AND queued_at IS NULL`); err != nil {
+			return fmt.Errorf("backfill queued time: %w", err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE tickets SET status = 'ready', queued_at = COALESCE(queued_at, updated_at)
+		WHERE status = 'ready_for_testing'`); err != nil {
+		return fmt.Errorf("fold ready for testing into ready: %w", err)
 	}
 	return nil
 }

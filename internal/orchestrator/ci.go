@@ -121,8 +121,8 @@ func (o *Orchestrator) onPull(ctx context.Context, t *domain.Ticket, pr PullStat
 			o.notify(ctx, domain.NotifyPRReady, *t, "PR is green and ready for your review")
 			return true
 		}
-		t.Stage, t.Status = domain.StageVerify, domain.StatusReadyForTesting
-		t.StatusNote = "CI is green; ready for testing"
+		t.Stage, t.Status = domain.StageVerify, domain.StatusReady
+		t.StatusNote = "CI is green"
 		return true
 	}
 	return false // pending

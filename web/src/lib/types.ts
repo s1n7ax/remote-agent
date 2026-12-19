@@ -7,7 +7,6 @@ export type Status =
   | 'ready'
   | 'working'
   | 'waiting'
-  | 'ready_for_testing'
   | 'in_review'
   | 'done'
   | 'failed';
@@ -18,7 +17,6 @@ export const STATUSES: Status[] = [
   'ready',
   'working',
   'waiting',
-  'ready_for_testing',
   'in_review',
   'done',
   'failed',
@@ -30,7 +28,6 @@ export const STATUS_LABEL: Record<Status, string> = {
   ready: 'Ready',
   working: 'Working',
   waiting: 'Waiting',
-  ready_for_testing: 'Ready for testing',
   in_review: 'In review',
   done: 'Done',
   failed: 'Failed',
@@ -82,6 +79,10 @@ export interface Ticket {
   statusNote?: string;
   startAt?: string;
   waitUntil?: string;
+  /** When the ticket entered Ready; absent outside Ready. */
+  queuedAt?: string;
+  /** Why a ticket in Ready has not started yet; absent once its run starts. */
+  wait?: WaitReason;
   fixRounds: number;
   spendUsd: number;
   spendCapUsd: number;
@@ -95,6 +96,12 @@ export interface Ticket {
   noticeKey?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The first thing stopping a queued ticket's run, and since when it has waited. */
+export interface WaitReason {
+  text: string;
+  since: string;
 }
 
 /** How a linked ticket relates to the ticket it is seen from. */

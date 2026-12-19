@@ -708,6 +708,14 @@ func (h *harness) noRun(d time.Duration) {
 }
 
 // waitTicket polls until cond holds for the ticket and returns it.
+// waitText is a ticket's wait reason, "" when it has none.
+func waitText(t domain.Ticket) string {
+	if t.Wait == nil {
+		return ""
+	}
+	return t.Wait.Text
+}
+
 func (h *harness) waitTicket(id int64, what string, cond func(domain.Ticket) bool) domain.Ticket {
 	h.t.Helper()
 	deadline := time.Now().Add(waitFor)
@@ -715,12 +723,13 @@ func (h *harness) waitTicket(id int64, what string, cond func(domain.Ticket) boo
 	for time.Now().Before(deadline) {
 		var err error
 		t, err = h.st.Ticket(h.ctx, id)
+		t.Wait = h.o.WaitFor(t)
 		if err == nil && cond(t) {
 			return t
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	h.t.Fatalf("ticket %d never became %s; last: status=%s stage=%s note=%q", id, what, t.Status, t.Stage, t.StatusNote)
+	h.t.Fatalf("ticket %d never became %s; last: status=%s stage=%s note=%q wait=%q", id, what, t.Status, t.Stage, t.StatusNote, waitText(t))
 	return t
 }
 

@@ -67,7 +67,7 @@ Stage runs never dispatch these agents: a run ends with its turn, so it does eve
 | `build`   | apply answers; implement, validate, review, fix, simplify; push; draft PR                 | `ship`, `implement` (build), `code-review`, `simplify`, `git-commit` | `push_branch`, `open_pr`                     |
 | `ci`      | no run: the app watches CI                                                                | —                                                   | —                                                    |
 | `fix`     | fix red CI, a merge conflict or failed testing; review, simplify; push                   | `ship`, `implement` (review, fix, simplify), `git-commit` | `push_branch`                                  |
-| `verify`  | ready for testing: final validation, `/verify`, verdict; never fixes                     | `ship`, `verify`                                    | `submit_proof`, `update_pr` (on PASS)               |
+| `verify`  | CI green: final validation, `/verify`, verdict; never fixes                              | `ship`, `verify`                                    | `submit_proof`, `update_pr` (on PASS)               |
 | `job`     | a scheduled job's prompt, once                                                            | `ship` (job)                                        | whatever the job needs                               |
 
 Any stage may submit a `follow_up` round instead and end; the app runs the same stage again once it is answered.

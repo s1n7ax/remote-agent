@@ -218,7 +218,7 @@ func TestMergeRefusesUnverifiedHead(t *testing.T) {
 	// The refused merge rechecks CI, which sends the ticket back to CI, then
 	// to testing; wait for that so no poll of the old head lands after the
 	// steps below.
-	h.waitState(tk.ID, domain.StatusReadyForTesting, domain.StageVerify)
+	h.waitState(tk.ID, domain.StatusReady, domain.StageVerify)
 
 	// Never verified at all.
 	cur := h.ticket(tk.ID)
