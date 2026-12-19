@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/s1n7ax/remote-agent/internal/domain"
@@ -23,6 +24,9 @@ import (
 // PathPrefix is where the MCP listener serves the added servers: one
 // endpoint per server, PathPrefix + name.
 const PathPrefix = "/mcp/added/"
+
+// refreshTimeout bounds a sign-in refresh while a run starts.
+const refreshTimeout = 20 * time.Second
 
 // attachment is the added servers one run got, fixed when it started.
 type attachment struct {
@@ -62,13 +66,22 @@ func (m *Manager) Attach(ctx context.Context, token string, browser bool, logf f
 		failed: map[string]bool{}, local: map[string]*localProc{}}
 	names := []string{}
 	for _, s := range all {
+		name := s.Server.Name
 		if s.Server.Browser && !browser {
+			continue
+		}
+		if name == AppServer || m.Configured[name].Name != "" {
+			// The server config gained this name after it was added.
+			logf(fmt.Sprintf("MCP server %s left out: a server of the server config has its name; remove it and add it again under another name", name))
 			continue
 		}
 		snap := &snapshot{server: s.Server, secrets: s.Secrets, oauth: s.OAuth}
 		if s.Server.Kind == domain.MCPSignIn {
-			if _, err := m.accessToken(ctx, snap); err != nil {
-				logf(fmt.Sprintf("MCP server %s left out: %v", s.Server.Name, err))
+			tctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+			_, err := m.accessToken(tctx, snap)
+			cancel()
+			if err != nil {
+				logf(fmt.Sprintf("MCP server %s left out: %v", name, err))
 				continue
 			}
 		}
@@ -110,8 +123,10 @@ func (a *attachment) close() {
 	}
 }
 
-// fail writes, once per server, why it failed to the run's log.
+// fail writes, once per server, why it failed to the run's log, with its
+// secrets hidden.
 func (a *attachment) fail(name, reason string) {
+	reason = a.redact(name, reason)
 	a.mu.Lock()
 	first := !a.failed[name]
 	a.failed[name] = true
@@ -119,6 +134,48 @@ func (a *attachment) fail(name, reason string) {
 	if first {
 		a.logf(fmt.Sprintf("MCP server %s failed: %s", name, reason))
 	}
+}
+
+// redact hides every secret value of server name in s, and its URL's query
+// string (keys are often passed there): a server's error output or a
+// transport error must not hand them to the agent.
+func (a *attachment) redact(name, s string) string {
+	snap := a.servers[name]
+	if snap == nil {
+		return s
+	}
+	var olds []string
+	for _, v := range snap.secrets.Env {
+		olds = append(olds, v)
+	}
+	for _, v := range snap.secrets.Headers {
+		olds = append(olds, v)
+		// "Bearer <key>": the key alone may show up too.
+		if _, k, ok := strings.Cut(v, " "); ok {
+			olds = append(olds, k)
+		}
+	}
+	olds = append(olds, snap.secrets.ClientSecret)
+	if o := snap.oauth; o != nil {
+		olds = append(olds, o.AccessToken, o.RefreshToken, o.ClientSecret)
+	}
+	if u, err := url.Parse(snap.server.URL); err == nil && u.RawQuery != "" {
+		olds = append(olds, u.RawQuery)
+	}
+	// Longest first, so a key inside a longer value goes with it.
+	slices.SortFunc(olds, func(x, y string) int { return len(y) - len(x) })
+	for _, v := range olds {
+		if len(v) >= 4 {
+			s = strings.ReplaceAll(s, v, "[secret]")
+		}
+	}
+	return s
+}
+
+// failed502 answers the agent's call with why server name failed, its
+// secrets hidden.
+func (a *attachment) failed502(w http.ResponseWriter, name, reason string) {
+	http.Error(w, "MCP server "+name+" failed: "+a.redact(name, reason), http.StatusBadGateway)
 }
 
 // ServeHTTP relays one MCP request of a run to an added server. The run is
@@ -163,7 +220,7 @@ func (a *attachment) serveRemote(w http.ResponseWriter, r *http.Request, snap *s
 	target, err := url.Parse(snap.server.URL)
 	if err != nil {
 		a.fail(name, "bad URL: "+err.Error())
-		http.Error(w, "MCP server "+name+" has a bad URL", http.StatusBadGateway)
+		a.failed502(w, name, "bad URL")
 		return
 	}
 	var bearer string
@@ -171,7 +228,7 @@ func (a *attachment) serveRemote(w http.ResponseWriter, r *http.Request, snap *s
 		bearer, err = a.m.accessToken(r.Context(), snap)
 		if err != nil {
 			a.fail(name, err.Error())
-			http.Error(w, "MCP server "+name+": "+err.Error(), http.StatusBadGateway)
+			a.failed502(w, name, err.Error())
 			return
 		}
 	}
@@ -214,7 +271,7 @@ func (a *attachment) serveRemote(w http.ResponseWriter, r *http.Request, snap *s
 				return // the agent hung up
 			}
 			a.fail(name, err.Error())
-			http.Error(w, "MCP server "+name+" failed: "+err.Error(), http.StatusBadGateway)
+			a.failed502(w, name, err.Error())
 		},
 	}
 	rp.ServeHTTP(w, r)
@@ -226,17 +283,24 @@ type localProc struct {
 	once      sync.Once
 	err       error
 	transport *mcp.StreamableServerTransport
-	server    mcp.Connection
-	cmd       mcp.Connection
 	stderr    *tail
+
+	mu     sync.Mutex
+	closed bool // the run ended
+	server mcp.Connection
+	cmd    mcp.Connection
 }
 
 func (p *localProc) close() {
-	if p.server != nil {
-		_ = p.server.Close()
+	p.mu.Lock()
+	p.closed = true
+	server, cmd := p.server, p.cmd
+	p.mu.Unlock()
+	if server != nil {
+		_ = server.Close()
 	}
-	if p.cmd != nil {
-		_ = p.cmd.Close()
+	if cmd != nil {
+		_ = cmd.Close()
 	}
 }
 
@@ -263,14 +327,14 @@ func (a *attachment) serveLocal(w http.ResponseWriter, r *http.Request, snap *sn
 	p.once.Do(func() { p.err = a.start(p, snap) })
 	if p.err != nil {
 		a.fail(name, p.err.Error())
-		http.Error(w, "MCP server "+name+" failed: "+p.err.Error(), http.StatusBadGateway)
+		a.failed502(w, name, p.err.Error())
 		return
 	}
 	a.mu.Lock()
 	failed := a.failed[name]
 	a.mu.Unlock()
 	if failed {
-		http.Error(w, "MCP server "+name+" has stopped", http.StatusBadGateway)
+		a.failed502(w, name, "it has stopped")
 		return
 	}
 	p.transport.ServeHTTP(w, r)
@@ -301,30 +365,43 @@ func (a *attachment) start(p *localProc, snap *snapshot) error {
 	cmd.Env, cmd.Dir = env, home
 	p.stderr = &tail{max: 2048}
 	cmd.Stderr = p.stderr
-	p.cmd, err = (&mcp.CommandTransport{Command: cmd}).Connect(a.ctx)
+	cconn, err := (&mcp.CommandTransport{Command: cmd}).Connect(a.ctx)
 	if err != nil {
 		return fmt.Errorf("start %s: %w", snap.server.Command, err)
 	}
 	p.transport = &mcp.StreamableServerTransport{SessionID: rand.Text()}
-	if p.server, err = p.transport.Connect(a.ctx); err != nil {
-		_ = p.cmd.Close()
+	sconn, err := p.transport.Connect(a.ctx)
+	if err != nil {
+		_ = cconn.Close()
 		return err
 	}
+	p.mu.Lock()
+	if p.closed {
+		// The run ended while the server was starting.
+		p.mu.Unlock()
+		_ = sconn.Close()
+		_ = cconn.Close()
+		return errors.New("the run has ended")
+	}
+	p.server, p.cmd = sconn, cconn
+	p.mu.Unlock()
 	go func() {
 		for {
-			msg, err := p.server.Read(a.ctx)
+			msg, err := sconn.Read(a.ctx)
 			if err != nil {
 				return
 			}
-			if err := p.cmd.Write(a.ctx, msg); err != nil {
+			if err := cconn.Write(a.ctx, msg); err != nil {
 				return
 			}
 		}
 	}()
 	go func() {
 		for {
-			msg, err := p.cmd.Read(a.ctx)
+			msg, err := cconn.Read(a.ctx)
 			if err != nil {
+				// Closing waits for the process, so its stderr is all read.
+				_ = cconn.Close()
 				if a.ctx.Err() == nil {
 					reason := "the command exited"
 					if s := strings.TrimSpace(p.stderr.String()); s != "" {
@@ -332,10 +409,10 @@ func (a *attachment) start(p *localProc, snap *snapshot) error {
 					}
 					a.fail(name, reason)
 				}
-				_ = p.server.Close()
+				_ = sconn.Close()
 				return
 			}
-			_ = p.server.Write(a.ctx, msg)
+			_ = sconn.Write(a.ctx, msg)
 		}
 	}()
 	return nil

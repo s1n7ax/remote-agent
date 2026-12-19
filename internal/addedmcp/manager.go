@@ -172,10 +172,12 @@ func (m *Manager) merge(in Input, old domain.MCPSecrets) (domain.AddedMCPServer,
 				return nil, invalid("the %s %s holds a line break", what, name)
 			case s.Value != nil:
 				out[key] = *s.Value
-			case hasKey(oldVals, key):
-				out[key] = oldVals[key]
 			default:
-				return nil, invalid("the %s %s has no value", what, name)
+				old, ok := oldVals[key]
+				if !ok {
+					return nil, invalid("the %s %s has no value", what, name)
+				}
+				out[key] = old
 			}
 		}
 		if len(out) == 0 {
@@ -234,11 +236,6 @@ func (m *Manager) merge(in Input, old domain.MCPSecrets) (domain.AddedMCPServer,
 		return srv, sec, invalid("the kind must be command, remote or sign_in")
 	}
 	return srv, sec, err
-}
-
-func hasKey(m map[string]string, k string) bool {
-	_, ok := m[k]
-	return ok
 }
 
 // Add stores a new server. Runs that start afterwards get it.

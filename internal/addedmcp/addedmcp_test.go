@@ -613,3 +613,45 @@ func TestLocalServerIsHiddenFromTheRunSandbox(t *testing.T) {
 		t.Fatal("a run's sandbox can read the local server's environment")
 	}
 }
+
+// A failing server's error output never hands its secrets to the agent:
+// they are hidden in the run's log and in the call's error.
+func TestFailureTextHidesSecrets(t *testing.T) {
+	m := newManager(t)
+	ctx := context.Background()
+	if _, err := m.Add(ctx, Input{Name: "leaky", Kind: domain.MCPCommand, Command: "sh",
+		Args: []string{"-c", `echo "bad key $API_KEY" >&2; exit 1`},
+		Env:  []Secret{{Name: "API_KEY", Value: str("leaky-secret-value")}}}); err != nil {
+		t.Fatal(err)
+	}
+	relay, _, rec := attach(t, m, "run", false)
+	_, err := connect(t, relay.URL+PathPrefix+"leaky", "run")
+	if err == nil {
+		t.Fatal("connected to a server that exits")
+	}
+	eventually(t, "the failure logged", func() bool { return strings.Contains(rec.text(), "MCP server leaky failed") })
+	resp, body := post(t, relay.URL+PathPrefix+"leaky", "run", `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
+	if log := rec.text(); strings.Contains(log, "leaky-secret-value") || !strings.Contains(log, "bad key [secret]") {
+		t.Fatalf("log = %q", log)
+	}
+	if resp.StatusCode != http.StatusBadGateway || strings.Contains(body+err.Error(), "leaky-secret-value") {
+		t.Fatalf("call = %d %q (connect error %v)", resp.StatusCode, body, err)
+	}
+}
+
+// A server-config server keeps its name: an added server that has it (the
+// config gained it later) is left out of runs, and the log says why.
+func TestConfiguredNamesWin(t *testing.T) {
+	m := newManager(t)
+	ctx := context.Background()
+	if _, err := m.Add(ctx, Input{Name: "docs", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); err != nil {
+		t.Fatal(err)
+	}
+	m.Configured["docs"] = domain.ConfiguredMCPServer{Name: "docs", Kind: domain.MCPCommand}
+	rec := &logRec{}
+	names, err := m.Attach(ctx, "run", false, rec.logf)
+	m.Detach("run")
+	if err != nil || len(names) != 0 || !strings.Contains(rec.text(), "MCP server docs left out") {
+		t.Fatalf("names %v, %v, log %q", names, err, rec.text())
+	}
+}

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -89,7 +90,7 @@ func TestAddedServersReachRunsWithoutSecrets(t *testing.T) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	token := "tok-" + jsonInt(r.Info.RunID)
+	token := fmt.Sprintf("tok-%d", r.Info.RunID)
 	for _, name := range []string{"local-docs", "sentry", "tracker"} {
 		e, ok := cfg.MCPServers[name]
 		if !ok || e.Type != "http" || e.URL != "http://"+h.cfg.MCPListen+"/mcp/added/"+name || e.Headers["Authorization"] != "Bearer "+token {
@@ -122,11 +123,6 @@ func TestAddedServersReachRunsWithoutSecrets(t *testing.T) {
 		t.Fatalf("the browser run lacks the browser server: %s", raw)
 	}
 	r2.Sess.Finish(agent.Event{})
-}
-
-func jsonInt(n int64) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }
 
 // A Claude Manager reply gets the added servers too, declared among its
