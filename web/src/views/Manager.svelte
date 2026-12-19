@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import AgentPickers from '../components/AgentPickers.svelte';
+  import ModelPicker from '../components/ModelPicker.svelte';
   import Conversation from '../components/Conversation.svelte';
   import DeleteConversationsSheet from '../components/DeleteConversationsSheet.svelte';
   import Icon from '../components/Icon.svelte';
@@ -126,7 +126,7 @@
         }}></textarea>
       <details>
         <summary class="muted small">{app.agent(pick.agent)?.label ?? pick.agent} · {app.modelLabel(pick.agent, pick.model)} · {pick.effort}</summary>
-        <AgentPickers agent={pick.agent} model={pick.model} effort={pick.effort} onchange={(v) => (pick = v)} />
+        <ModelPicker agent={pick.agent} model={pick.model} effort={pick.effort} onchange={(v) => (pick = v)} />
       </details>
       <button class="btn primary" type="submit" disabled={sending || !text.trim()}><Icon name="send" size={18} /> Ask</button>
     </form>

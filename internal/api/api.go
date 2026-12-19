@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/s1n7ax/remote-agent/internal/addedmcp"
+	"github.com/s1n7ax/remote-agent/internal/chatgpt"
 	"github.com/s1n7ax/remote-agent/internal/domain"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 	"github.com/s1n7ax/remote-agent/internal/skills"
@@ -47,9 +48,11 @@ type Server struct {
 	Tokens GitHubTokens
 	Skills *skills.Manager
 	// MCP keeps the MCP servers added in Settings.
-	MCP     *addedmcp.Manager
-	Bench   *skills.Bench
-	Push    Push
+	MCP   *addedmcp.Manager
+	Bench *skills.Bench
+	Push  Push
+	// ChatGPT signs ChatGPT accounts in.
+	ChatGPT *chatgpt.Service
 	Auth    *Auth
 	SPA     fs.FS // the built frontend (index.html at its root)
 	Log     *slog.Logger
@@ -139,6 +142,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/accounts", s.createAccount)
 	h("PATCH /api/accounts/{aid}", s.patchAccount)
 	h("DELETE /api/accounts/{aid}", s.deleteAccount)
+	h("POST /api/accounts/chatgpt/signin", s.beginChatGPTSignIn)
+	h("POST /api/accounts/chatgpt/signin/{sid}", s.finishChatGPTSignIn)
 	h("GET /api/github/tokens", s.listGitHubTokens)
 	h("POST /api/github/tokens", s.addGitHubToken)
 	h("DELETE /api/github/tokens/{tid}", s.deleteGitHubToken)
@@ -231,7 +236,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = he.code
 	case errors.Is(err, store.ErrNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, addedmcp.ErrInvalid):
+	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, addedmcp.ErrInvalid), errors.Is(err, chatgpt.ErrInvalid):
 		code = http.StatusBadRequest
 	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy):
 		code = http.StatusConflict

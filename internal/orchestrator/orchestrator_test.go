@@ -244,7 +244,7 @@ func TestPickAccountPrefersAccountsWithoutWarning(t *testing.T) {
 	if err := h.st.UpdateAccount(h.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	acc, _, err := h.o.pickAccount(h.ctx)
+	acc, _, err := h.o.pickAccount(h.ctx, domain.AccountClaude)
 	if err != nil || acc == nil || acc.ID != b.ID {
 		t.Fatalf("pick = %+v, %v; want b", acc, err)
 	}
@@ -253,7 +253,7 @@ func TestPickAccountPrefersAccountsWithoutWarning(t *testing.T) {
 	if err := h.st.UpdateAccount(h.ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	acc, _, err = h.o.pickAccount(h.ctx)
+	acc, _, err = h.o.pickAccount(h.ctx, domain.AccountClaude)
 	if err != nil || acc == nil || acc.ID != a.ID {
 		t.Fatalf("pick = %+v, %v; want the warned account a over none", acc, err)
 	}
@@ -546,8 +546,8 @@ func TestGreenCIOnUnverifiedHeadReverifies(t *testing.T) {
 	}
 	h.gh.update(n, func(p *PullState) { p.Draft = false })
 	h.gh.setCI(n, "success")
-	got := h.waitState(tk.ID, domain.StatusReadyForTesting, domain.StageVerify)
-	if got.StatusNote != "CI is green; ready for testing" {
+	got := h.waitState(tk.ID, domain.StatusReady, domain.StageVerify)
+	if got.StatusNote != "CI is green" {
 		t.Fatalf("note = %q", got.StatusNote)
 	}
 }
@@ -695,7 +695,7 @@ func TestOnlyUserMerges(t *testing.T) {
 	}
 	h.o.Drain(true)
 	h.gh.setCI(got.PR, "success") // nothing in the flow merges on green either
-	h.waitState(tk.ID, domain.StatusReadyForTesting, domain.StageVerify)
+	h.waitState(tk.ID, domain.StatusReady, domain.StageVerify)
 	h.o.Drain(false)
 	h.nextRun()
 	if err := h.o.Stop(ctx, tk.ID); err != nil {

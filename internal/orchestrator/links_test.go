@@ -55,7 +55,7 @@ func TestDependencyHoldsTicketUntilMerged(t *testing.T) {
 
 	// Accepted, but no stage runs; the card says what it waits on.
 	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool {
-		return t.Status == domain.StatusReady && strings.HasPrefix(t.StatusNote, "waiting on #1 (Add an export API)")
+		return t.Status == domain.StatusReady && strings.HasPrefix(waitText(t), "waiting on #1 (Add an export API)")
 	})
 	h.noRun(150 * time.Millisecond)
 	if runs, _ := h.st.TicketRuns(h.ctx, b.ID); len(runs) != 0 {
@@ -108,19 +108,19 @@ func TestFailedClosedOrDeletedDependencyKeepsWaiting(t *testing.T) {
 	h := newHarness(t)
 	a := h.create("Dependency", NewTicket{})
 	b := h.create("Dependent", NewTicket{DependsOn: []int64{a.ID}, Start: true})
-	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(t.StatusNote, "waiting on #1") })
+	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(waitText(t), "waiting on #1") })
 
 	h.setStatus(a.ID, domain.StatusFailed, "the PR was closed without merging")
 	h.waitTicket(b.ID, "closed note", func(t domain.Ticket) bool {
-		return t.StatusNote == "waiting on #1 — its PR was closed without merging"
+		return waitText(t) == "waiting on #1 — its PR was closed without merging"
 	})
 	h.setStatus(a.ID, domain.StatusFailed, "run crashed")
-	h.waitTicket(b.ID, "failed note", func(t domain.Ticket) bool { return t.StatusNote == "waiting on #1 — it failed" })
+	h.waitTicket(b.ID, "failed note", func(t domain.Ticket) bool { return waitText(t) == "waiting on #1 — it failed" })
 
 	if err := h.o.DeleteTicket(h.ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	h.waitTicket(b.ID, "deleted note", func(t domain.Ticket) bool { return t.StatusNote == "waiting on #1 — it was deleted" })
+	h.waitTicket(b.ID, "deleted note", func(t domain.Ticket) bool { return waitText(t) == "waiting on #1 — it was deleted" })
 	h.noRun(100 * time.Millisecond)
 	links, err := h.o.Links(h.ctx, b.ID)
 	if err != nil || len(links) != 1 || !links[0].Deleted || links[0].Title != "Dependency" || links[0].Issue != 1 {
@@ -249,7 +249,7 @@ func TestLateDependencyBringsBranchUpToDate(t *testing.T) {
 	if _, err := h.o.StartTicket(h.ctx, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(t.StatusNote, "waiting on #1") })
+	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(waitText(t), "waiting on #1") })
 	h.noRun(100 * time.Millisecond)
 
 	h.setStatus(a.ID, domain.StatusDone, "merged")
@@ -278,7 +278,7 @@ func TestHeldNoteWhileSlotsBusy(t *testing.T) {
 		busy = append(busy, h.nextRun())
 	}
 	b := h.create("Dependent", NewTicket{DependsOn: []int64{a.ID}, Start: true})
-	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(t.StatusNote, "waiting on #1") })
+	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(waitText(t), "waiting on #1") })
 	for _, r := range busy {
 		if err := h.o.Stop(h.ctx, r.Info.TicketID); err != nil {
 			t.Fatal(err)
@@ -291,14 +291,14 @@ func TestWontDoDependencyKeepsWaiting(t *testing.T) {
 	h := newHarness(t)
 	a := h.create("Dependency", NewTicket{})
 	b := h.create("Dependent", NewTicket{DependsOn: []int64{a.ID}, Start: true})
-	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(t.StatusNote, "waiting on #1") })
+	h.waitTicket(b.ID, "held", func(t domain.Ticket) bool { return strings.HasPrefix(waitText(t), "waiting on #1") })
 
 	// Won't do puts A in done, but its PR was never merged.
 	if _, err := h.o.WontDo(h.ctx, a.ID, "superseded"); err != nil {
 		t.Fatal(err)
 	}
 	h.waitTicket(b.ID, "won't do note", func(t domain.Ticket) bool {
-		return t.StatusNote == "waiting on #1 — it was closed as won't do"
+		return waitText(t) == "waiting on #1 — it was closed as won't do"
 	})
 	h.noRun(100 * time.Millisecond)
 }

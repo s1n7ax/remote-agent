@@ -85,10 +85,12 @@
       max-jobs = 1;
       cores = 1;
     };
+    # Old app versions are deleted by count, never by age: auto-deploy keeps
+    # the running one and the 3 before it. The weekly collection removes only
+    # store files nothing uses.
     nix.gc = {
       automatic = true;
       dates = "weekly";
-      options = "--delete-older-than 14d";
     };
     boot.loader.grub.configurationLimit = 10;
   };

@@ -36,12 +36,16 @@ The /ship step a ticket is in: explore, design, build, ci, fix, verify, merged o
 _Avoid_: phase, step
 
 **Status**:
-Where a ticket sits on the board: backlog, needs input, ready, working, waiting, ready for testing, in review, done or failed.
+Where a ticket sits on the board: backlog, needs input, ready, working, waiting, in review, done or failed.
 _Avoid_: column, state
 
 **Waiting on you**:
 A ticket or job in needs input, in review or failed: the statuses where nothing moves until the user acts. Each project's count of them is kept per status and shown in that status's color.
 _Avoid_: blocked (a dependency blocks), attention needed, unread
+
+**Wait reason**:
+The note a ticket or job in Ready shows while its run has not started: the first thing stopping it (a restart, a dependency, a free run slot, the browser), with how long it has waited since it was queued.
+_Avoid_: hold note, blocker, queue status
 
 **Dependency**:
 A link saying one ticket may not run any stage until another ticket of the same project is done (its PR merged); "B depends on A", "A blocks B".
@@ -95,11 +99,11 @@ The one list, opened from the header's “N working” count, of every run worki
 _Avoid_: activity feed, run list, agents page, dashboard
 
 **Account**:
-A Claude Pro/Max subscription login the app rotates between when one hits its usage limit.
-_Avoid_: profile, credential
+A subscription login the app runs agents on and rotates between when one hits its usage limit: a Claude account (a Claude Pro/Max subscription) for Claude runs, or a ChatGPT account (a ChatGPT plan) for Pi runs on the ChatGPT plan.
+_Avoid_: profile, credential, login
 
 **Usage limit**:
-The point where a Claude account's subscription quota is exhausted until its reset time.
+The point where an account's subscription quota, or a limit the user set on it, is exhausted until it resets.
 _Avoid_: rate limit (for the subscription quota), throttle
 
 **Parallel-run limit**:
@@ -117,6 +121,14 @@ _Avoid_: VIP slot, VIP agent, requirement lane, reserved slot
 **Spend cap**:
 The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
+
+**Platform**:
+Where a Pi run's model is served and paid for: the ChatGPT plan, on a ChatGPT account's included usage, or OpenRouter, billed per token. Every Pi model the user picks names its platform.
+_Avoid_: provider (Pi's word), backend, route
+
+**Model picker**:
+The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan and OpenRouter, then that platform's models, then the effort, so each platform is named once.
+_Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
 A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything on the board or GitHub itself.
@@ -153,6 +165,10 @@ _Avoid_: external skill, third-party skill, vendored skill, remote skill
 **Built-in skills**:
 The skills and subagents that ship with the app, in this repository's `skills/` and `agents/` folders; runs get every one of them that neither the agent config repo nor an imported skill replaces by name.
 _Avoid_: seed skills, default skills, local skills
+
+**Browser**:
+The one browser the app shares across every project, which a verify run, a job's run or a design run with prototypes holds while it works, paused or not.
+_Avoid_: browser slot, Playwright (the tool that drives it)
 
 **MCP server**:
 A program or URL that gives runs extra tools; every run gets the app's own `remote-agent` server, the servers set in the server config, and the added MCP servers.
@@ -204,3 +220,9 @@ _Avoid_: PAT, credential, key
 **Owner**:
 The GitHub user or organization a repository belongs to, the part before the slash in `owner/name`; it decides which GitHub token a project uses.
 _Avoid_: org (when it may be the user), account (see Account)
+
+## Server
+
+**App version**:
+One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
+_Avoid_: generation (Nix's word for it), release, build, deployment

@@ -391,3 +391,190 @@ func TestDeletedProjectIDNotReused(t *testing.T) {
 		t.Fatalf("new project got id %d, want %d", d.ID, b.ID+2)
 	}
 }
+
+// A ticket's queued time is set when it enters Ready, kept while it stays
+// there however often the row is written, and cleared when it leaves; the
+// queue lists Ready in that order.
+func TestQueuedAt(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "d", Repo: "o/d"})
+	newTicket := func(st domain.Status) domain.Ticket {
+		tk, err := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindTicket, Title: "t", Status: st,
+			Stage: domain.StageBuild, Agent: domain.AgentFake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	first := newTicket(domain.StatusReady)
+	if first.QueuedAt == nil || !first.QueuedAt.Equal(first.CreatedAt) {
+		t.Fatalf("created in Ready: queued %v, want %v", first.QueuedAt, first.CreatedAt)
+	}
+	later := newTicket(domain.StatusBacklog)
+	if later.QueuedAt != nil {
+		t.Fatalf("created in Backlog: queued %v", later.QueuedAt)
+	}
+	time.Sleep(2 * time.Millisecond)
+	later.Status = domain.StatusReady
+	if err := s.UpdateTicket(ctx, &later); err != nil {
+		t.Fatal(err)
+	}
+	queued := later.QueuedAt
+	if queued == nil || !queued.Equal(later.UpdatedAt) {
+		t.Fatalf("entered Ready: queued %v, want %v", queued, later.UpdatedAt)
+	}
+
+	// Notes and edits move updated_at, never queued_at or the order.
+	time.Sleep(2 * time.Millisecond)
+	first.StatusNote, first.Title = "a note", "edited"
+	if err := s.UpdateTicket(ctx, &first); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Ticket(ctx, first.ID)
+	if got.QueuedAt == nil || !got.QueuedAt.Equal(first.CreatedAt) || !got.UpdatedAt.After(*got.QueuedAt) {
+		t.Fatalf("after an edit: queued %v updated %v, want queued %v", got.QueuedAt, got.UpdatedAt, first.CreatedAt)
+	}
+	q, err := s.QueuedTickets(ctx)
+	if err != nil || len(q) != 2 || q[0].ID != first.ID || q[1].ID != later.ID {
+		t.Fatalf("queue = %+v, %v; want first, later", q, err)
+	}
+
+	got.Status = domain.StatusWorking
+	if err := s.UpdateTicket(ctx, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.QueuedAt != nil {
+		t.Fatalf("left Ready: queued %v", got.QueuedAt)
+	}
+	got.Status = domain.StatusReady
+	if err := s.UpdateTicket(ctx, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.QueuedAt == nil || !got.QueuedAt.After(*queued) {
+		t.Fatalf("queued again: %v, want after %v", got.QueuedAt, queued)
+	}
+	if q, _ := s.QueuedTickets(ctx); len(q) != 2 || q[0].ID != later.ID {
+		t.Fatalf("queue = %+v, want the requeued ticket last", q)
+	}
+}
+
+// Opening a database from before queued_at moves Ready for testing into
+// Ready and gives every queued ticket its last change as its queued time.
+func TestOpenFoldsReadyForTesting(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/db.sqlite"
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "d", Repo: "o/d"})
+	ids := map[domain.Status]int64{}
+	for _, st := range []domain.Status{domain.StatusReady, domain.StatusBacklog, "ready_for_testing"} {
+		tk, err := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindTicket, Title: string(st), Status: st,
+			Stage: domain.StageVerify, Agent: domain.AgentFake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[st] = tk.ID
+	}
+	updated := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	if _, err := s.db.Exec(`UPDATE tickets SET updated_at = ?`, updated); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`ALTER TABLE tickets DROP COLUMN queued_at`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for st, id := range ids {
+		got, err := s.Ticket(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantQueued := st != domain.StatusBacklog
+		if wantQueued != (got.Status == domain.StatusReady) {
+			t.Errorf("%s: status %s", st, got.Status)
+		}
+		if wantQueued != (got.QueuedAt != nil && got.QueuedAt.Equal(updated)) {
+			t.Errorf("%s: queued %v, want %v: %v", st, got.QueuedAt, updated, wantQueued)
+		}
+	}
+}
+
+// Writing a ticket that was deleted meanwhile writes nothing and is no error.
+func TestUpdateDeletedTicket(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	p, _ := s.CreateProject(ctx, domain.Project{Name: "d", Repo: "o/d"})
+	tk, _ := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindTicket, Title: "t", Status: domain.StatusReady,
+		Stage: domain.StageBuild, Agent: domain.AgentFake})
+	if err := s.DeleteTicket(ctx, tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	tk.Title = "edited"
+	if err := s.UpdateTicket(ctx, &tk); err != nil {
+		t.Fatalf("update a deleted ticket: %v", err)
+	}
+}
+
+// Accounts from before ChatGPT accounts stay Claude accounts, with their
+// tokens, and lists by kind keep them apart.
+func TestAccountsBeforeKinds(t *testing.T) {
+	path := t.TempDir() + "/db.sqlite"
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`CREATE TABLE accounts (
+		id INTEGER PRIMARY KEY, label TEXT NOT NULL, token TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+		exhausted_till TIMESTAMP, warning INTEGER NOT NULL DEFAULT 0, utilization REAL NOT NULL DEFAULT 0,
+		created_at TIMESTAMP NOT NULL);
+		INSERT INTO accounts(label, token, created_at) VALUES('max', 'sk-ant-oat01-old', '2026-01-01 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	c, err := s.AccountsOf(ctx, domain.AccountClaude)
+	if err != nil || len(c) != 1 || c[0].Kind != domain.AccountClaude || c[0].NeedsSignIn {
+		t.Fatalf("claude accounts = %+v, %v", c, err)
+	}
+	if tok, _ := s.AccountToken(ctx, c[0].ID); tok != "sk-ant-oat01-old" {
+		t.Fatalf("token = %q", tok)
+	}
+	g, err := s.CreateAccount(ctx, domain.Account{Kind: domain.AccountChatGPT, Label: "plus"}, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.AccountsOf(ctx, domain.AccountChatGPT); len(got) != 1 || got[0].ID != g.ID {
+		t.Fatalf("chatgpt accounts = %+v", got)
+	}
+	if err := s.MarkAccountNeedsSignIn(ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Updating the usage state leaves the mark; a new credential clears it.
+	g.Label = "plus 2"
+	if err := s.UpdateAccount(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Account(ctx, g.ID); !got.NeedsSignIn || got.Label != "plus 2" {
+		t.Fatalf("after update = %+v", got)
+	}
+	if err := s.SetAccountToken(ctx, g.ID, `{"refresh":"new"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Account(ctx, g.ID); got.NeedsSignIn {
+		t.Fatal("a new credential did not clear the mark")
+	}
+}

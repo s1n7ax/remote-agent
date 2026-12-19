@@ -156,17 +156,22 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 	if o.cfg.FakeAgents {
 		kind = domain.AgentFake
 	}
-	switch kind {
-	case domain.AgentClaude:
-		acc, wait, err := o.pickAccount(ctx)
+	if ak := accountKind(kind, t.Model); ak != "" {
+		acc, wait, err := o.pickAccount(ctx, ak)
 		if err != nil {
 			return err.Error()
 		}
 		if acc == nil {
-			return "Every Claude account is at its usage limit; the next one resets " + wait.Local().Format(time.RFC1123) +
-				". Ask again then, or switch this conversation to Pi."
+			other := "Pi"
+			if ak == domain.AccountChatGPT {
+				other = "Claude or a model on OpenRouter"
+			}
+			return fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s. Ask again then, or switch this conversation to %s.",
+				ak.Label(), wait.Local().Format(time.RFC1123), other)
 		}
-	case domain.AgentPi:
+		return ""
+	}
+	if kind == domain.AgentPi {
 		if reason := o.overCap(ctx, t); reason != "" {
 			return "Pi cannot answer: " + reason + "."
 		}
@@ -175,12 +180,13 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 }
 
 // reportBlocked records the user's message and why the Manager cannot
-// answer it as a run that never started (limited: no Claude account;
-// capped: the Pi spend cap), so the conversation shows both.
+// answer it as a run that never started (limited: no account with quota;
+// capped: the spend cap of a Pi run on OpenRouter), so the conversation
+// shows both.
 func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, text, why string) error {
 	fin := o.now()
 	status := domain.RunLimited
-	if t.Agent == domain.AgentPi {
+	if t.Agent == domain.AgentPi && !domain.OnChatGPT(t.Agent, t.Model) {
 		status = domain.RunCapped
 	}
 	run, err := o.st.CreateRun(ctx, domain.Run{
@@ -474,10 +480,12 @@ type BoardItem struct {
 	Issue      int           `json:"issue,omitempty"`
 	PR         int           `json:"pr,omitempty"`
 	StatusNote string        `json:"statusNote,omitempty"`
-	FixRounds  int           `json:"fixRounds,omitempty"`
-	CreatedAt  time.Time     `json:"createdAt"`
-	UpdatedAt  time.Time     `json:"updatedAt"`
-	Link       string        `json:"link"`
+	// Wait is why a ticket in Ready has not started yet.
+	Wait      *domain.WaitReason `json:"wait,omitempty"`
+	FixRounds int                `json:"fixRounds,omitempty"`
+	CreatedAt time.Time          `json:"createdAt"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+	Link      string             `json:"link"`
 }
 
 // ToolBoard lists every ticket and job of the Manager's project.
@@ -494,7 +502,7 @@ func (o *Orchestrator) ToolBoard(ctx context.Context, runID int64) (any, error) 
 	for _, t := range ts {
 		items = append(items, BoardItem{
 			ID: t.ID, Kind: t.Kind, Title: t.Title, Status: t.Status, Stage: t.Stage, Issue: t.Issue, PR: t.PR,
-			StatusNote: t.StatusNote, FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
+			StatusNote: t.StatusNote, Wait: o.WaitFor(t), FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
 		})
 	}
 	return map[string]any{"project": ar.project.Repo, "now": o.now(), "tickets": items}, nil
@@ -949,10 +957,10 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 			if err := o.reportBlocked(ctx, c, "", blocked); err != nil {
 				return err
 			}
-			if c.Agent == domain.AgentClaude && !o.cfg.FakeAgents {
+			if ak := accountKind(c.Agent, c.Model); ak != "" && !o.cfg.FakeAgents {
 				// The check cannot see this itself: it would need an account.
 				if _, err := o.notice(ctx, p, domain.Notice{ProjectID: p.ID, Key: "accounts-limited",
-					Title: "Every Claude account is at its usage limit", Body: blocked}); err != nil {
+					Title: fmt.Sprintf("Every %s account is at its usage limit", ak.Label()), Body: blocked}); err != nil {
 					return err
 				}
 			}
@@ -973,7 +981,7 @@ const checkInstructions = `Check this project's board for problems the user shou
 
 Look for:
 - a ticket failed for more than 24 hours (status failed, updatedAt older than 24 hours);
-- a ticket stuck: working, waiting, ready or ready_for_testing with no update for more than 24 hours;
+- a ticket stuck: working, waiting or ready with no update for more than 24 hours;
 - a ticket going round fix after fix: on its second fix round, or failed after its fix rounds;
 - a PR in review (status in_review) whose CI is red or that has a merge conflict (ci_status: a failing check, or mergeable state "dirty");
 - two open tickets that describe the same work (duplicates: compare their titles, ideas and requirements);
@@ -992,7 +1000,7 @@ func (o *Orchestrator) checkPrompt(ctx context.Context, p domain.Project) (strin
 	b.WriteString(checkInstructions)
 	fmt.Fprintf(&b, "\n\n## Now\n\n%s\n", o.now().Format(time.RFC3339))
 	b.WriteString("\n## Claude accounts\n\n")
-	accs, err := o.st.Accounts(ctx)
+	accs, err := o.st.AccountsOf(ctx, domain.AccountClaude)
 	if err != nil {
 		return "", err
 	}
@@ -1039,6 +1047,7 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 	ar.mu.Unlock()
 	ar.run.Summary = final.Summary
 	note := ""
+	signInLost := !shutdown && !stop && timedOut == 0 && limit == nil && o.signInLost(ctx, ar, final.Err)
 	switch {
 	case shutdown:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, interruptedPrefix+"a shutdown")
@@ -1049,10 +1058,16 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 	case timedOut > 0:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, timedOutAfter(timedOut))
 		note = "the reply " + timedOutAfter(timedOut)
-	case limit != nil:
-		o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
-		if acc, wait, err := o.pickAccount(ctx); err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
-			o.event(ctx, ar, domain.EventSystem, "switching Claude account after a usage limit; the reply continues")
+	case limit != nil || signInLost:
+		why, runErr := "a usage limit", "usage limit"
+		if signInLost {
+			why, runErr = "its sign-in stopped working", signInStopped
+		}
+		o.finishRunRecord(ctx, ar, domain.RunLimited, runErr)
+		kind := runAccountKind(ar.run)
+		acc, wait, err := o.pickAccount(ctx, kind)
+		if err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
+			o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("switching %s account after %s; the reply continues", kind.Label(), why))
 			ar.followUp = func() {
 				if o.Draining() {
 					o.event(ctx, ar, domain.EventSystem, "the app is restarting for a deploy; ask again in a minute")
@@ -1064,8 +1079,11 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 				}
 			}
 		} else if err == nil {
-			note = "Every Claude account is at its usage limit; the next one resets " + wait.Local().Format(time.RFC1123) + "."
+			note = fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s.", kind.Label(), wait.Local().Format(time.RFC1123))
 			o.event(ctx, ar, domain.EventSystem, note+" Ask again then.")
+		} else {
+			note = err.Error()
+			o.event(ctx, ar, domain.EventSystem, note)
 		}
 	case capped != "":
 		o.finishRunRecord(ctx, ar, domain.RunCapped, capped)

@@ -36,6 +36,9 @@ type Config struct {
 	GitHubGraphQLURL  string `json:"githubGraphqlUrl"`
 	GitURL            string `json:"gitUrl"`
 	OpenRouterKeyFile string `json:"openrouterKeyFile"`
+	// OpenAIAuthURL is OpenAI's sign-in server, which ChatGPT accounts sign
+	// in and refresh at (default https://auth.openai.com; e2e uses a fake).
+	OpenAIAuthURL string `json:"openaiAuthUrl"`
 	// LoginTokenFile holds the token that pairs a browser and authenticates
 	// host scripts; empty means <dataDir>/login-token, created on first start.
 	LoginTokenFile string `json:"loginTokenFile"`
@@ -96,6 +99,7 @@ func (c *Config) defaults() {
 	def(&c.GitHubAPIURL, "https://api.github.com")
 	def(&c.GitHubGraphQLURL, "https://api.github.com/graphql")
 	def(&c.GitURL, "https://github.com")
+	def(&c.OpenAIAuthURL, "https://auth.openai.com")
 	def(&c.ClaudeBin, "claude")
 	def(&c.PiBin, "pi")
 	def(&c.BwrapBin, "bwrap")

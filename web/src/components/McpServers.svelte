@@ -217,7 +217,7 @@
 
     <label class="toggle">
       <input type="checkbox" bind:checked={form.browser} />
-      <span>Drives a browser. Only the run holding the browser slot (verify, jobs, prototypes) gets it.</span>
+      <span>Drives a browser. Only the run holding the browser (verify, jobs, prototypes) gets it.</span>
     </label>
   </form>
   {#snippet footer()}

@@ -54,11 +54,19 @@ const ahead = (min: number) => new Date(now + min * 60_000).toISOString();
 
 const models: Partial<Record<AgentKind, string[]>> = {
   claude: ['opus', 'sonnet', 'haiku', 'fable'],
-  pi: ['anthropic/claude-sonnet-latest', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5', 'google/gemini-3-pro'],
+  pi: [
+    'anthropic/claude-sonnet-latest',
+    'deepseek/deepseek-v4.1-flash',
+    'openai/gpt-5.5',
+    'google/gemini-3-pro',
+    'chatgpt/gpt-6.2-sol',
+    'chatgpt/gpt-6.2-astra',
+    'chatgpt/gpt-5.5',
+  ],
 };
 // google/gemini-3-pro is missing, as from pi's catalog: picking it warns.
 const imageModels: Partial<Record<AgentKind, string[]>> = {
-  pi: ['anthropic/claude-sonnet-latest', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5'],
+  pi: ['anthropic/claude-sonnet-latest', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-6.2-astra', 'chatgpt/gpt-5.5'],
 };
 const efforts: Partial<Record<AgentKind, string[]>> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -130,17 +138,24 @@ const githubTokens: GitHubToken[] = [
 ];
 
 const accounts: Account[] = [
-  { id: 1, label: 'Max — personal', priority: 0, warning: true, utilization: 0.82, createdAt: ago(60 * 24 * 20) },
+  { id: 1, kind: 'claude', label: 'Max — personal', priority: 0, warning: true, utilization: 0.82, needsSignIn: false, createdAt: ago(60 * 24 * 20) },
   {
     id: 2,
+    kind: 'claude',
     label: 'Pro — spare',
     priority: 1,
     warning: false,
     utilization: 1,
     exhaustedTill: ahead(134),
+    needsSignIn: false,
     createdAt: ago(60 * 24 * 12),
   },
+  { id: 3, kind: 'chatgpt', label: 'Plus — personal', priority: 0, warning: false, utilization: 0, needsSignIn: false, createdAt: ago(60 * 24 * 2) },
+  { id: 4, kind: 'chatgpt', label: 'Pro — work', priority: 1, warning: false, utilization: 0, needsSignIn: true, createdAt: ago(60 * 24 * 9) },
 ];
+
+// ChatGPT sign-ins started in mock mode: any address with the right state is accepted.
+const signIns = new Map<string, { state: string; accountId?: number }>();
 
 const settings = {
   maxParallelRuns: 5,
@@ -153,6 +168,7 @@ const settings = {
   spentTodayUsd: 1.18,
   openrouterConfigured: true,
   piModels: null as string[] | null,
+  chatgptModels: null as string[] | null,
   skillsRepo: 's1n7ax/agent-skills',
 };
 
@@ -213,7 +229,16 @@ const tickets: Ticket[] = [
     stage: 'explore',
     startAt: ahead(60 * 9),
   }),
-  ticket({ id: 105, title: 'Dark-mode contrast audit', status: 'ready', stage: 'explore', model: 'sonnet', effort: 'low' }),
+  ticket({
+    id: 105,
+    title: 'Dark-mode contrast audit',
+    status: 'ready',
+    stage: 'explore',
+    model: 'sonnet',
+    effort: 'low',
+    queuedAt: ago(12),
+    wait: { text: 'waiting for a free run slot (3 of 3 busy; question lane full) · 1st in line', since: ago(12) },
+  }),
   ticket({ id: 113, title: 'Show CI duration on the card', status: 'working', stage: 'explore', statusNote: 'in the question lane' }),
   ticket({
     id: 106,
@@ -1127,7 +1152,56 @@ on('DELETE', '/api/schedules/(\\d+)', (m) => {
 on('GET', '/api/accounts', () => [...accounts].sort((a, b) => a.priority - b.priority));
 on('POST', '/api/accounts', (_m, b) => {
   if (!b.label || !b.token) throw new ApiError(400, 'an account needs a label and the token from `claude setup-token`');
-  const a: Account = { id: Math.max(0, ...accounts.map((x) => x.id)) + 1, label: b.label, priority: b.priority ?? 0, warning: false, utilization: 0, createdAt: new Date().toISOString() };
+  const a: Account = {
+    id: Math.max(0, ...accounts.map((x) => x.id)) + 1,
+    kind: 'claude',
+    label: b.label,
+    priority: b.priority ?? 0,
+    warning: false,
+    utilization: 0,
+    needsSignIn: false,
+    createdAt: new Date().toISOString(),
+  };
+  accounts.push(a);
+  return a;
+});
+on('POST', '/api/accounts/chatgpt/signin', (_m, b) => {
+  const id = Math.random().toString(16).slice(2);
+  const state = Math.random().toString(36).slice(2);
+  signIns.set(id, { state, accountId: b.accountId });
+  const url = `https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=Pi&state=${state}`;
+  return { id, url, expiresAt: ahead(15), accountId: b.accountId };
+});
+on('POST', '/api/accounts/chatgpt/signin/(\\w+)', (m, b) => {
+  const si = signIns.get(m[1]);
+  if (!si) throw new ApiError(400, 'This sign-in expired. Get a new sign-in link, approve it in ChatGPT, and paste the address within 15 minutes.');
+  let u: URL | null = null;
+  try {
+    u = new URL(String(b.address ?? '').trim());
+  } catch {
+    u = null;
+  }
+  if (!u || u.origin !== 'http://127.0.0.1:1455' || u.pathname !== '/auth/callback')
+    throw new ApiError(400, 'Paste the whole address your browser landed on after you approved in ChatGPT; it starts with http://127.0.0.1:1455/auth/callback.');
+  if (u.searchParams.get('state') !== si.state)
+    throw new ApiError(400, 'This address is from another sign-in. Open the sign-in link shown here, approve it, and paste the address you land on.');
+  signIns.delete(m[1]);
+  if (si.accountId) {
+    const a = find(accounts, (x) => x.id === si.accountId, 'account');
+    a.needsSignIn = false;
+    return a;
+  }
+  const mine = accounts.filter((x) => x.kind === 'chatgpt');
+  const a: Account = {
+    id: Math.max(0, ...accounts.map((x) => x.id)) + 1,
+    kind: 'chatgpt',
+    label: String(b.label ?? '').trim() || `ChatGPT ${mine.length + 1}`,
+    priority: Math.max(-1, ...mine.map((x) => x.priority)) + 1,
+    warning: false,
+    utilization: 0,
+    needsSignIn: false,
+    createdAt: new Date().toISOString(),
+  };
   accounts.push(a);
   return a;
 });

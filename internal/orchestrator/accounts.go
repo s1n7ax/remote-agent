@@ -17,22 +17,47 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
-// pickAccount returns the Claude account to run on: the highest-priority one
-// with quota, preferring accounts not near their limit. When every account is
-// exhausted it returns nil and the earliest reset time.
-func (o *Orchestrator) pickAccount(ctx context.Context) (*domain.Account, time.Time, error) {
-	accs, err := o.st.Accounts(ctx)
+// accountKind is the kind of account a run of agent with model signs in
+// with, or "" when it needs none (a Pi run on OpenRouter, a fake run).
+func accountKind(agent domain.AgentKind, model string) domain.AccountKind {
+	switch {
+	case agent == domain.AgentClaude:
+		return domain.AccountClaude
+	case domain.OnChatGPT(agent, model):
+		return domain.AccountChatGPT
+	}
+	return ""
+}
+
+// runAccountKind is the kind of account run used; Claude for a run that
+// used none, as runs did before there were kinds.
+func runAccountKind(run domain.Run) domain.AccountKind {
+	if k := accountKind(run.Agent, run.Model); k != "" {
+		return k
+	}
+	return domain.AccountClaude
+}
+
+// pickAccount returns the account of kind to run on: the highest-priority
+// one with quota, preferring accounts not near their limit and skipping
+// accounts that need a new sign-in. When every account is exhausted it
+// returns nil and the earliest reset time.
+func (o *Orchestrator) pickAccount(ctx context.Context, kind domain.AccountKind) (*domain.Account, time.Time, error) {
+	accs, err := o.st.AccountsOf(ctx, kind)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
 	if len(accs) == 0 {
-		return nil, time.Time{}, errors.New("no Claude account configured: add one in Settings")
+		return nil, time.Time{}, fmt.Errorf("no %s account configured: add one in Settings", kind.Label())
 	}
 	now := o.now()
 	var warned *domain.Account
 	var earliest time.Time
 	for i := range accs {
 		a := &accs[i]
+		if a.NeedsSignIn {
+			continue
+		}
 		if a.ExhaustedTill != nil && a.ExhaustedTill.After(now) {
 			if earliest.IsZero() || a.ExhaustedTill.Before(earliest) {
 				earliest = *a.ExhaustedTill
@@ -49,6 +74,9 @@ func (o *Orchestrator) pickAccount(ctx context.Context) (*domain.Account, time.T
 	}
 	if warned != nil {
 		return warned, time.Time{}, nil
+	}
+	if earliest.IsZero() {
+		return nil, time.Time{}, fmt.Errorf("every %s account needs a new sign-in: sign in again in Settings", kind.Label())
 	}
 	// A minute of slack so the reset has really happened when we retry.
 	return nil, earliest.Add(time.Minute), nil
@@ -69,22 +97,25 @@ func (o *Orchestrator) recordUsage(ctx context.Context, accountID int64, u agent
 	}
 }
 
-func (o *Orchestrator) markExhausted(ctx context.Context, accountID int64, till time.Time) {
+// markExhausted marks an account at its limit until till, or for an hour
+// when till is unknown or past, and returns the time it used.
+func (o *Orchestrator) markExhausted(ctx context.Context, accountID int64, till time.Time) time.Time {
+	if till.IsZero() || !till.After(o.now()) {
+		till = o.now().Add(time.Hour)
+	}
 	if accountID == 0 {
-		return
+		return till
 	}
 	a, err := o.st.Account(ctx, accountID)
 	if err != nil {
-		return
-	}
-	if till.IsZero() || !till.After(o.now()) {
-		till = o.now().Add(time.Hour)
+		return till
 	}
 	a.ExhaustedTill = &till
 	a.Utilization = 1
 	if err := o.st.UpdateAccount(ctx, a); err != nil {
 		o.log.Error("mark account exhausted", "err", err)
 	}
+	return till
 }
 
 // sessionID is the shape of a Claude session id; the id comes from the

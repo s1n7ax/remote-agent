@@ -329,6 +329,16 @@ in
         default = 20;
         description = "Health check attempts (6 s apart) after switching before rolling back.";
       };
+      keepVersions = mkOption {
+        type = types.ints.unsigned;
+        default = 3;
+        description = ''
+          App versions (system generations) kept to roll back to, besides the
+          running one. Every check deletes older versions, whatever their age,
+          and then the Nix store files nothing uses any more. A version that
+          failed its health check is deleted after the rollback.
+        '';
+      };
       package = mkOption {
         type = types.package;
         readOnly = true;
@@ -477,6 +487,7 @@ in
           RA_URL = appURL;
           RA_MAX_WAIT_SECS = toString (cfg.autoDeploy.maxWaitHours * 3600);
           RA_HEALTH_RETRIES = toString cfg.autoDeploy.healthRetries;
+          RA_KEEP_VERSIONS = toString cfg.autoDeploy.keepVersions;
           RA_STATE_DIR = "/var/lib/remote-agent-deploy";
           # The running system's nixos-version knows its configurationRevision.
           RA_NIXOS_VERSION = "/run/current-system/sw/bin/nixos-version";

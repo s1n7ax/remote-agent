@@ -19,23 +19,27 @@ import (
 type Runner struct {
 	// Bin is the pi executable; "pi" when empty.
 	Bin string
-	// Provider is pi's --provider; "openrouter" when empty.
-	Provider string
 	// InterruptAfter and KillAfter override the Stop escalation (tests).
 	InterruptAfter, KillAfter time.Duration
 }
 
 var _ agent.Runner = Runner{}
 
-// Args returns pi's arguments for spec (without the executable).
+// providers are pi's providers for each platform. The app always names the
+// provider, so pi never picks one by the credentials it finds.
+var providers = map[domain.Platform]string{
+	domain.PlatformChatGPT:    "openai",
+	domain.PlatformOpenRouter: "openrouter",
+}
+
+// Args returns pi's arguments for spec (without the executable). The model
+// value names its platform (domain.PiModel): "chatgpt/<id>" runs <id> on
+// the openai provider, anything else is an OpenRouter id.
 func (r Runner) Args(spec agent.Spec) []string {
-	provider := r.Provider
-	if provider == "" {
-		provider = "openrouter"
-	}
-	args := []string{"--mode", "rpc", "--provider", provider}
-	if spec.Model != "" {
-		args = append(args, "--model", spec.Model)
+	platform, model := domain.PiModel(spec.Model)
+	args := []string{"--mode", "rpc", "--provider", providers[platform]}
+	if model != "" {
+		args = append(args, "--model", model)
 	}
 	if spec.Effort != "" {
 		args = append(args, "--thinking", spec.Effort)

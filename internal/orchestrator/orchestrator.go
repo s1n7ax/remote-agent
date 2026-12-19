@@ -39,8 +39,11 @@ type Options struct {
 	Runners  map[domain.AgentKind]agent.Runner
 	Notifier Notifier
 	Skills   Skills
-	Bus      *Bus
-	Log      *slog.Logger
+	// ChatGPT hands out ChatGPT accounts' access tokens; without it, Pi
+	// runs on the ChatGPT plan cannot start.
+	ChatGPT ChatGPT
+	Bus     *Bus
+	Log     *slog.Logger
 	// Now is the clock; tests replace it.
 	Now func() time.Time
 	// Sandbox wraps a command so it sees only the read-write dirs rw, the
@@ -100,6 +103,7 @@ type Orchestrator struct {
 	runners  map[domain.AgentKind]agent.Runner
 	notifier Notifier
 	skills   Skills
+	chatgpt  ChatGPT
 	bus      *Bus
 	log      *slog.Logger
 	now      func() time.Time
@@ -143,6 +147,9 @@ type Orchestrator struct {
 	// into the project's folder before they are active.
 	launching map[int64]int
 	draining  bool
+	// waits holds, by ticket id, the wait reason the last scheduler pass
+	// found for each ready ticket that did not start.
+	waits map[int64]string
 	// runCtx is Run's context: runs the API starts (Manager replies) live
 	// on it, not on the request that asked.
 	runCtx context.Context
@@ -182,7 +189,7 @@ func New(o Options) *Orchestrator {
 	}
 	return &Orchestrator{
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
-		skills: o.Skills, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
+		skills: o.Skills, chatgpt: o.ChatGPT, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke, added: o.AddedMCP,
 		cleanupEvery: o.CleanupEvery, diskFreed: o.DiskFreed,
 		kick:      make(chan struct{}, 1),
@@ -194,6 +201,7 @@ func New(o Options) *Orchestrator {
 		preparing: map[int64]bool{},
 		cleaning:  map[int64]bool{},
 		launching: map[int64]int{},
+		waits:     map[int64]string{},
 		lastCI:    map[int64]time.Time{},
 		repoMu:    map[int64]*sync.Mutex{},
 	}
@@ -266,6 +274,9 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 		run.Unpause(fin)
 		if err := o.st.UpdateRun(ctx, run); err != nil {
 			return err
+		}
+		if domain.OnChatGPT(run.Agent, run.Model) {
+			o.dropStaleChatGPT(ctx, run)
 		}
 		_, err = o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
 			if t.Status != domain.StatusWorking {
@@ -364,9 +375,11 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 }
 
 // startReady starts runs for ready tickets while slots are free. Question
-// stages (explore, design) go before the other stages, each group oldest
-// first; a question stage takes a regular slot when one is free and the
-// question lane only when every regular slot is busy.
+// stages (explore, design) go before the other stages, each group in the
+// order it was queued; a question stage takes a regular slot when one is
+// free and the question lane only when every regular slot is busy. Every
+// ready ticket that does not start gets its wait reason, found in the same
+// order: the restart drain, a dependency, a free run slot, the browser.
 func (o *Orchestrator) startReady(ctx context.Context) error {
 	limit := o.parallelLimit(ctx)
 	laneSize := o.questionLane(ctx)
@@ -374,11 +387,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 	draining := o.draining
 	regular, lane := o.slotsUsedLocked()
 	o.mu.Unlock()
-	if draining {
-		return nil
-	}
-	free, laneFree := limit-regular, laneSize-lane
-	ready, err := o.st.TicketsByStatus(ctx, domain.StatusReady, domain.StatusReadyForTesting)
+	ready, err := o.st.QueuedTickets(ctx)
 	if err != nil {
 		return err
 	}
@@ -391,24 +400,51 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		}
 		return 1
 	})
-	// Every ready ticket's hold is checked, slot or not, so a held card
-	// says what it waits on even while all slots are busy.
+	waits := map[int64]string{}
+	defer func() { o.setWaits(ctx, waits) }()
+	// waitBrowser gives t the browser reason when its stage needs the
+	// browser and another run holds it.
+	waitBrowser := func(t domain.Ticket) bool {
+		if !usesBrowser(t) {
+			return false
+		}
+		held, h := o.browserHeld()
+		if held {
+			waits[t.ID] = browserNote(t, h)
+		}
+		return held
+	}
+	inLine := 0
 	for _, t := range ready {
 		if o.isActive(t.ID) || o.isDeleting(t.ProjectID) {
 			continue
 		}
-		if held, err := o.held(ctx, t); err != nil || held {
-			if err != nil {
-				o.log.Error("check dependencies", "ticket", t.ID, "err", err)
-			}
+		if draining {
+			waits[t.ID] = drainNote
+			continue
+		}
+		// Every ready ticket's hold is checked, slot or not, so a held card
+		// says what it waits on even while all slots are busy.
+		hold, err := o.held(ctx, t)
+		if err != nil {
+			o.log.Error("check dependencies", "ticket", t.ID, "err", err)
+			continue
+		}
+		if hold != "" {
+			waits[t.ID] = hold
 			continue
 		}
 		inLane := false
 		switch {
-		case free > 0:
-		case laneFree > 0 && isQuestionStage(t):
+		case regular < limit:
+		case lane < laneSize && isQuestionStage(t):
 			inLane = true
 		default:
+			inLine++
+			waits[t.ID] = slotNote(regular, limit, laneSize > 0 && isQuestionStage(t), inLine)
+			continue
+		}
+		if waitBrowser(t) {
 			continue
 		}
 		started, err := o.startRun(ctx, t, "", inLane)
@@ -430,10 +466,11 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		}
 		switch {
 		case !started:
+			waitBrowser(t) // another run may have taken it since the check above
 		case inLane:
-			laneFree--
+			lane++
 		default:
-			free--
+			regular++
 		}
 	}
 	return nil
@@ -511,6 +548,7 @@ func (o *Orchestrator) save(ctx context.Context, t *domain.Ticket) error {
 	if err := o.st.UpdateTicket(ctx, t); err != nil {
 		return err
 	}
+	t.Wait = o.WaitFor(*t)
 	typ := "ticket"
 	if isConversation(*t) {
 		typ = "conversation"

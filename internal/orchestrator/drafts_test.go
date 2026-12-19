@@ -292,7 +292,7 @@ func TestDraftDependsOnDraft(t *testing.T) {
 		t.Fatalf("B's ticket links = %+v, %v", links, err)
 	}
 	h.waitTicket(cb.TicketID, "held", func(t domain.Ticket) bool {
-		return t.Status == domain.StatusReady && strings.HasPrefix(t.StatusNote, "waiting on #")
+		return t.Status == domain.StatusReady && strings.HasPrefix(waitText(t), "waiting on #")
 	})
 	h.noRun(100 * time.Millisecond)
 	ib := h.ticket(cb.TicketID).Issue

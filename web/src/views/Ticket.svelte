@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import AgentPickers from '../components/AgentPickers.svelte';
+  import ModelPicker from '../components/ModelPicker.svelte';
   import CiBadge from '../components/CiBadge.svelte';
   import Icon from '../components/Icon.svelte';
   import ImagesPanel from '../components/ImagesPanel.svelte';
@@ -18,6 +18,8 @@
   import { api, subscribe } from '../lib/api';
   import { inReview, requestImages } from '../lib/changes';
   import { app } from '../lib/app.svelte';
+  import { now } from '../lib/now.svelte';
+  import { waitNote } from '../lib/queue';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
   import { proofAllowsMerge, proofOffersMerge } from '../lib/merge';
@@ -99,6 +101,8 @@
   }
 
   const t = $derived(detail?.ticket);
+  // A queued ticket's wait reason stands in for its status note.
+  const wait = $derived(t && waitNote(t, now.ms));
 
   // Adding images: the panel's button, or a paste or drop anywhere on the
   // ticket, even while the panel is tucked away.
@@ -332,7 +336,8 @@
       {#if detail.fromConversation}
         <p class="note"><a href={href({ name: 'manager', projectId: project.id, conversationId: detail.fromConversation })}>From a Manager conversation</a></p>
       {/if}
-      {#if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
+      {#if wait}<p class="note">{wait}</p>
+      {:else if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
     </header>
 
     <div class="controls">
@@ -452,7 +457,7 @@
   <Sheet bind:open title={t?.kind === 'job' ? 'Agent' : 'Agent, links and images'}>
     {#if t && detail}
       <div class="settings">
-        <AgentPickers agent={t.agent} model={t.model} effort={t.effort} images={detail.images.length} warn={false} onchange={patch} />
+        <ModelPicker agent={t.agent} model={t.model} effort={t.effort} images={detail.images.length} warn={false} onchange={patch} />
         {#if t.kind !== 'job'}
           <section class="sub" aria-label="Linked tickets">
             <h2>Links</h2>
