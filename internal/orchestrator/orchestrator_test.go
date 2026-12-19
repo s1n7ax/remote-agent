@@ -725,9 +725,11 @@ func TestOnlyUserMerges(t *testing.T) {
 	if done.StatusNote != "merged" {
 		t.Fatalf("note = %q", done.StatusNote)
 	}
-	if _, err := os.Stat(r.Info.Workdir); !os.IsNotExist(err) {
-		t.Fatalf("worktree still there after merge: %v", err)
-	}
+	// The sweep marks the ticket done, then deletes its folders.
+	eventually(t, "the worktree is deleted after the merge", func() bool {
+		_, err := os.Stat(r.Info.Workdir)
+		return os.IsNotExist(err)
+	})
 	if !strings.Contains(systemPrompt, "no way to merge") {
 		t.Fatal("system prompt no longer tells agents they cannot merge")
 	}
@@ -834,6 +836,11 @@ func TestDailySpendCapBeforeStart(t *testing.T) {
 // and ends done.
 func TestScheduleFiresJob(t *testing.T) {
 	h := newHarness(t)
+	// The clock follows wall time: put it one minute past a five-minute
+	// boundary, so no due time of the */5 schedule falls inside the test
+	// unless the test advances the clock to it.
+	now := h.clock.Now()
+	h.clock.Advance(now.Truncate(5 * time.Minute).Add(6 * time.Minute).Sub(now))
 	sc, err := h.st.CreateSchedule(h.ctx, domain.Schedule{ProjectID: h.project.ID, Name: "Triage", Cron: "*/5 * * * *",
 		Prompt: "Look at open PRs", Agent: domain.AgentFake, Enabled: true})
 	if err != nil {
@@ -854,7 +861,7 @@ func TestScheduleFiresJob(t *testing.T) {
 	})
 	h.noRun(50 * time.Millisecond)
 
-	h.clock.Advance(6 * time.Minute)
+	h.clock.Advance(5 * time.Minute) // one minute past the first due time
 	r := h.nextRun()
 	if r.Info.Stage != domain.StageJob {
 		t.Fatalf("job run stage = %s", r.Info.Stage)

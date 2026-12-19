@@ -117,6 +117,9 @@ type Orchestrator struct {
 	draftMu sync.Mutex
 	// linkMu serialises adding links, so a loop check sees every link.
 	linkMu sync.Mutex
+	// editMu serialises edits of a ticket's title and idea, so they reach
+	// its GitHub issue in the order they were saved.
+	editMu sync.Mutex
 
 	mu       sync.Mutex
 	active   map[int64]*activeRun // by ticket id
@@ -131,7 +134,10 @@ type Orchestrator struct {
 	// launching counts, by project, the runs inside startRun: they write
 	// into the project's folder before they are active.
 	launching map[int64]int
-	draining  bool
+	// opening counts, by ticket, the runs inside startRun: the ticket's
+	// title and idea cannot be edited meanwhile (EditRefusal).
+	opening  map[int64]int
+	draining bool
 	// waits holds, by ticket id, the wait reason the last scheduler pass
 	// found for each ready ticket that did not start.
 	waits map[int64]string
@@ -186,6 +192,7 @@ func New(o Options) *Orchestrator {
 		preparing: map[int64]bool{},
 		cleaning:  map[int64]bool{},
 		launching: map[int64]int{},
+		opening:   map[int64]int{},
 		waits:     map[int64]string{},
 		lastCI:    map[int64]time.Time{},
 		repoMu:    map[int64]*sync.Mutex{},

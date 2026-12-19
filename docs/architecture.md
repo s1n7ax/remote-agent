@@ -123,7 +123,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | `GET /api/projects/{id}/board`                 | tickets and jobs grouped by status; Done holds only the newest `doneLimit` (10) tickets and, on their own, the newest 10 jobs, and `olderDone` says whether older ones were left out (the Manager's tools still see every ticket) |
 | `POST /api/projects/{id}/uploads`              | store one image (multipart `file`) for a ticket about to be created; returns its id |
 | `POST /api/projects/{id}/tickets`              | create from `{ idea, agent, model, effort, prototypes, images: [upload ids] }` |
-| `GET/PATCH /api/tickets/{id}`                  | ticket detail; patch agent/model/effort/startAt       |
+| `GET/PATCH /api/tickets/{id}`                  | ticket detail (with `editable`); patch agent/model/effort/startAt, and title/idea only while no run has ever started (409 after); the edit updates the GitHub issue's title and body |
 | `POST /api/tickets/{id}/images`, `DELETE /api/tickets/{id}/images/{n}` | add (multipart `file`) / remove a ticket image |
 | `POST /api/tickets/{id}/start`                 | backlog → ready                                       |
 | `PUT /api/tickets/{id}/rounds/{n}/answers/{qid}` | save one answer to an open round; never completes it |

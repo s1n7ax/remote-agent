@@ -229,7 +229,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, chatgpt.ErrInvalid):
 		code = http.StatusBadRequest
-	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy):
+	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrStarted):
 		code = http.StatusConflict
 	case errors.Is(err, orchestrator.ErrDraining):
 		code = http.StatusServiceUnavailable

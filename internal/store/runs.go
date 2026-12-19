@@ -67,6 +67,20 @@ func (s *Store) TicketRuns(ctx context.Context, ticketID int64) ([]domain.Run, e
 	return s.runs(ctx, `ticket_id = ? ORDER BY id DESC`, ticketID)
 }
 
+// EverStarted reports whether a run of the ticket ever reached its start. A
+// run that failed before its agent launched has no start time and does not
+// count; one with any other status does, even without a start time (the app
+// stopped between launching the agent and recording it).
+func (s *Store) EverStarted(ctx context.Context, ticketID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE ticket_id = ?
+		AND (started_at IS NOT NULL OR status != ?)`, ticketID, domain.RunFailed).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("count started runs: %w", err)
+	}
+	return n > 0, nil
+}
+
 // RunsByStatus lists runs in a status.
 func (s *Store) RunsByStatus(ctx context.Context, st domain.RunStatus) ([]domain.Run, error) {
 	return s.runs(ctx, `status = ? ORDER BY id`, st)
