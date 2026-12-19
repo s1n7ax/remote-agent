@@ -179,17 +179,28 @@ setting or replace the token file and restart the service.
    resolved in step 1.
 4. `remote-agent healthcheck` up to `healthRetries` times (6 s apart). On
    failure: `nixos-rebuild switch --rollback`, the revision is remembered as
-   failed, and the app is checked again.
+   failed, and the app is checked again. Once the rollback succeeded, the
+   failed version is deleted, so it never takes one of the places below.
 5. `POST /api/drain {"drain":false}`.
+6. Keeps the running app version and the `keepVersions` (default 3) before
+   it, so the droplet can always roll back that far, and deletes the older
+   ones (`nix-env --delete-generations +<keepVersions + 1>`, `+4` by
+   default) after a healthy deploy, when the check found nothing new, when it
+   skipped a failed revision, and when the build failed before anything was
+   switched. How old a version is never matters. When a version was deleted, `nix-store --gc`
+   removes the store files nothing uses any more. A failure here is only
+   logged. The weekly `nix.gc` of the example host deletes no versions; it
+   only collects unused store files.
 
 So: merge to `main` → the droplet deploys within one interval after the
-running agents finish, and rolls back by itself if the new version is
-unhealthy.
+running agents finish, rolls back by itself if the new version is
+unhealthy, and keeps only the last few versions on the disk.
 
 ```sh
 journalctl -u remote-agent-auto-deploy     # what it did and why
 systemctl start remote-agent-auto-deploy   # deploy now
 rm /var/lib/remote-agent-deploy/failed-rev # retry a revision that failed
+nix-env -p /nix/var/nix/profiles/system --list-generations  # the app versions kept
 ```
 
 ## Updating hashes after dependency changes
