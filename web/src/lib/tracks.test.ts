@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { glance, glanceable, groupBoard, stateText, stopOf, STOPS } from './tracks';
-import { STATUSES, type Board, type Run, type Status, type Ticket, type WorkingRun } from './types';
+import { glance, glanceable, GROUP_OF, groupBoard, stateText, stopOf, STOPS } from './tracks';
+import { STATUSES, WAITING_STATUSES, type Board, type Run, type Status, type Ticket, type WorkingRun } from './types';
 
 const now = Date.parse('2026-12-15T12:00:00Z');
 const at = (min: number) => new Date(now + min * 60_000).toISOString();
@@ -44,6 +44,9 @@ describe('groupBoard', () => {
     expect(status(g.done)).toEqual(['done']);
     const all = [...g.you, ...g.moving, ...g.backlog, ...g.done].map((x) => x.id).sort((a, b) => a - b);
     expect(all).toEqual(Object.values(columns).flat().map((x) => x.id).sort((a, b) => a - b));
+  });
+  it('stops for you exactly the statuses the waiting counts count', () => {
+    expect(STATUSES.filter((s) => GROUP_OF[s] === 'you').sort()).toEqual([...WAITING_STATUSES].sort());
   });
   it('takes a missing column or board as empty', () => {
     expect(groupBoard(null)).toEqual({ you: [], moving: [], backlog: [], done: [] });
