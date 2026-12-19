@@ -17,6 +17,7 @@
   import Sheet from '../components/Sheet.svelte';
   import { api, subscribe } from '../lib/api';
   import { inReview, requestImages } from '../lib/changes';
+  import { linkTickets } from '../lib/markdown';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
@@ -403,7 +404,7 @@
     {:else if tab === 'requirement'}
       <section class="panel">
         <h2>Idea</h2>
-        <p class="idea">{t.idea}</p>
+        <Markdown src={linkTickets(t.idea, t.projectId)} breaks />
       </section>
       <section class="panel">
         <h2>Requirement</h2>
@@ -659,10 +660,6 @@
   .changes li + li {
     padding-top: 16px;
     border-top: 1px solid var(--line);
-  }
-  .idea {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   /* Wide screens: the whole ticket page grows, capped and centred. */
   @media (min-width: 900px) {

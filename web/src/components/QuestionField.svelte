@@ -4,6 +4,7 @@
   import type { Answer, Question } from '../lib/types';
   import Gallery from './Gallery.svelte';
   import Markdown from './Markdown.svelte';
+  import MarkdownField from './MarkdownField.svelte';
 
   let {
     q,
@@ -72,6 +73,14 @@
   const name = $derived(`q-${q.id}`);
 </script>
 
+{#snippet typed(placeholder: string, label: string, rows: number)}
+  {#if readonly}
+    <div class="answer" aria-label={label} role="region"><Markdown src={text} breaks /></div>
+  {:else}
+    <MarkdownField bind:value={text} {label} {rows} {placeholder} {oninput} onblur={commitText} />
+  {/if}
+{/snippet}
+
 <fieldset class={['q', { done }]} data-q={q.id} disabled={readonly}>
   <legend>
     <span class="title">{q.title}</span>
@@ -124,19 +133,19 @@
           <button type="button" class="btn small ghost other" onclick={openOther}>+ Add your own answer</button>
         {/if}
         {#if otherOpen && (q.kind === 'multi' || !picked.length)}
-          <textarea bind:value={text} {oninput} onblur={commitText} rows="2" placeholder="Your answer" aria-label="Other answer for {q.title}"></textarea>
+          {@render typed('Your answer', `Other answer for ${q.title}`, 2)}
         {/if}
       {/if}
     </div>
   {:else if q.kind === 'text'}
-    <textarea bind:value={text} {oninput} onblur={commitText} rows="3" placeholder="Your answer" aria-label={q.title}></textarea>
+    {@render typed('Your answer', q.title, 3)}
   {:else if q.kind === 'confirm'}
     <div class="confirm">
       <button class={['btn', { yes: picked.includes('yes') }]} type="button" onclick={() => pickSingle('yes')}>Yes, that’s right</button>
       <button class={['btn', { no: otherOpen && !picked.includes('yes') }]} type="button" onclick={openOther}>Needs a correction</button>
     </div>
     {#if otherOpen && !picked.includes('yes')}
-      <textarea bind:value={text} {oninput} onblur={commitText} rows="3" placeholder="What should change?" aria-label="Correction for {q.title}"></textarea>
+      {@render typed('What should change?', `Correction for ${q.title}`, 3)}
     {/if}
   {/if}
 </fieldset>
@@ -273,6 +282,13 @@
     background: var(--attention-soft);
     border-color: var(--attention);
     color: var(--attention-ink);
+  }
+  .answer {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-m);
+    background: var(--raised);
+    min-width: 0;
   }
   fieldset:disabled .opt {
     cursor: default;

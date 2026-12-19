@@ -2,11 +2,16 @@ import DOMPurify from 'dompurify';
 import { Marked } from 'marked';
 
 const marked = new Marked({ gfm: true, breaks: false, async: false });
+// For text people type in a plain box: a single line break stays a line break.
+const markedBreaks = new Marked({ gfm: true, breaks: true, async: false });
 
 let hooked = false;
 
-/** Renders untrusted markdown to sanitized HTML; links open in a new tab. */
-export function renderMarkdown(src: string | undefined): string {
+/**
+ * Renders untrusted markdown to sanitized HTML; links open in a new tab.
+ * With `breaks`, a single line break renders as a line break.
+ */
+export function renderMarkdown(src: string | undefined, { breaks = false }: { breaks?: boolean } = {}): string {
   if (!src) return '';
   if (!hooked) {
     DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -18,7 +23,7 @@ export function renderMarkdown(src: string | undefined): string {
     });
     hooked = true;
   }
-  const html = marked.parse(src) as string;
+  const html = (breaks ? markedBreaks : marked).parse(src) as string;
   return DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'form', 'input'] });
 }
 

@@ -5,6 +5,7 @@
   import { clock, duration, errorText, workingMs } from '../lib/format';
   import type { Run, RunEvent } from '../lib/types';
   import Icon from './Icon.svelte';
+  import Markdown from './Markdown.svelte';
 
   let { ticketId, runs }: { ticketId: number; runs: Run[] } = $props();
 
@@ -154,6 +155,8 @@
           </details>
         {:else if e.kind === 'tool_call'}
           <div class="ev tool_call"><span class="arrow" aria-hidden="true">▸</span><span class="mono">{e.text}</span></div>
+        {:else if e.kind === 'text'}
+          <div class="ev text"><Markdown src={e.text} breaks /></div>
         {:else}
           <div class="ev {e.kind}"><p>{e.text}</p><time class="muted">{clock(e.createdAt)}</time></div>
         {/if}
@@ -240,7 +243,6 @@
   .ev.text {
     display: grid;
   }
-  .ev.text time,
   .ev.error time {
     display: none;
   }

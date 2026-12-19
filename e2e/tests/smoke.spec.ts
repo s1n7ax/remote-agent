@@ -156,11 +156,41 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(load).toContainText(/RAM\s*\d+%/);
   await expect(load).toContainText(/Disk\s*[\d.]+ (GB|TB)? ?\/ [\d.]+ (GB|TB)/);
   await page.getByRole('button', { name: 'New ticket' }).click();
-  await page.getByPlaceholder(/What should change/).fill('Add a greeting to the README');
+  // The idea takes markdown; Preview shows it as the ticket page will,
+  // with #1 linked to ticket 1, and Write gets the same text back.
+  const idea = 'Add a **greeting** to the README\nlike #1 did, not `#2`\n\n- [docs](https://example.com)\n\n<img src="x" onerror="window.__xss = 1">';
+  const newTicket = page.getByRole('dialog', { name: 'New ticket' });
+  await newTicket.getByPlaceholder(/What should change/).fill(idea);
+  await newTicket.getByRole('radio', { name: 'Preview' }).click();
+  const ideaPreview = newTicket.getByRole('region', { name: 'Rough idea preview' });
+  await expect(ideaPreview.locator('strong')).toHaveText('greeting');
+  await expect(ideaPreview.getByRole('link', { name: '#1' })).toHaveAttribute('href', `#/p/${project.id}/t/1`);
+  await expect(ideaPreview.locator('code')).toHaveText('#2');
+  await expect(newTicket.getByPlaceholder(/What should change/)).toHaveCount(0);
+  await newTicket.getByRole('radio', { name: 'Write' }).click();
+  await expect(newTicket.getByPlaceholder(/What should change/)).toHaveValue(idea);
   await page.getByRole('button', { name: 'Create & start' }).click();
   await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/log`));
   const id = Number(/\/t\/(\d+)\//.exec(page.url())![1]);
   expect((await ticket(request, id)).issue).toBeGreaterThan(0);
+  expect((await ticket(request, id)).idea).toBe(idea); // created with exactly the typed text
+
+  // The agent's messages in the Log tab show as markdown.
+  await expect(page.locator('.ev.text strong', { hasText: 'the idea' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.ev.text')).not.toContainText('**');
+
+  // The Idea on the ticket page shows as markdown: line breaks kept, #1
+  // linked, links out open a new tab, and no HTML runs.
+  await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Requirement/ }).click();
+  const ideaPanel = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Idea' }) });
+  await expect(ideaPanel.locator('strong')).toHaveText('greeting');
+  await expect(ideaPanel.locator('p').first().locator('br')).toHaveCount(1);
+  await expect(ideaPanel.getByRole('link', { name: '#1' })).toHaveAttribute('href', `#/p/${project.id}/t/1`);
+  await expect(ideaPanel.locator('code')).toHaveText('#2');
+  await expect(ideaPanel.locator('li').getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank');
+  await expect(ideaPanel).not.toContainText('**');
+  await expect(ideaPanel.locator('[onerror]')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as { __xss?: number }).__xss)).toBeUndefined();
 
   // The header's ID badge copies the ticket ID, not the issue number.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -178,8 +208,14 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   const submit = page.getByRole('button', { name: 'Submit', exact: true });
   await expect(submit).toBeDisabled();
   // Typed text unlocks Submit before it is saved, and tapping Submit saves it.
-  await page.getByRole('textbox', { name: 'Which file name?' }).fill('HELLO.md');
+  await page.getByRole('textbox', { name: 'Which file name?' }).fill('`HELLO.md`');
   await expect(submit).toBeEnabled();
+  // The answer box takes markdown too, with its own Write / Preview switch.
+  const fileName = page.locator('[data-q="filename"]');
+  await fileName.getByRole('radio', { name: 'Preview' }).click();
+  await expect(fileName.getByRole('region', { name: 'Which file name? preview' }).locator('code')).toHaveText('HELLO.md');
+  await fileName.getByRole('radio', { name: 'Write' }).click();
+  await expect(page.getByRole('textbox', { name: 'Which file name?' })).toHaveValue('`HELLO.md`');
   expect((await ticket(request, id)).status).toBe('needs_input');
   await submit.click();
 
@@ -190,12 +226,14 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   // what goes, round 2 goes, and the design stage runs again.
   await page.reload();
   await page.locator('details.past', { hasText: 'Round 1' }).locator('summary').click();
+  // A submitted typed answer shows as markdown.
+  await expect(page.locator('details.past [data-q="filename"] code')).toHaveText('HELLO.md');
   await page.getByRole('button', { name: 'Change answers' }).click();
   const rewind = page.getByRole('dialog', { name: 'Change round 1?' });
   await expect(rewind.getByText('Round 2 · Confirm')).toBeVisible();
   await expect(rewind.getByText('The requirement draft')).toBeVisible();
   await rewind.getByRole('button', { name: 'Change round 1' }).click();
-  await expect(page.getByRole('textbox', { name: 'Which file name?' })).toHaveValue('HELLO.md');
+  await expect(page.getByRole('textbox', { name: 'Which file name?' })).toHaveValue('`HELLO.md`');
   await expect(page.getByText('Build it as described?')).toHaveCount(0);
   expect((await ticket(request, id)).status).toBe('needs_input');
   await submit.click();
