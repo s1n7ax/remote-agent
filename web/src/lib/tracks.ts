@@ -57,8 +57,8 @@ export function glance(text: string): string {
  */
 export function stateText(t: Ticket, w: WorkingRun | undefined, nowMs = Date.now()): string {
   const label = STATUS_LABEL[t.status];
-  const ms = w ? workingMs(w.run, nowMs) : undefined;
-  if (ms !== undefined) return [label, w!.run.status === 'paused' && 'paused', duration(ms)].filter(Boolean).join(' · ');
+  const ms = w && workingMs(w.run, nowMs);
+  if (w && ms !== undefined) return [label, w.run.status === 'paused' && 'paused', duration(ms)].filter(Boolean).join(' · ');
   if (t.waitUntil) return `${label} · resumes ${relative(t.waitUntil, nowMs)}`;
   if (t.startAt && t.status === 'backlog') return `${label} · starts ${relative(t.startAt, nowMs)}`;
   return label;
