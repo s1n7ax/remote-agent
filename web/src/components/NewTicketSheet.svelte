@@ -2,7 +2,6 @@
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { confirmStart, filesOf, pastedFiles } from '../lib/images';
-  import { linkTickets } from '../lib/markdown';
   import { router } from '../lib/router.svelte';
   import type { AgentKind, LinkKind, Project, Ticket, TicketLink } from '../lib/types';
   import ModelPicker from './ModelPicker.svelte';
@@ -94,7 +93,6 @@
         label="Rough idea"
         rows={5}
         {onpaste}
-        preview={(s) => linkTickets(s, project.id)}
         placeholder="What should change, and why? The agent will ask what it needs. Markdown works." />
     </div>
     <UploadQueue bind:this={picker} projectId={project.id} bind:queued />

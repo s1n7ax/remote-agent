@@ -12,6 +12,12 @@ async function ticket(request: APIRequestContext, id: number) {
   return (await (await request.get(`/api/tickets/${id}`, { headers })).json()).ticket;
 }
 
+/** The answers of a ticket's round `n`, as saved. */
+async function answers(request: APIRequestContext, id: number, n: number) {
+  const rounds = (await (await request.get(`/api/tickets/${id}`, { headers })).json()).rounds as { n: number; answers: Record<string, { text?: string }> }[];
+  return rounds.find((r) => r.n === n)!.answers;
+}
+
 async function github(request: APIRequestContext) {
   return (await (await request.get(`${GH}/_control/state`)).json())['e2e/demo'];
 }
@@ -156,19 +162,28 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(load).toContainText(/RAM\s*\d+%/);
   await expect(load).toContainText(/Disk\s*[\d.]+ (GB|TB)? ?\/ [\d.]+ (GB|TB)/);
   await page.getByRole('button', { name: 'New ticket' }).click();
-  // The idea takes markdown; Preview shows it as the ticket page will,
-  // with #1 linked to ticket 1, and Write gets the same text back.
-  const idea = 'Add a **greeting** to the README\nlike #1 did, not `#2`\n\n- [docs](https://example.com)\n\n<img src="x" onerror="window.__xss = 1">';
+  // The idea box formats markdown as you type, in the box itself: `# Hello`
+  // is a big heading, a ```js block is coloured, and the markdown symbols
+  // hide except on the line being edited (here the last one).
+  const idea =
+    'Add a **greeting** to the README\nlike #1 did, not `#2`\n\n# Hello\n\n- [docs](https://example.com)\n\n```js\nconst greeting = "hi"\n```\n\n<img src="x" onerror="window.__xss = 1">';
   const newTicket = page.getByRole('dialog', { name: 'New ticket' });
-  await newTicket.getByPlaceholder(/What should change/).fill(idea);
-  await newTicket.getByRole('radio', { name: 'Preview' }).click();
-  const ideaPreview = newTicket.getByRole('region', { name: 'Rough idea preview' });
-  await expect(ideaPreview.locator('strong')).toHaveText('greeting');
-  await expect(ideaPreview.getByRole('link', { name: '#1' })).toHaveAttribute('href', `#/p/${project.id}/t/1`);
-  await expect(ideaPreview.locator('code')).toHaveText('#2');
-  await expect(newTicket.getByPlaceholder(/What should change/)).toHaveCount(0);
-  await newTicket.getByRole('radio', { name: 'Write' }).click();
-  await expect(newTicket.getByPlaceholder(/What should change/)).toHaveValue(idea);
+  const ideaBox = newTicket.getByRole('textbox', { name: 'Rough idea' });
+  await ideaBox.fill(idea);
+  await expect(newTicket.getByRole('radio', { name: 'Preview' })).toHaveCount(0);
+  const heading = ideaBox.locator('.cm-md-h1');
+  await expect(heading).toHaveText('Hello');
+  expect(await heading.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThan(20);
+  await expect(ideaBox.locator('.cm-md-strong', { hasText: 'greeting' })).toBeVisible();
+  await expect(ideaBox.locator('.cm-md-code')).toHaveText('#2');
+  await expect(ideaBox.locator('.cm-md-lang')).toHaveText('js');
+  const code = ideaBox.locator('.cm-md-codeblock');
+  await expect(code.locator('.cm-tok-keyword')).toHaveText('const');
+  await expect(code.locator('.cm-tok-string')).toHaveText('"hi"');
+  const colour = (l: typeof heading) => l.evaluate((el) => getComputedStyle(el).color);
+  expect(await colour(code.locator('.cm-tok-keyword'))).not.toBe(await colour(code.locator('.cm-tok-string')));
+  await expect(ideaBox).not.toContainText('**');
+  await expect(ideaBox).not.toContainText('```');
   await page.getByRole('button', { name: 'Create & start' }).click();
   await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/log`));
   const id = Number(/\/t\/(\d+)\//.exec(page.url())![1]);
@@ -186,7 +201,9 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(ideaPanel.locator('strong')).toHaveText('greeting');
   await expect(ideaPanel.locator('p').first().locator('br')).toHaveCount(1);
   await expect(ideaPanel.getByRole('link', { name: '#1' })).toHaveAttribute('href', `#/p/${project.id}/t/1`);
-  await expect(ideaPanel.locator('code')).toHaveText('#2');
+  await expect(ideaPanel.locator('p code')).toHaveText('#2');
+  await expect(ideaPanel.getByRole('heading', { name: 'Hello' })).toBeVisible();
+  await expect(ideaPanel.locator('pre code')).toHaveText('const greeting = "hi"');
   await expect(ideaPanel.locator('li').getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank');
   await expect(ideaPanel).not.toContainText('**');
   await expect(ideaPanel.locator('[onerror]')).toHaveCount(0);
@@ -208,16 +225,15 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   const submit = page.getByRole('button', { name: 'Submit', exact: true });
   await expect(submit).toBeDisabled();
   // Typed text unlocks Submit before it is saved, and tapping Submit saves it.
-  await page.getByRole('textbox', { name: 'Which file name?' }).fill('`HELLO.md`');
+  // The answer box is the same live markdown editor: on the line being
+  // edited the backticks show, styled as code.
+  const fileNameBox = page.getByRole('textbox', { name: 'Which file name?' });
+  await fileNameBox.fill('`HELLO.md`');
   await expect(submit).toBeEnabled();
-  // The answer box takes markdown too, with its own Write / Preview switch.
-  const fileName = page.locator('[data-q="filename"]');
-  await fileName.getByRole('radio', { name: 'Preview' }).click();
-  await expect(fileName.getByRole('region', { name: 'Which file name? preview' }).locator('code')).toHaveText('HELLO.md');
-  await fileName.getByRole('radio', { name: 'Write' }).click();
-  await expect(page.getByRole('textbox', { name: 'Which file name?' })).toHaveValue('`HELLO.md`');
+  await expect(fileNameBox.locator('.cm-md-code')).toHaveText('`HELLO.md`');
   expect((await ticket(request, id)).status).toBe('needs_input');
   await submit.click();
+  await expect.poll(async () => (await answers(request, id, 1)).filename?.text).toBe('`HELLO.md`');
 
   // Round 2 (design) arrives once round 1 is submitted.
   await expect(page.getByText('Build it as described?')).toBeVisible({ timeout: 30_000 });
@@ -233,7 +249,10 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(rewind.getByText('Round 2 · Confirm')).toBeVisible();
   await expect(rewind.getByText('The requirement draft')).toBeVisible();
   await rewind.getByRole('button', { name: 'Change round 1' }).click();
-  await expect(page.getByRole('textbox', { name: 'Which file name?' })).toHaveValue('`HELLO.md`');
+  // Off the edited line the backticks hide; the saved text keeps them.
+  await expect(fileNameBox).toHaveText('HELLO.md');
+  await expect(fileNameBox.locator('.cm-md-code')).toHaveText('HELLO.md');
+  expect((await answers(request, id, 1)).filename?.text).toBe('`HELLO.md`');
   await expect(page.getByText('Build it as described?')).toHaveCount(0);
   expect((await ticket(request, id)).status).toBe('needs_input');
   await submit.click();
@@ -415,7 +434,7 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
   await page.goto(`/#/p/${project.id}/board`);
   await page.getByRole('button', { name: 'New ticket' }).click();
   const sheet = page.getByRole('dialog', { name: 'New ticket' });
-  await sheet.getByPlaceholder(/What should change/).fill('The logo is blurry, see image 2');
+  await sheet.getByRole('textbox', { name: 'Rough idea' }).fill('The logo is blurry, see image 2');
   await sheet.locator('input[type=file]').setInputFiles([file('a.png'), file('b.png')]);
   await expect(sheet.getByRole('list', { name: 'Images' }).getByRole('listitem')).toHaveCount(2);
   await sheet.locator('input[type=file]').setInputFiles({ name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') });
@@ -504,7 +523,7 @@ test('the Model picker picks where a run goes, then its model', async ({ page, r
   await runsOn.getByRole('radio', { name: 'ChatGPT plan' }).click();
   await expect(models.getByRole('radio', { name: 'gpt-5.5', exact: true })).toHaveAttribute('aria-checked', 'true');
   await efforts.getByRole('radio', { name: 'high', exact: true }).click();
-  await sheet.getByPlaceholder(/What should change/).fill('Run this one on the ChatGPT plan');
+  await sheet.getByRole('textbox', { name: 'Rough idea' }).fill('Run this one on the ChatGPT plan');
   await sheet.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(sheet).toBeHidden();
 
@@ -654,12 +673,12 @@ test('selected text is read aloud with Alt+O or the tap control', async ({ page,
   // Text selected in a field is read, and the key types nothing into it.
   await page.goto(`/#/p/${project.id}/board`);
   await page.getByRole('button', { name: 'New ticket' }).click();
-  const field = page.getByRole('dialog', { name: 'New ticket' }).getByPlaceholder(/What should change/);
+  const field = page.getByRole('dialog', { name: 'New ticket' }).getByRole('textbox', { name: 'Rough idea' });
   await field.fill('Read this field');
-  await field.evaluate((el: HTMLTextAreaElement) => el.select());
+  await page.keyboard.press('ControlOrMeta+KeyA');
   await page.keyboard.press('Alt+KeyO');
   expect((await speech()).spoken.at(-1)).toBe('Read this field');
-  await expect(field).toHaveValue('Read this field');
+  await expect(field).toHaveText('Read this field');
   // Esc stops the reading and still closes the sheet.
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'New ticket' })).toBeHidden();
@@ -740,17 +759,20 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
       expect(m, `${screen} at ${width}px`).toEqual({ scroll: width, header: width, inner: width });
     }
     // Each wide block stays inside its card and scrolls sideways to the end of its line.
+    // (The greeting's Idea holds a short code block, which is left out.)
     for (const screen of [`/#/p/${project.id}/t/${created.id}/questions`, `/#/p/${project.id}/t/${greeting}/requirement`]) {
       await page.goto(screen);
       const blocks = page.locator('.md pre, .md table');
       await expect(blocks.first()).toBeVisible();
       const all = await blocks.evaluateAll((els) =>
-        els.map((el) => {
-          el.scrollLeft = el.scrollWidth;
-          const r = el.getBoundingClientRect();
-          const card = el.closest('fieldset, section')!.getBoundingClientRect();
-          return { inCard: r.left >= card.left && r.right <= card.right, wide: el.scrollWidth > el.clientWidth, scrolled: el.scrollLeft > 0 };
-        }),
+        els
+          .filter((el) => el.closest('section')?.querySelector('h2')?.textContent !== 'Idea')
+          .map((el) => {
+            el.scrollLeft = el.scrollWidth;
+            const r = el.getBoundingClientRect();
+            const card = el.closest('fieldset, section')!.getBoundingClientRect();
+            return { inCard: r.left >= card.left && r.right <= card.right, wide: el.scrollWidth > el.clientWidth, scrolled: el.scrollLeft > 0 };
+          }),
       );
       expect(all.length, screen).toBeGreaterThanOrEqual(screen.endsWith('questions') ? 3 : 2);
       for (const b of all) expect(b, `${screen} at ${width}px`).toEqual({ inCard: true, wide: true, scrolled: true });

@@ -26,7 +26,7 @@ let
   vendorHash = "sha256-IRyIjIhNkSseSaiX9MaCPCvdQKd+uQ+WnT2bgeOvqxU=";
 
   # npm dependencies hash of web/package-lock.json.
-  npmDepsHash = "sha256-aHRU98xuxSWZfCAj2wPMvCijfesHS8KNFBT8fhgVocE=";
+  npmDepsHash = "sha256-TSW3KZ/Q727JKAP2YiVQ0pynLDyWIQ1H9R4jAAPzOw4=";
 
   hasWeb = has "web/package.json";
   hasSkills = has "skills";
