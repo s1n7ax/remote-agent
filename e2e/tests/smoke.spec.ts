@@ -351,8 +351,10 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
   expect(gh.issues[created.issue].state_reason).toBe('not_planned');
   expect(gh.comments.some((c: { issue: number; body: string }) => c.issue === created.issue && c.body.includes('Nobody reads translations'))).toBe(true);
 
+  // On the board, Done sits folded under Arrived, one tap away.
   await page.goto(`/#/p/${project!.id}/board`);
-  await expect(page.getByRole('link', { name: /Translate the README/ }).getByText("won't do")).toBeAttached();
+  await page.getByRole('heading', { name: /^Arrived/ }).click();
+  await expect(page.getByRole('link', { name: /Translate the README/ }).getByText("won't do")).toBeVisible();
 
   await page.goto(`/#/p/${project!.id}/t/${id}/requirement`);
   await page.getByRole('button', { name: 'Reopen', exact: true }).click();
