@@ -1,7 +1,7 @@
 <script lang="ts">
   import { artifactUrl } from '../lib/api';
   import Icon from './Icon.svelte';
-  import ImageZoom from './ImageZoom.svelte';
+  import ScreenshotViewer from './ScreenshotViewer.svelte';
 
   let {
     ids,
@@ -22,13 +22,13 @@
     min?: string;
   } = $props();
   const num = (i: number) => numbers?.[i] ?? i + 1;
-  let zoomed = $state<string | null>(null);
+  let open = $state<number | null>(null);
 </script>
 
 <div class="gallery" style:--min={min}>
   {#each ids as id, i (id)}
     <div class="item" style:aspect-ratio={aspect}>
-      <button type="button" class="thumb" onclick={() => (zoomed = id)} aria-label="Zoom {label.toLowerCase()} {num(i)}">
+      <button type="button" class="thumb" onclick={() => (open = i)} aria-label="Zoom {label.toLowerCase()} {num(i)}">
         <img src={artifactUrl(id)} alt="{label} {num(i)}" loading="lazy" />
       </button>
       {#if numbers}<span class="num" aria-hidden="true">{num(i)}</span>{/if}
@@ -39,7 +39,7 @@
   {/each}
 </div>
 
-<ImageZoom src={zoomed && artifactUrl(zoomed)} alt="{label} enlarged" onclose={() => (zoomed = null)} />
+<ScreenshotViewer items={ids.map((id, i) => ({ id, caption: `${label} ${num(i)}` }))} bind:index={open} {label} />
 
 <style>
   .gallery {
