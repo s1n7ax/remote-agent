@@ -17,6 +17,7 @@
     onswipe,
     ontap,
     onzoom,
+    onview,
   }: {
     src: string;
     alt: string;
@@ -25,6 +26,8 @@
     onswipe?: (dir: 1 | -1) => void;
     ontap?: () => void;
     onzoom?: (zoomed: boolean) => void;
+    /** Called when the user zooms or moves this image (not when set() moves it). */
+    onview?: (r: Rel) => void;
   } = $props();
 
   const MAX = 8;
@@ -69,6 +72,15 @@
 
   export function rel(): Rel {
     return { scale: s, cx: (W / 2 - tx) / (w0 * s), cy: (H / 2 - ty) / (h0 * s) };
+  }
+
+  /** Moves the view to `r` (another image's view, for zooming two images together). */
+  export function set(r: Rel): void {
+    if (w0) apply(r);
+  }
+
+  function emit(): void {
+    if (onview && w0) onview(rel());
   }
 
   function apply(r: Rel | null): void {
@@ -144,6 +156,7 @@
       ty = p.my - ((pinch.my - pinch.ty) * next) / pinch.s;
       s = next;
       clamp();
+      emit();
       return;
     }
     if (!start || pts.size !== 1) return;
@@ -155,6 +168,7 @@
       tx = start.tx + dx;
       ty = start.ty + dy;
       clamp();
+      emit();
     } else if (onswipe) {
       swipeDx = dx;
     }
@@ -187,6 +201,7 @@
       animate = true;
       if (zoomed) reset();
       else zoomAt(2.5, x, y);
+      emit();
       return;
     }
     lastTap = { t: now, x, y };
@@ -199,6 +214,7 @@
     animate = false;
     const p = local(e);
     zoomAt(s * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), p.x, p.y);
+    emit();
   }
 </script>
 
