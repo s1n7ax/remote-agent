@@ -62,10 +62,10 @@ func withChatGPT(f *fakeChatGPT) harnessOpt {
 	}
 }
 
-func newChatGPTHarness(t *testing.T) (*harness, *fakeChatGPT) {
+func newChatGPTHarness(t *testing.T, opts ...harnessOpt) (*harness, *fakeChatGPT) {
 	t.Helper()
 	f := &fakeChatGPT{tokens: map[int64]string{}, revoked: map[int64]bool{}}
-	h := newHarness(t, withChatGPT(f))
+	h := newHarness(t, append(opts, withChatGPT(f))...)
 	f.expires = h.clock.Now().Add(time.Hour)
 	return h, f
 }
@@ -366,8 +366,9 @@ func TestManagerOnChatGPTSaysWhenAccountsAreLimited(t *testing.T) {
 
 // A ChatGPT-plan run cut off by a restart leaves no access token behind.
 func TestRecoverRemovesChatGPTToken(t *testing.T) {
-	h, _ := newChatGPTHarness(t)
-	h.o.Drain(true)
+	// The scheduler stays stopped: its own recover at start-up would race
+	// this one and could fail the run before its token file is written.
+	h, _ := newChatGPTHarness(t, withoutRun())
 	tk := h.newTicket(domain.Ticket{Agent: domain.AgentPi, Model: "chatgpt/gpt-6.2-sol", Status: domain.StatusWorking})
 	if _, err := h.st.CreateRun(h.ctx, domain.Run{TicketID: tk.ID, Stage: tk.Stage, Agent: domain.AgentPi,
 		Model: tk.Model, Status: domain.RunRunning}); err != nil {

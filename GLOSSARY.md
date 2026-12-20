@@ -12,6 +12,10 @@ _Avoid_: repo (when meaning the board entry), workspace
 One unit of work on a project's board, anchored to a GitHub issue, carrying its idea, requirement, decisions, rounds, runs and proof.
 _Avoid_: card, task, job (see Job)
 
+**Idea**:
+The text the user writes when creating a ticket, in markdown, saying what should change; it never changes after the ticket is created and is copied into the ticket's GitHub issue.
+_Avoid_: description, body, prompt (a job's and a schedule's text)
+
 **Ticket ID**:
 The app's own number for a ticket or job, unique across every project, written `#<id>`; the Manager and the Links section name tickets by it, and it is usually not the ticket's GitHub issue number.
 _Avoid_: ticket number, issue number (that is the GitHub issue's own `#N`)
