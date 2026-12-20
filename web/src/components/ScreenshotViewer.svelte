@@ -56,7 +56,7 @@
   dialog {
     border: 0;
     padding: 0;
-    background: rgb(5 8 12 / 94%);
+    background: rgb(5 8 12);
     max-width: 100vw;
     max-height: 100dvh;
     width: 100vw;
