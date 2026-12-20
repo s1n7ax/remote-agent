@@ -134,7 +134,9 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
     JSON.stringify(Object.values((await (await request.get(`${GH}/_control/state`)).json()) as Record<string, object>).map((r) => ({ ...r, tokens: undefined })));
   const before = await writes();
   await page.goto('/#/settings/project');
-  await expect(headings).toHaveText(['other']);
+  await expect(headings).toHaveText(['other', 'CI watch']);
+  // CI watch is off for a new project, so GitHub's workflows are not read.
+  await expect(page.getByRole('checkbox', { name: /Open a ticket when a workflow fails/ })).not.toBeChecked();
   await page.getByRole('button', { name: 'Delete project' }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete other?' });
   await expect(confirm.getByText("This can't be undone.")).toBeVisible();

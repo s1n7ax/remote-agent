@@ -28,7 +28,7 @@
   import { progress } from '../lib/questions';
   import { copyText } from '../lib/ticketId';
   import { defaultTab, href, router } from '../lib/router.svelte';
-  import { STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
+  import { CI_BADGE_TITLE, STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
 
   let { project, ticketId, tab }: { project: Project; ticketId: number; tab: string } = $props();
 
@@ -317,6 +317,7 @@
       <h1>{t.title}</h1>
       <div class="row wrap status">
         <span class="pill"><span class="lamp"></span>{STATUS_LABEL[t.status]}</span>
+        {#if t.origin === 'ci_watch'}<span class="badge ci" title={CI_BADGE_TITLE}>CI</span>{/if}
         {#if t.wontDoAt}<span class="badge wontdo">won't do</span>{/if}
         <span class="badge">{t.kind === 'job' ? 'job' : `stage: ${t.stage}`}</span>
         <button class="badge copy-id" type="button" aria-label={copied ? 'Copied' : `Copy ticket ID ${copyText(t.id)}`} onclick={() => copyId(t.id)}>

@@ -70,6 +70,9 @@ type Options struct {
 	// DiskFreed is called after a cleanup deleted something, so the disk
 	// reading can be refreshed; may be nil.
 	DiskFreed func()
+	// CIWatchEvery is how often CI watch checks each project with it on
+	// (default 5 minutes); negative turns the CI watch loop off (tests).
+	CIWatchEvery time.Duration
 }
 
 // AddedMCP passes runs' calls to the MCP servers added in Settings.
@@ -118,6 +121,9 @@ type Orchestrator struct {
 
 	cleanupEvery time.Duration
 	diskFreed    func()
+	ciWatchEvery time.Duration
+	// ciKick wakes the CI watch loop after a project's settings changed.
+	ciKick chan struct{}
 
 	kick    chan struct{}
 	browser chan struct{} // one slot: runs that drive a browser
@@ -154,6 +160,8 @@ type Orchestrator struct {
 	// on it, not on the request that asked.
 	runCtx context.Context
 	lastCI map[int64]time.Time
+	// lastWatch holds, by project id, when CI watch last checked it.
+	lastWatch map[int64]time.Time
 	// piImages holds the pi models that can look at images.
 	piImages        map[string]bool
 	lastUploadSweep time.Time
@@ -181,6 +189,9 @@ func New(o Options) *Orchestrator {
 	if o.CleanupEvery == 0 {
 		o.CleanupEvery = defaultCleanupEvery
 	}
+	if o.CIWatchEvery == 0 {
+		o.CIWatchEvery = defaultCIWatchEvery
+	}
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
@@ -191,7 +202,9 @@ func New(o Options) *Orchestrator {
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
 		skills: o.Skills, chatgpt: o.ChatGPT, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke, added: o.AddedMCP,
-		cleanupEvery: o.CleanupEvery, diskFreed: o.DiskFreed,
+		cleanupEvery: o.CleanupEvery, diskFreed: o.DiskFreed, ciWatchEvery: o.CIWatchEvery,
+		ciKick:    make(chan struct{}, 1),
+		lastWatch: map[int64]time.Time{},
 		kick:      make(chan struct{}, 1),
 		browser:   make(chan struct{}, 1),
 		active:    map[int64]*activeRun{},
@@ -236,6 +249,13 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 		go func() {
 			defer o.wg.Done()
 			o.cleanLoop(ctx)
+		}()
+	}
+	if o.ciWatchEvery > 0 {
+		o.wg.Add(1)
+		go func() {
+			defer o.wg.Done()
+			o.watchLoop(ctx)
 		}()
 	}
 	t := time.NewTicker(o.tick)

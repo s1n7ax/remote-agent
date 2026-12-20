@@ -55,6 +55,8 @@ export interface Project {
   /** The Manager's proactive board checks, every managerCheckHours hours. */
   managerChecks: boolean;
   managerCheckHours: number;
+  /** CI watch: the app opens a CI-failure ticket when a watched workflow fails on the default branch. */
+  ciWatch: boolean;
   createdAt: string;
 }
 
@@ -94,6 +96,10 @@ export interface Ticket {
   wontDoClosedPr?: boolean;
   /** Set on a Manager conversation a notice opened. */
   noticeKey?: string;
+  /** What created the ticket: `ci_watch` for a CI-failure ticket; absent for the user's. */
+  origin?: 'ci_watch';
+  /** The GitHub Actions workflow a CI-failure ticket was opened for. */
+  ciWorkflowId?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -387,7 +393,8 @@ export type NotifyEvent =
   | 'merged'
   | 'manager_notice'
   | 'github_token'
-  | 'skills_update';
+  | 'skills_update'
+  | 'ci_failure';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -400,7 +407,25 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   manager_notice: 'Manager notices a problem',
   github_token: 'GitHub token problems',
   skills_update: 'Agent config repo could not be updated',
+  ci_failure: 'CI-failure ticket created',
 };
+
+/** What the "CI" badge of a CI-failure ticket says on hover. */
+export const CI_BADGE_TITLE = 'CI-failure ticket: CI watch opened it because a workflow failed on the default branch';
+
+/** One GitHub Actions workflow in a project's CI watch settings (GET /api/projects/{id}/ci-watch). */
+export interface CIWorkflow {
+  id: number;
+  name: string;
+  path: string;
+  url?: string;
+  /** GitHub has a scheduled run of it on the default branch. */
+  scheduled: boolean;
+  /** Its switch: the user's, or the default (on when scheduled). */
+  watched: boolean;
+  /** The user set the switch. */
+  custom: boolean;
+}
 
 // ---- API envelopes (internal/api/handlers.go) ----
 
@@ -674,6 +699,7 @@ export interface ProjectInput {
   runTimeoutMinutes?: number;
   managerChecks?: boolean;
   managerCheckHours?: number;
+  ciWatch?: boolean;
 }
 
 export interface TicketInput {

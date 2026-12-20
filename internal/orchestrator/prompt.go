@@ -201,6 +201,9 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 		}
 		line("- critical: no")
 		line("- review effort: medium")
+		if t.FromCIWatch() {
+			line("- questions: only when stuck")
+		}
 		if refs := o.updateFromBase(ar, linked); len(refs) > 0 {
 			line("- update from base: yes — %s merged after this branch was cut; merge origin/%s into the goal branch first",
 				strings.Join(refs, ", "), p.DefaultBranch)
@@ -218,6 +221,9 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 		line("Continue the stage from where it stopped; do not redo work the checkout and .ship/%s/ already show.", goal)
 	}
 
+	if t.FromCIWatch() {
+		writeCIFailure(line, t)
+	}
 	if t.Stage == domain.StageExplore || t.Stage == domain.StageDesign {
 		line("")
 		line("## Idea")
@@ -333,6 +339,25 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 		line("%s", t.JobPrompt)
 	}
 	return b.String(), systemPrompt, nil
+}
+
+// writeCIFailure writes a CI-failure ticket's "## CI failure" section. The
+// instructions are inline, so an agent config repo with an older ship skill
+// still works the ticket without the usual rounds.
+func writeCIFailure(line func(string, ...any), t domain.Ticket) {
+	line("")
+	line("## CI failure")
+	line("")
+	line("CI watch opened this ticket, with no agent involved, because a GitHub Actions workflow failed on the base branch. Its idea (sent to the design run, and the body of the ticket's issue) holds the failed run, its failing jobs and the end of each one's log; later stages find them in the requirement. Work it through the /ship flow like any other ticket, except that the user is not asked the usual rounds:")
+	line("")
+	line("- Never submit a `requirement` or `design` round; the app refuses them. Decide every question yourself with your own recommended answer, and record it in the decisions as `Decided by: agent`.")
+	line("- Submit a `follow_up` round only when you are truly stuck: when the fix needs a decision, a secret or a permission only the user has, or a change under `.github/`, which agents can never push.")
+	switch t.Stage {
+	case domain.StageDesign:
+		line("- In this design run: write the requirement from the failure (the goal is that the workflow passes again), update the glossary and ADRs only if the fix needs it, then submit_requirement and submit_decisions (with no Pending section), and end with stage_done. Do not call submit_questions unless you are stuck. The build runs next.")
+	case domain.StageBuild:
+		line("- In this build run: there is no round 2. The requirement and the decisions are confirmed as they are; build them.")
+	}
 }
 
 // writeChangeRequests writes the prompt's "## Change requests" section:

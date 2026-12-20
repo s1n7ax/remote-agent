@@ -90,6 +90,8 @@ With nothing that only the user can answer, submit no questions; `stage_done` sa
 
 The run's prompt carries round 1's questions and answers (and any `follow_up` rounds). Read them with the `questions` skill's After the answers rules.
 
+A CI-failure ticket (`questions: only when stuck` in the prompt) has no round 1: write the requirement from the idea alone (the failed run, its failing jobs and their logs). Its goal is that the workflow passes again on the base branch, and its acceptance criteria are the failing jobs' checks passing. It is never confirmed in a round.
+
 ### 1. Write the requirement
 
 Write it in full, from the idea, the answers, and the assumptions the user did not correct, in the user's own words wherever they gave any. Save it as `.ship/<goal>/requirement/requirement.md` (the goal's directory, in the checkout; `.ship/` is never committed — create `.ship/.gitignore` containing `*` if it is missing), then submit the same markdown with `submit_requirement(markdown)`. Submitting again later replaces it.
@@ -160,7 +162,7 @@ Then carry on with `/implement`'s design part in the same run.
 - Never bundle multiple decisions into one question's options — each option must answer the question as asked, not add extra scope rulings on top.
 - Never break a `questions` skill rule — the option cap, the escape hatch, the tree rules.
 - Never write the requirement, the glossary or an ADR in the explore run.
-- Never treat the requirement as confirmed before round 2's `confirm` comes back "yes".
+- Never treat the requirement as confirmed before round 2's `confirm` comes back "yes" (a CI-failure ticket's has no round 2, and is confirmed as written).
 - Never put implementation details, requirement text or decisions into `GLOSSARY.md`.
 - Never write an ADR that is not hard to reverse, surprising, and a real trade-off.
 - Never leave an open question in the document that could have been asked in the round.
