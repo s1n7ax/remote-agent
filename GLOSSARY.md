@@ -204,6 +204,18 @@ _Avoid_: container, VM
 A run's test evidence (verdict, report and screenshots), shown in full on the ticket's Proof tab; the PR gets the report as text with a link to that tab, never the screenshots.
 _Avoid_: test report, evidence bundle
 
+**Test**:
+One behavior a proof checked: its title, its verdict (PASS, FAIL or NOT RUN), its steps, and its Before and After screenshots.
+_Avoid_: test case, check, scenario
+
+**Steps**:
+The numbered actions a test took to check its behavior; hidden on the Proof tab until you open the test.
+_Avoid_: test steps, instructions
+
+**Screenshot viewer**:
+The full-screen view that opens when you tap any screenshot or ticket image, where you zoom, move around and go to the next or previous one.
+_Avoid_: lightbox, zoom, image zoom
+
 **Prototype**:
 One of 2–3 alternative designs built on its own branch for the user to pick from.
 _Avoid_: mockup, variant

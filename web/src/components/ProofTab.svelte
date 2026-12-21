@@ -4,19 +4,30 @@
   import { clock } from '../lib/format';
   import { renderMarkdown } from '../lib/markdown';
   import { otherFiles, proofArtifactId } from '../lib/proof';
+  import { proofLayout } from '../lib/proofTests';
   import type { Artifact, Proof } from '../lib/types';
-  import ImageZoom from './ImageZoom.svelte';
+  import ProofTestCard from './ProofTestCard.svelte';
+  import ProofViewer, { type At } from './ProofViewer.svelte';
+  import ScreenshotViewer from './ScreenshotViewer.svelte';
 
   // children render after the report (the ticket's Merge… bar, which pins
   // itself to the bottom of the screen while the report scrolls under it).
   // files: the stored records of the proof's files, which name them.
   let { proof, files, children }: { proof: Proof | null | undefined; files?: Artifact[]; children?: Snippet } = $props();
-  const html = $derived(renderMarkdown(proof?.report));
+  // A report with the per-test layout shows one card per test; any other
+  // (an older proof) is shown as it is.
+  const layout = $derived(proofLayout(proof?.report));
+  const html = $derived(layout ? '' : renderMarkdown(proof?.report));
   // Attached files the report doesn't show (an older proof's HTML report, a
   // log) are listed by name, never drawn as images.
   const others = $derived(proof ? otherFiles(proof.report, proof.files, files) : []);
+  let opened = $state<At | null>(null);
+
+  // ---- an older proof ----
   let body = $state<HTMLDivElement>();
-  let zoomed = $state<string | null>(null);
+  /** The screenshots of the report, in order, for the viewer. */
+  let shots = $state<string[]>([]);
+  let shotAt = $state<number | null>(null);
 
   function unavailable(): HTMLElement {
     const el = document.createElement('span');
@@ -28,6 +39,7 @@
   // The report's images become zoomable screenshots; one that points at no
   // stored artifact, or fails to load, becomes a placeholder.
   function inlineScreenshots(root: HTMLElement): void {
+    const ids: string[] = [];
     for (const img of Array.from(root.querySelectorAll('img'))) {
       if (img.parentElement?.classList.contains('shot')) continue; // already inlined
       const id = proofArtifactId(img.getAttribute('src'));
@@ -35,16 +47,18 @@
         img.replaceWith(unavailable());
         continue;
       }
+      const n = ids.push(id) - 1;
       const shot = document.createElement('button');
       shot.type = 'button';
       shot.className = 'shot';
       shot.setAttribute('aria-label', `Zoom ${img.alt || 'screenshot'}`);
-      shot.onclick = () => (zoomed = id);
+      shot.onclick = () => (shotAt = n);
       img.replaceWith(shot);
       shot.append(img);
       img.onerror = () => shot.replaceWith(unavailable());
       img.src = artifactUrl(id);
     }
+    shots = ids;
   }
 
   // {#key html} gives each report a fresh element, so body changes with it.
@@ -61,12 +75,27 @@
       <span class="v">{proof.verdict === 'PASS' ? 'Passed' : proof.verdict === 'FAIL' ? 'Failed' : proof.verdict}</span>
       <span class="small">Verified {clock(proof.createdAt)}</span>
     </div>
-    <section class="panel">
-      {#key html}
+    {#if layout}
+      {#if layout.head}
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
-        <div class="md report" bind:this={body}>{@html html}</div>
-      {/key}
-    </section>
+        <section class="panel md head small">{@html renderMarkdown(layout.head)}</section>
+      {/if}
+      <!-- Keyed by place: an older report can repeat a test's number. -->
+      {#each layout.tests as t, i (i)}
+        <ProofTestCard test={t} open={(k) => (opened = { test: i, k })} />
+      {/each}
+      {#if layout.tail}
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
+        <section class="panel md small">{@html renderMarkdown(layout.tail)}</section>
+      {/if}
+    {:else}
+      <section class="panel">
+        {#key html}
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
+          <div class="md report" bind:this={body}>{@html html}</div>
+        {/key}
+      </section>
+    {/if}
     {#if others.length}
       <section class="panel">
         <h3>Other files</h3>
@@ -86,7 +115,11 @@
     {/if}
     {@render children?.()}
   </div>
-  <ImageZoom src={zoomed && artifactUrl(zoomed)} alt="Screenshot enlarged" onclose={() => (zoomed = null)} />
+  {#if layout}
+    <ProofViewer tests={layout.tests} bind:open={opened} />
+  {:else}
+    <ScreenshotViewer items={shots.map((id) => ({ id }))} bind:index={shotAt} />
+  {/if}
 {/if}
 
 <style>
@@ -110,6 +143,9 @@
   .v {
     font-size: 1.15rem;
     font-weight: 600;
+  }
+  .head :global(h1) {
+    font-size: 1rem;
   }
   .files {
     margin: 0;

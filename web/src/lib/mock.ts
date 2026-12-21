@@ -558,9 +558,8 @@ const proofs: Record<number, Proof> = {
     runId: 930,
     verdict: 'PASS',
     createdAt: ago(40),
-    files: ['report-html', 'shot-desk-before', 'shot-desk-after', 'shot-phone-after', 'shot-board', 'shot-card'],
-    report:
-      '## Verify report\n\n**Result: 8 PASS, 0 FAIL, 2 NOT RUN**\n\n| # | Check | Command | Result |\n| --- | --- | --- | --- |\n| 1 | Asking for a ticket shows a draft; nothing is created yet | `playwright: manager-draft.spec.ts --project=desktop,phone` | ✅ PASS |\n| 2 | The draft names a similar ticket when one exists | `playwright: manager-similar.spec.ts` | ✅ PASS |\n| 3 | Create files the ticket in Backlog with the draft\'s title and idea | `go test ./internal/manager/... -run TestCreateFromDraft` | ✅ PASS |\n| 4 | A real model drafts only when asked and names a similar ticket | needs a live model account | ⏸️ NOT RUN |\n\n### 1. Asking for a ticket shows a draft; nothing is created yet (desktop and phone) — ✅ PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply names similar ticket #1 and shows a draft with title, the full idea, \'Goes to Backlog\' and Create\n4. Resize to a 390 px phone screen and check the card still reads well\n\n| Before | After |\n| ------ | ----- |\n| ![before](/api/artifacts/shot-desk-before) | ![after](/api/artifacts/shot-desk-after) ![after on a phone](/api/artifacts/shot-phone-after) |\n\nReply failed: unknown tool \"propose_ticket\" (before).\n\n### 2. Board and card — ✅ PASS\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-card) |\n| ![screenshot](.ship/ci-names/verify/1/2-before.png) | _No screenshot._ |\n\nScreenshots taken at 390×844 against the fake GitHub.',
+    files: ['report-html', 'shot-desk-before', 'shot-desk-after', 'shot-board', 'shot-phone-after', 'shot-card'],
+    report: "# Verification 3 \u2014 manager-drafts\n\n- **Before:** `main` (6dc91f0) at http://localhost:3001\n- **After:** `ra/107-manager-drafts` (9be21aa) at http://localhost:3002\n- **Date:** 2026-12-18\n\n**Result:** 1 PASS \u00b7 1 FAIL \u00b7 1 NOT RUN\n\n| # | Test | Verdict |\n| - | ---- | ------- |\n| 1 | Asking the Manager for a ticket shows a draft and creates nothing yet | \u2705 PASS |\n| 2 | The draft card reads well on a phone | \u274c FAIL |\n| 3 | A real model drafts only when asked | \u23f8\ufe0f NOT RUN |\n\n## 1. Asking the Manager for a ticket shows a draft and creates nothing yet \u2014 \u2705 PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply shows a draft with a title, the idea, 'Goes to Backlog' and Create\n4. Check the board has no new ticket\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-desk-before)<br>Reply failed: unknown tool propose_ticket. | ![screenshot](/api/artifacts/shot-desk-after)<br>Draft card with Create. |\n\n**After (text):**\n\n~~~~\nManager\nDraft: Fix the flaky e2e test\nGoes to Backlog\n[Create]\n~~~~\n\n## 2. The draft card reads well on a phone \u2014 \u274c FAIL\n\n**What happened:** The Create button is cut off at 390 px wide.\n\n1. Resize to 390 x 844\n2. Open Manager and ask for a ticket\n3. Check the whole draft card is visible\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-phone-after)<br>![screenshot](/api/artifacts/shot-card)<br>Upright and sideways. |\n\n## 3. A real model drafts only when asked \u2014 \u23f8\ufe0f NOT RUN\n\n**Why:** Needs a live model account.\n\n1. Sign in with a model account\n2. Chat without asking for a ticket\n3. Check no draft appears\n\n| Before | After |\n| ------ | ----- |\n| _n/a: did not exist before the change._ | _No screenshot._ |\n",
   },
 };
 
@@ -1663,31 +1662,75 @@ function shot(title: string, hue: number, layout: 'top' | 'dock' | 'board' | 'ca
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-/** A desktop-sized screenshot (1440x900), for proof reports that mix desktop and phone shots. */
-function desktopShot(title: string, hue: number, failed = false): string {
-  const cards = [0, 1, 2, 3]
-    .map(
-      (c) =>
-        `<rect x="${24 + c * 352}" y="96" width="336" height="760" rx="12" fill="hsl(${hue} 20% 95%)"/>` +
-        `<rect x="${40 + c * 352}" y="112" width="120" height="14" rx="7" fill="hsl(${hue} 20% 45%)"/>` +
-        [0, 1, 2]
-          .map((r) => `<rect x="${40 + c * 352}" y="${144 + r * 110}" width="304" height="96" rx="10" fill="#fff" stroke="hsl(${hue} 25% 82%)"/><rect x="${56 + c * 352}" y="${162 + r * 110}" width="${200 - r * 30}" height="10" rx="5" fill="hsl(${hue} 20% 35%)"/>`)
-          .join(''),
-    )
-    .join('');
-  const banner = failed ? `<rect x="460" y="380" width="520" height="80" rx="12" fill="#fde2e2" stroke="#e07070"/><text x="720" y="428" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#a02020">Reply failed: unknown tool</text>` : '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="hsl(${hue} 25% 98%)"/><rect width="1440" height="64" fill="hsl(${hue} 40% 22%)"/><text x="24" y="40" font-family="sans-serif" font-size="22" fill="#fff">${title}</text>${cards}${banner}</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+// Readable screenshots for the proof mock: a Manager chat before the change
+// (an error) and after it (a draft ticket card), on desktop and on a phone.
+const svgUrl = (w: number, h: number, body: string): string =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif">${body}</svg>`)}`;
+
+function managerDesktop(state: 'error' | 'draft'): string {
+  const reply =
+    state === 'error'
+      ? `<rect x="60" y="330" width="900" height="120" rx="18" fill="#fde2e2" stroke="#d04848" stroke-width="3"/><text x="100" y="404" font-size="36" fill="#a02020">⚠ Reply failed: unknown tool propose_ticket</text>`
+      : `<rect x="60" y="330" width="900" height="440" rx="22" fill="#fff" stroke="#b8c2d8" stroke-width="3"/>` +
+        `<text x="100" y="390" font-size="24" letter-spacing="3" fill="#6b7590">DRAFT TICKET</text>` +
+        `<text x="100" y="456" font-size="48" font-weight="bold" fill="#1b2235">Fix the flaky e2e test</text>` +
+        `<text x="100" y="520" font-size="30" fill="#3a4258">The board drag test fails about one run</text>` +
+        `<text x="100" y="562" font-size="30" fill="#3a4258">in five. Make it wait for the drop.</text>` +
+        `<rect x="100" y="612" width="250" height="52" rx="26" fill="#dff3e4"/><text x="225" y="647" text-anchor="middle" font-size="26" fill="#1d6b35">Goes to Backlog</text>` +
+        `<rect x="700" y="680" width="220" height="70" rx="14" fill="#2f5bd3"/><text x="810" y="726" text-anchor="middle" font-size="34" font-weight="bold" fill="#fff">Create</text>`;
+  return svgUrl(
+    1440,
+    900,
+    `<rect width="1440" height="900" fill="#f4f6fb"/><rect width="1440" height="76" fill="#1f2a44"/>` +
+      `<text x="40" y="50" font-size="30" font-weight="bold" fill="#fff">remote-agent</text>` +
+      `<text x="1120" y="50" font-size="28" fill="#aab4cc">Board</text><text x="1240" y="50" font-size="28" font-weight="bold" fill="#fff">Manager</text>` +
+      `<text x="60" y="160" font-size="48" font-weight="bold" fill="#1b2235">Manager</text>` +
+      `<rect x="760" y="200" width="620" height="90" rx="24" fill="#2f5bd3"/><text x="790" y="256" font-size="30" fill="#fff">Make a ticket to fix the flaky e2e test</text>` +
+      reply +
+      `<rect x="60" y="810" width="1320" height="64" rx="16" fill="#fff" stroke="#c8d0e0" stroke-width="2"/><text x="90" y="852" font-size="26" fill="#9aa3b8">Ask the Manager…</text>`,
+  );
+}
+
+function managerPhone(state: 'error' | 'draft' | 'sideways'): string {
+  const wide = state === 'sideways';
+  const [w, h] = wide ? [844, 390] : [390, 844];
+  const card = (x: number, y: number, width: number) =>
+    `<rect x="${x}" y="${y}" width="${width}" height="250" rx="16" fill="#fff" stroke="#b8c2d8" stroke-width="2"/>` +
+    `<text x="${x + 18}" y="${y + 34}" font-size="14" letter-spacing="2" fill="#6b7590">DRAFT TICKET</text>` +
+    `<text x="${x + 18}" y="${y + 72}" font-size="26" font-weight="bold" fill="#1b2235">Fix the flaky e2e test</text>` +
+    `<text x="${x + 18}" y="${y + 110}" font-size="18" fill="#3a4258">The board drag test fails about</text>` +
+    `<text x="${x + 18}" y="${y + 136}" font-size="18" fill="#3a4258">one run in five.</text>` +
+    `<rect x="${x + 18}" y="${y + 168}" width="160" height="36" rx="18" fill="#dff3e4"/><text x="${x + 98}" y="${y + 192}" text-anchor="middle" font-size="16" fill="#1d6b35">Goes to Backlog</text>` +
+    `<rect x="${x + width - 150}" y="${y + 160}" width="130" height="52" rx="12" fill="#2f5bd3"/><text x="${x + width - 85}" y="${y + 194}" text-anchor="middle" font-size="22" font-weight="bold" fill="#fff">Create</text>`;
+  const bubble = (x: number, y: number) =>
+    `<rect x="${x}" y="${y}" width="284" height="76" rx="18" fill="#2f5bd3"/><text x="${x + 18}" y="${y + 32}" font-size="18" fill="#fff">Make a ticket to fix</text><text x="${x + 18}" y="${y + 58}" font-size="18" fill="#fff">the flaky e2e test</text>`;
+  const top =
+    `<rect width="${w}" height="${h}" fill="#f4f6fb"/><rect width="${w}" height="52" fill="#1f2a44"/>` +
+    `<text x="16" y="34" font-size="20" font-weight="bold" fill="#fff">remote-agent</text>`;
+  if (wide) return svgUrl(w, h, top + bubble(540, 66) + card(16, 120, 500));
+  const reply =
+    state === 'error'
+      ? `<rect x="16" y="236" width="358" height="96" rx="14" fill="#fde2e2" stroke="#d04848" stroke-width="2"/><text x="36" y="276" font-size="20" fill="#a02020">⚠ Reply failed:</text><text x="36" y="306" font-size="20" fill="#a02020">unknown tool propose_ticket</text>`
+      : card(16, 236, 470);
+  return svgUrl(
+    w,
+    h,
+    top +
+      `<text x="16" y="100" font-size="30" font-weight="bold" fill="#1b2235">Manager</text>` +
+      bubble(90, 130) +
+      reply +
+      `<rect x="12" y="770" width="366" height="56" rx="14" fill="#fff" stroke="#c8d0e0" stroke-width="2"/><text x="32" y="805" font-size="18" fill="#9aa3b8">Ask the Manager…</text>`,
+  );
 }
 
 const artifacts: Record<string, string> = {
-  'shot-desk-before': desktopShot('Manager — before', 0, true),
-  'shot-desk-after': desktopShot('Manager — after', 222),
-  'shot-phone-after': shot('Manager — phone', 222, 'top'),
+  'shot-desk-before': managerDesktop('error'),
+  'shot-desk-after': managerDesktop('draft'),
+  'shot-phone-after': managerPhone('draft'),
   'proto-a': shot('Prototype A — tabs on top', 222, 'top'),
   'proto-b': shot('Prototype B — bottom dock', 160, 'dock'),
-  'shot-board': shot('Board — CI names', 222, 'board'),
-  'shot-card': shot('Card detail', 30, 'card'),
+  'shot-board': managerPhone('error'),
+  'shot-card': managerPhone('sideways'),
 };
 
 /** Installs the mock transport, event source and artifact URLs. */
