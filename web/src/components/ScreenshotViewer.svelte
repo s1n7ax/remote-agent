@@ -3,7 +3,10 @@
   import Icon from './Icon.svelte';
   import ZoomStage from './ZoomStage.svelte';
 
-  /** The screenshot viewer: full screen, zoomable, one of `items` at a time; index null keeps it closed. */
+  // The screenshot viewer: full screen, one of `items` at a time. Pinch, double
+  // tap or the mouse wheel zoom, dragging moves while zoomed in, and a swipe
+  // (not zoomed in) or the arrow keys move between the items. index null keeps
+  // it closed.
   let {
     items,
     index = $bindable(null),
@@ -20,7 +23,10 @@
 
   $effect(() => {
     if (!dialog) return;
-    if (item && !dialog.open) dialog.showModal();
+    if (item && !dialog.open) {
+      chrome = true;
+      dialog.showModal();
+    }
     else if (!item && dialog.open) dialog.close();
   });
 
@@ -38,7 +44,7 @@
 
 <dialog bind:this={dialog} onclose={() => (index = null)} {onkeydown}>
   {#if item && index !== null}
-    <ZoomStage src={artifactUrl(item.id)} alt="{label} {index + 1}" onswipe={go} ontap={() => (chrome = !chrome)} />
+    <ZoomStage src={artifactUrl(item.id)} alt="{item.caption ?? label} enlarged" onswipe={go} ontap={() => (chrome = !chrome)} />
     {#if chrome}
       <div class="bar">
         <span class="cap">{item.caption ?? label}{#if items.length > 1}<span class="count"> · {index + 1} / {items.length}</span>{/if}</span>

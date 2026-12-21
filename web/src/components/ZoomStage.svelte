@@ -16,7 +16,6 @@
     initial = null,
     onswipe,
     ontap,
-    onzoom,
     onview,
   }: {
     src: string;
@@ -25,7 +24,6 @@
     initial?: Rel | null;
     onswipe?: (dir: 1 | -1) => void;
     ontap?: () => void;
-    onzoom?: (zoomed: boolean) => void;
     /** Called when the user zooms or moves this image (not when set() moves it). */
     onview?: (r: Rel) => void;
   } = $props();
@@ -47,8 +45,6 @@
   const h0 = $derived(nh * fit);
   const zoomed = $derived(s > 1.01);
 
-  $effect(() => onzoom?.(zoomed));
-
   function clamp(): void {
     const w = w0 * s;
     const h = h0 * s;
@@ -65,12 +61,12 @@
     clamp();
   }
 
-  export function reset(): void {
+  function reset(): void {
     s = 1;
     clamp();
   }
 
-  export function rel(): Rel {
+  function rel(): Rel {
     return { scale: s, cx: (W / 2 - tx) / (w0 * s), cy: (H / 2 - ty) / (h0 * s) };
   }
 
@@ -99,13 +95,15 @@
     queueMicrotask(() => apply(initial));
   }
 
-  // Keep the image fitted when the stage resizes (rotation, window resize).
+  // Keep the same spot of the image in view when the stage resizes (rotation,
+  // a window resize, the other half of the proof viewer closing).
   $effect(() => {
     if (!stage) return;
     const ro = new ResizeObserver(() => {
+      const r = w0 ? rel() : null;
       W = stage!.clientWidth;
       H = stage!.clientHeight;
-      clamp();
+      apply(r);
     });
     ro.observe(stage);
     return () => ro.disconnect();
@@ -118,6 +116,7 @@
   let moved = false;
   let lastTap = { t: 0, x: 0, y: 0 };
   let tapTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(tapTimer));
 
   function local(e: PointerEvent | WheelEvent | MouseEvent) {
     const r = stage!.getBoundingClientRect();

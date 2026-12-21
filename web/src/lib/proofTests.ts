@@ -1,3 +1,10 @@
+// Cuts a proof's report into its tests, so the Proof tab can show each test
+// as a card. Works on the report's markdown, as skills/verify/scripts/report.py
+// writes it: one `## N. Title — ✅ PASS` heading per test, with its "Why" or
+// "What happened" line, its numbered steps, a Before | After table and the
+// `**Before (text):**` screen-text dumps under it. Every fragment stays
+// markdown; the caller renders (and sanitizes) it.
+import { Marked, type Token, type Tokens } from 'marked';
 import { proofArtifactId } from './proof';
 
 /** A test's verdict as the verify report writes it. */
@@ -9,135 +16,161 @@ export interface Side {
   ids: string[];
   /** Screenshots the report shows that point at no stored file. */
   missing: number;
-  /** The side's short note (HTML), or ''. */
+  /** The side's short note (markdown), or ''. */
   note: string;
 }
 
-/** One test of a proof, cut out of its rendered report. */
+/** One test of a proof. Every text field is markdown, or '' when the report has none. */
 export interface ProofTest {
   n: number;
+  /** Plain text, without the number and the verdict. */
   title: string;
   verdict: Verdict;
-  /** The "Why" / "What happened" line (HTML), or ''. */
+  /** The "Why" / "What happened" line. */
   why: string;
-  /** The numbered steps (HTML), or ''. */
+  /** The numbered steps. */
   steps: string;
-  /** Screen-text dumps (HTML), hidden with the steps, or ''. */
+  /** Screen-text dumps, hidden together with the steps. */
   dumps: string;
-  /** Anything else under the test (HTML), shown as it is, or ''. */
+  /** Anything else under the test, shown as it is. */
   other: string;
-  /** null when the side did not exist before the change. */
+  /** null when the screen did not exist before the change. */
   before: Side | null;
   after: Side;
 }
 
-/** A report with the per-test layout: what comes before the tests, the tests, what comes after. */
+/** A report with the per-test layout: what comes before the tests (markdown), the tests, what comes after (markdown). */
 export interface ProofLayout {
   head: string;
   tests: ProofTest[];
   tail: string;
 }
 
+const lexer = new Marked({ gfm: true, breaks: false, async: false });
+
 const TEST_HEADING = /^(\d+)\.\s+(.+?)\s+—\s+(?:\S+\s+)?(PASS|FAIL|NOT RUN)$/u;
 
-function outer(nodes: Element[]): string {
-  return nodes.map((n) => n.outerHTML).join('');
+/** The text a reader sees in inline tokens: no markup, no images. */
+function plain(tokens: Token[] | undefined): string {
+  return (tokens ?? [])
+    .map((t: Tokens.Generic) => {
+      if (t.type === 'image' || t.type === 'html') return '';
+      if (t.tokens) return plain(t.tokens);
+      return typeof t.text === 'string' ? t.text : '';
+    })
+    .join('');
 }
 
-function side(cells: Element[]): Side {
+/** The markdown of block tokens, one blank line between blocks. */
+const blocks = (tokens: Token[]): string =>
+  tokens
+    .filter((t) => t.type !== 'space')
+    .map((t) => t.raw.replace(/^\n+|\s+$/g, ''))
+    .join('\n\n');
+
+/** The bold label a paragraph starts with ("Why:", "After (text):"), or ''. */
+function label(t: Token): string {
+  if (t.type !== 'paragraph') return '';
+  const first = (t as Tokens.Paragraph).tokens[0];
+  return first?.type === 'strong' ? plain(first.tokens).trim() : '';
+}
+
+function side(cells: Tokens.TableCell[]): Side {
   const s: Side = { ids: [], missing: 0, note: '' };
   const notes: string[] = [];
   for (const cell of cells) {
-    const clone = cell.cloneNode(true) as Element;
-    for (const img of Array.from(clone.querySelectorAll('img'))) {
-      const id = proofArtifactId(img.getAttribute('src'));
-      if (id) s.ids.push(id);
-      else s.missing++;
-      img.remove();
+    const rest: Token[] = [];
+    for (const t of cell.tokens) {
+      if (t.type === 'image') {
+        const id = proofArtifactId((t as Tokens.Image).href);
+        if (id) s.ids.push(id);
+        else s.missing++;
+      } else if (t.type === 'em' && /^(no screenshot|n\/a)/i.test(plain(t.tokens))) {
+        // "_No screenshot._" and "_n/a: …_" say what the empty side already shows.
+      } else rest.push(t);
     }
-    for (const em of Array.from(clone.querySelectorAll('em'))) {
-      // "_No screenshot._" and "_n/a: …_" say what the empty side already shows.
-      if (/^(no screenshot|n\/a)/i.test(em.textContent ?? '')) em.remove();
-    }
-    const html = clone.innerHTML.replace(/^(\s*<br\s*\/?>\s*)+|(\s*<br\s*\/?>\s*)+$/gi, '').trim();
-    if (html) notes.push(html);
+    const note = rest
+      .map((t) => t.raw)
+      .join('')
+      .replace(/^(\s*<br\s*\/?>\s*)+|(\s*<br\s*\/?>\s*)+$/gi, '')
+      .trim();
+    if (note) notes.push(note);
   }
   s.note = notes.join('<br>');
   return s;
 }
 
-function sides(table: Element): { before: Side | null; after: Side } | null {
-  const head = Array.from(table.querySelectorAll('thead th')).map((th) => th.textContent?.trim().toLowerCase());
+/** The Before and After sides of a `| Before | After |` table, or null for any other table. */
+function sides(table: Tokens.Table): { before: Side | null; after: Side } | null {
+  const head = table.header.map((c) => plain(c.tokens).trim().toLowerCase());
   if (head.length !== 2 || head[0] !== 'before' || head[1] !== 'after') return null;
-  const rows = Array.from(table.querySelectorAll('tbody tr')).map((tr) => Array.from(tr.children));
-  const na = rows.length > 0 && rows.every((r) => /^n\/a/i.test(r[0]?.textContent?.trim() ?? ''));
-  return { before: na ? null : side(rows.map((r) => r[0]).filter(Boolean)), after: side(rows.map((r) => r[1]).filter(Boolean)) };
+  const na = table.rows.length > 0 && table.rows.every((r) => /^n\/a/i.test(plain(r[0]?.tokens).trim()));
+  return {
+    before: na ? null : side(table.rows.map((r) => r[0]).filter(Boolean)),
+    after: side(table.rows.map((r) => r[1]).filter(Boolean)),
+  };
+}
+
+/** The summary table at the top of a report (`| # | Test | Verdict |`): every test card already shows it. */
+function isSummary(t: Token): boolean {
+  return t.type === 'table' && plain((t as Tokens.Table).header[0]?.tokens).trim() === '#';
 }
 
 /**
- * Cuts a rendered proof report into its tests, or returns null when the
- * report has no per-test layout (an older proof), so it is shown as it is.
+ * Cuts a proof report into its tests, or returns null when the report has no
+ * per-test layout (an older proof), so it is shown as it is.
  */
-export function proofLayout(html: string): ProofLayout | null {
-  const root = document.createElement('template');
-  root.innerHTML = html;
-  const nodes = Array.from(root.content.children);
+export function proofLayout(md: string | undefined): ProofLayout | null {
+  if (!md) return null;
+  const tokens = lexer.lexer(md);
   const tests: ProofTest[] = [];
-  const head: Element[] = [];
-  const tail: Element[] = [];
-  let cur: { t: ProofTest; level: string; other: Element[]; dumps: Element[] } | null = null;
+  const head: Token[] = [];
+  const tail: Token[] = [];
+  let cur: { t: ProofTest; depth: number; other: Token[]; dumps: Token[] } | null = null;
   const finish = () => {
     if (!cur) return;
-    cur.t.other = outer(cur.other);
-    cur.t.dumps = outer(cur.dumps);
+    cur.t.other = blocks(cur.other);
+    cur.t.dumps = blocks(cur.dumps);
     tests.push(cur.t);
     cur = null;
   };
-  for (let i = 0; i < nodes.length; i++) {
-    const el = nodes[i];
-    const m = /^H[23]$/.test(el.tagName) ? TEST_HEADING.exec(el.textContent?.trim() ?? '') : null;
-    if (m) {
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const heading = tok.type === 'heading' ? (tok as Tokens.Heading) : null;
+    const m = heading && (heading.depth === 2 || heading.depth === 3) ? TEST_HEADING.exec(plain(heading.tokens).trim()) : null;
+    if (heading && m) {
       finish();
       cur = {
         t: { n: +m[1], title: m[2], verdict: m[3] as Verdict, why: '', steps: '', dumps: '', other: '', before: null, after: { ids: [], missing: 0, note: '' } },
-        level: el.tagName,
+        depth: heading.depth,
         other: [],
         dumps: [],
       };
       continue;
     }
     if (!cur) {
-      if (tests.length) tail.push(el);
-      else head.push(el);
+      if (tests.length) tail.push(tok);
+      else if (!isSummary(tok)) head.push(tok);
       continue;
     }
-    const c = cur as { t: ProofTest; level: string; other: Element[]; dumps: Element[] };
-    if (/^H[1-6]$/.test(el.tagName) && el.tagName <= c.level) {
+    // A heading as high as the tests' that is not a test ends them (## Setup).
+    if (heading && heading.depth <= cur.depth) {
       finish();
-      tail.push(el);
+      tail.push(tok);
       continue;
     }
-    const strong = el.tagName === 'P' ? el.querySelector(':scope > strong:first-child')?.textContent?.trim() ?? '' : '';
-    if (/^(why|what happened):$/i.test(strong) && !c.t.why) c.t.why = el.innerHTML;
-    else if (el.tagName === 'OL' && !c.t.steps) c.t.steps = el.outerHTML;
-    else if (/\(text\):$/i.test(strong) && nodes[i + 1]?.tagName === 'PRE') c.dumps.push(el, nodes[++i]);
-    else if (el.tagName === 'TABLE' && sides(el)) Object.assign(c.t, sides(el));
-    else c.other.push(el);
+    const c = cur;
+    const lbl = label(tok);
+    const next = tokens.slice(i + 1).find((t) => t.type !== 'space');
+    const table = tok.type === 'table' ? sides(tok as Tokens.Table) : null;
+    if (/^(why|what happened):$/i.test(lbl) && !c.t.why) c.t.why = blocks([tok]);
+    else if (tok.type === 'list' && (tok as Tokens.List).ordered && !c.t.steps) c.t.steps = blocks([tok]);
+    else if (/\(text\):$/i.test(lbl) && next?.type === 'code') {
+      c.dumps.push(tok, next);
+      i = tokens.indexOf(next);
+    } else if (table) Object.assign(c.t, table);
+    else c.other.push(tok);
   }
   finish();
-  return tests.length ? { head: outer(head), tests, tail: outer(tail) } : null;
-}
-
-/** Every screenshot of the proof in report order, with its test and side. */
-export interface Shot {
-  id: string;
-  test: ProofTest;
-  side: 'Before' | 'After';
-}
-
-export function proofShots(tests: ProofTest[]): Shot[] {
-  return tests.flatMap((t) => [
-    ...(t.before?.ids ?? []).map((id) => ({ id, test: t, side: 'Before' as const })),
-    ...t.after.ids.map((id) => ({ id, test: t, side: 'After' as const })),
-  ]);
+  return tests.length ? { head: blocks(head), tests, tail: blocks(tail) } : null;
 }

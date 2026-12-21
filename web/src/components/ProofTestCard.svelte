@@ -1,34 +1,47 @@
 <script lang="ts">
   import { artifactUrl } from '../lib/api';
+  import { renderMarkdown } from '../lib/markdown';
   import type { ProofTest } from '../lib/proofTests';
   import { reading, toggleTitle } from '../lib/readTitle.svelte';
   import Icon from './Icon.svelte';
 
-  // Prototype C — split: Before stacked above After, each at full width.
-  let { test, open }: { test: ProofTest; open: (id: string) => void } = $props();
+  // One test of a proof: its verdict and title (with a Read button), its
+  // "Why" line, and Before stacked above After at full width (side by side on
+  // a wide screen). The steps and screen-text dumps stay hidden until the
+  // title or the Steps button is tapped. open(k) opens the viewer at the
+  // test's k-th screenshot pair.
+  let { test, open }: { test: ProofTest; open: (k: number) => void } = $props();
   let showSteps = $state(false);
-  const sides = $derived([
-    ...(test.before ? [{ name: 'Before', side: test.before }] : []),
-    { name: 'After', side: test.after },
-  ]);
+  /** Screenshots that failed to load: they show a placeholder instead. */
+  let broken = $state<string[]>([]);
+  const sides = $derived([...(test.before ? [{ name: 'Before', side: test.before }] : []), { name: 'After', side: test.after }]);
   const any = $derived(sides.some((x) => x.side.ids.length || x.side.missing));
+  const hasSteps = $derived(!!(test.steps || test.dumps));
   const vclass = $derived(test.verdict === 'PASS' ? 'pass' : test.verdict === 'FAIL' ? 'fail' : 'notrun');
+  const on = $derived(reading.text === test.title);
 </script>
 
 <section class="card panel">
   <div class="head">
-    <button class="title" type="button" aria-expanded={showSteps} onclick={() => (showSteps = !showSteps)}>
-      <span class={['chip', vclass]}>{test.verdict === 'NOT RUN' ? 'Not run' : test.verdict === 'PASS' ? 'Pass' : 'Fail'}</span>
-      <span class="t">{test.title}</span>
-    </button>
-    <button class={['read', { on: reading.text === test.title }]} type="button" aria-label={reading.text === test.title ? 'Stop reading' : `Read “${test.title}”`} onclick={() => toggleTitle(test.title)}>
-      <Icon name={reading.text === test.title ? 'stop' : 'speaker'} size={18} />
+    {#if hasSteps}
+      <button class="title" type="button" aria-expanded={showSteps} onclick={() => (showSteps = !showSteps)}>
+        <span class={['chip', vclass]}>{test.verdict}</span>
+        <span class="t">{test.title}</span>
+      </button>
+    {:else}
+      <div class="title">
+        <span class={['chip', vclass]}>{test.verdict}</span>
+        <span class="t">{test.title}</span>
+      </div>
+    {/if}
+    <button class={['read', { on }]} type="button" aria-label={on ? 'Stop reading' : `Read “${test.title}”`} title={on ? 'Stop reading' : 'Read the title aloud'} onclick={() => toggleTitle(test.title)}>
+      <Icon name={on ? 'stop' : 'speaker'} size={18} />
     </button>
   </div>
 
   {#if test.why}
     <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
-    <p class={['why', vclass]}>{@html test.why}</p>
+    <div class={['why', 'md', vclass]}>{@html renderMarkdown(test.why)}</div>
   {/if}
 
   {#if any}
@@ -36,32 +49,40 @@
       {#each sides as x (x.name)}
         <div class="side">
           <div class={['lbl', x.name.toLowerCase()]}>{x.name}</div>
-          {#each x.side.ids as id (id)}
-            <button type="button" class="shot" onclick={() => open(id)} aria-label="Open {x.name} screenshot full screen">
-              <img src={artifactUrl(id)} alt="{x.name} screenshot" loading="lazy" />
-            </button>
+          {#each x.side.ids as id, k (id)}
+            {#if broken.includes(id)}
+              <span class="shot-missing">Screenshot unavailable</span>
+            {:else}
+              <button type="button" class="shot" onclick={() => open(k)} aria-label="Open {x.name} screenshot full screen">
+                <img src={artifactUrl(id)} alt="{x.name} screenshot" loading="lazy" onerror={() => (broken = [...broken, id])} />
+              </button>
+            {/if}
           {/each}
           {#each { length: x.side.missing } as _, i (i)}<span class="shot-missing">Screenshot unavailable</span>{/each}
           {#if !x.side.ids.length && !x.side.missing}<p class="muted small none">No screenshot.</p>{/if}
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
-          {#if x.side.note}<p class="note small">{@html x.side.note}</p>{/if}
+          {#if x.side.note}
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
+            <div class="note md small">{@html renderMarkdown(x.side.note)}</div>
+          {/if}
         </div>
       {/each}
     </div>
   {:else}
     <p class="muted small none">No screenshot.</p>
   {/if}
-  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
-  {#if test.other}<div class="md small">{@html test.other}</div>{/if}
+  {#if test.other}
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
+    <div class="md small">{@html renderMarkdown(test.other)}</div>
+  {/if}
 
-  {#if test.steps || test.dumps}
+  {#if hasSteps}
     <button class="toggle small" type="button" aria-expanded={showSteps} onclick={() => (showSteps = !showSteps)}>
       <span class={['chev', { open: showSteps }]}><Icon name="chevron" size={16} /></span>
       {showSteps ? 'Hide steps' : 'Steps'}
     </button>
     {#if showSteps}
       <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
-      <div class="md steps">{@html test.steps}{@html test.dumps}</div>
+      <div class="md steps">{@html renderMarkdown(test.steps)}{@html renderMarkdown(test.dumps)}</div>
     {/if}
   {/if}
 </section>
@@ -177,8 +198,6 @@
     display: block;
     width: 100%;
     height: auto;
-    max-height: 55vh;
-    object-fit: contain;
   }
   .shot-missing {
     display: grid;
@@ -223,9 +242,12 @@
       width: fit-content;
       max-width: 100%;
     }
+    /* A screenshot takes the width it has, up to its own size, and never
+       grows taller than the window. */
     .shot img {
       width: auto;
       max-width: 100%;
+      max-height: calc(100vh - var(--topbar-h) - 96px);
     }
   }
 </style>

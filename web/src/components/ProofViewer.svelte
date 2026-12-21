@@ -1,13 +1,24 @@
+<script lang="ts" module>
+  /** A screenshot pair to open the viewer at: the test's number, and the screenshot's place on its side. */
+  export interface At {
+    test: number;
+    k: number;
+  }
+</script>
+
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { artifactUrl } from '../lib/api';
-  import type { ProofTest, Shot } from '../lib/proofTests';
+  import type { ProofTest } from '../lib/proofTests';
   import Icon from './Icon.svelte';
   import ZoomStage, { type Rel } from './ZoomStage.svelte';
 
-  // Prototype C — split: Before and After on screen together (stacked on a
-  // phone held upright, side by side otherwise), zoomed and moved as one.
-  // Before | Both | After shows one of them big, still at the same zoom.
-  let { shots, index = $bindable(null) }: { shots: Shot[]; index?: number | null } = $props();
+  // The proof's screenshot viewer: Before and After on screen together
+  // (stacked on a screen taller than wide, side by side otherwise), zoomed and
+  // moved as one. Before | Both | After shows one of them big, at the same
+  // zoom. Swiping (not zoomed in) or the arrow keys move to the next pair,
+  // across tests. `open` null keeps it closed.
+  let { tests, open = $bindable(null) }: { tests: ProofTest[]; open?: At | null } = $props();
   let dialog = $state<HTMLDialogElement>();
   let chrome = $state(true);
   let mode = $state<'Before' | 'Both' | 'After'>('Both');
@@ -16,31 +27,40 @@
   let bottom = $state<ZoomStage>();
   let wide = $state(false);
 
-  /** One screen of the viewer: a test and which of its screenshot pairs. */
+  /** One screen of the viewer: a test and the k-th screenshot of each of its sides. */
   interface Pair {
     test: ProofTest;
     k: number;
   }
   const pairs = $derived(
-    [...new Set(shots.map((s) => s.test))].flatMap((test) => {
+    tests.flatMap((test) => {
       const n = Math.max(test.before?.ids.length ?? 0, test.after.ids.length);
-      return Array.from({ length: n }, (_, k) => ({ test, k }) as Pair);
+      return Array.from({ length: n }, (_, k): Pair => ({ test, k }));
     }),
   );
   let at = $state(0);
-  // Opening from a screenshot starts at its pair.
+  // Opening starts at the tapped screenshot's pair, both sides fitted. A
+  // refreshed proof (new pairs) does not move the viewer.
   $effect(() => {
-    if (index === null) return;
-    const s = shots[index];
-    const ids = s.side === 'Before' ? (s.test.before?.ids ?? []) : s.test.after.ids;
-    const k = ids.indexOf(s.id);
-    at = Math.max(0, pairs.findIndex((p) => p.test === s.test && p.k === k));
-    mode = 'Both';
-    view = null;
+    const o = open;
+    if (!o) return;
+    untrack(() => {
+      at = Math.max(
+        0,
+        pairs.findIndex((p) => p.test.n === o.test && p.k === o.k),
+      );
+      mode = 'Both';
+      view = null;
+      chrome = true;
+    });
   });
-  const pair = $derived(index === null ? null : pairs[at]);
-  const before = $derived(pair?.test.before?.ids.length ? pair.test.before.ids[Math.min(pair.k, pair.test.before.ids.length - 1)] : null);
-  const after = $derived(pair?.test.after.ids.length ? pair.test.after.ids[Math.min(pair.k, pair.test.after.ids.length - 1)] : null);
+  // A refreshed proof can have fewer pairs than the one the viewer opened on.
+  const idx = $derived(Math.min(at, pairs.length - 1));
+  const pair = $derived(open && idx >= 0 ? pairs[idx] : null);
+  /** The k-th screenshot of a side, or its last one when the side has fewer. */
+  const pick = (ids: string[] | undefined, k: number) => (ids?.length ? ids[Math.min(k, ids.length - 1)] : null);
+  const before = $derived(pair && pick(pair.test.before?.ids, pair.k));
+  const after = $derived(pair && pick(pair.test.after.ids, pair.k));
   const showBefore = $derived(!!before && (mode !== 'After' || !after));
   const showAfter = $derived(!!after && (mode !== 'Before' || !before));
   const many = $derived(pair ? Math.max(pair.test.before?.ids.length ?? 0, pair.test.after.ids.length) : 0);
@@ -60,12 +80,13 @@
   });
 
   function go(dir: 1 | -1): void {
-    const next = at + dir;
+    const next = idx + dir;
     if (next < 0 || next >= pairs.length) return;
     at = next;
     view = null;
   }
 
+  /** One half was zoomed or moved: the other follows. */
   function sync(from: 'top' | 'bottom', r: Rel): void {
     view = r;
     (from === 'top' ? bottom : top)?.set(r);
@@ -77,7 +98,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (index = null)} {onkeydown}>
+<dialog bind:this={dialog} onclose={() => (open = null)} {onkeydown}>
   {#if pair}
     <div class={['halves', { wide, one: !(showBefore && showAfter) }]}>
       {#if showBefore && before}
@@ -96,20 +117,20 @@
     {#if chrome}
       <div class="bar">
         <span class="cap">{pair.test.n}. {pair.test.title}</span>
-        <button class="icon-btn" type="button" aria-label="Close" onclick={() => (index = null)}><Icon name="close" /></button>
+        <button class="icon-btn" type="button" aria-label="Close" onclick={() => (open = null)}><Icon name="close" /></button>
       </div>
       <div class="foot">
         {#if before && after}
           <div class="seg">
             {#each ['Before', 'Both', 'After'] as const as m (m)}
-              <button type="button" class:on={mode === m} onclick={() => (mode = m)}>{m}</button>
+              <button type="button" class:on={mode === m} aria-pressed={mode === m} onclick={() => (mode = m)}>{m}</button>
             {/each}
           </div>
         {/if}
-        <span class="count">{#if many > 1}Pair {pair.k + 1} of {many} · {/if}{at + 1} / {pairs.length}</span>
+        <span class="count">{many > 1 ? `Pair ${pair.k + 1} of ${many} · ` : ''}{idx + 1} / {pairs.length}</span>
       </div>
-      <button class="nav prev" type="button" aria-label="Previous" disabled={at === 0} onclick={() => go(-1)}><Icon name="back" /></button>
-      <button class="nav next" type="button" aria-label="Next" disabled={at === pairs.length - 1} onclick={() => go(1)}><Icon name="back" /></button>
+      <button class="nav prev" type="button" aria-label="Previous" disabled={idx === 0} onclick={() => go(-1)}><Icon name="back" /></button>
+      <button class="nav next" type="button" aria-label="Next" disabled={idx === pairs.length - 1} onclick={() => go(1)}><Icon name="back" /></button>
     {/if}
   {/if}
 </dialog>
