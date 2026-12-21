@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
 
 // One ticket end to end: idea → branching question round → design round →
 // build opens a PR → CI → verify attaches proof → in review → the user merges.
@@ -313,9 +313,9 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(inline).toHaveJSProperty('complete', true);
   expect(await inline.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.report table').getByText('Screenshot unavailable')).toBeVisible();
-  // The verdict comes first and the report right after it (only the Merge
-  // control sits between them). The report shows every attached screenshot,
-  // so no screenshot section repeats them, and no image draws outside it.
+  // The verdict comes first and the report right after it. The report shows
+  // every attached screenshot, so no screenshot section repeats them, and no
+  // image draws outside it.
   await expect(page.locator('.proof > :first-child')).toHaveClass(/verdict/);
   await expect(page.locator('.proof > section:not([aria-label="Merge"])').first().locator('.report')).toBeVisible();
   await expect(page.getByRole('heading', { name: /screenshots/i })).toHaveCount(0);
@@ -340,12 +340,58 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(comment).toContain(`/#/p/${project.id}/t/${id}/proof`);
   expect(comment).not.toContain('![');
 
+  // Merge… and Request changes… stay on screen while the report scrolls: on a
+  // phone just above the floating nav (which stays whole), on a desktop near the
+  // window's bottom edge. Scrolled to the end, the bar settles after the report,
+  // so the last line of the page is not under it.
+  const bar = page.getByRole('region', { name: 'Merge' });
+  const scrollTo = (where: 'middle' | 'end') =>
+    page.evaluate((w) => {
+      const max = document.documentElement.scrollHeight - innerHeight;
+      if (max < 200) throw new Error(`the proof page is too short to scroll (${max}px)`);
+      scrollTo(0, w === 'middle' ? max / 2 : max);
+    }, where);
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const phone = page.viewportSize()!;
+  for (const size of [null, { width: 1200, height: 800 }]) {
+    if (size) await page.setViewportSize(size);
+    const vh = page.viewportSize()!.height;
+    await scrollTo('middle');
+    await expect(bar.getByRole('button', { name: 'Merge…' })).toBeInViewport({ ratio: 1 });
+    await expect(bar.getByRole('button', { name: 'Request changes…' })).toBeInViewport({ ratio: 1 });
+    const b = await box(bar);
+    const nav = page.locator('nav.bottomnav');
+    if (await nav.isVisible()) {
+      const n = await box(nav);
+      expect(n.y + n.height).toBeLessThanOrEqual(vh);
+      expect(b.y + b.height).toBeLessThanOrEqual(n.y);
+    } else {
+      expect(b.y + b.height).toBeLessThanOrEqual(vh);
+      expect(b.y + b.height).toBeGreaterThan(vh - 24);
+    }
+    await page.screenshot({ path: `test-results/proof-bar-${size ? 'desktop' : 'phone'}.png` });
+    await scrollTo('end');
+    const last = await box(page.locator('.proof .files li').last());
+    expect(last.y + last.height).toBeLessThanOrEqual((await box(bar)).y);
+    await expect(page.locator('.proof .files li').last()).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize(phone);
+  // From mid-report, Request changes… opens its sheet as before.
+  await scrollTo('middle');
+  await bar.getByRole('button', { name: 'Request changes…' }).click();
+  const changes = page.getByRole('dialog', { name: 'Request changes' });
+  await expect(changes).toBeVisible();
+  await changes.getByRole('button', { name: 'Close' }).click();
+  await expect(changes).toHaveCount(0);
+
   // The PR tab keeps its Merge… button and checks list.
   await page.goto(`/#/p/${project.id}/t/${id}/pr`);
   await expect(page.getByRole('button', { name: 'Merge…' })).toBeEnabled();
 
-  // The user merges right from the Proof tab, under the verdict, and stays on the ticket.
+  // The user merges right from the Proof tab, scrolled mid-report, and stays on the ticket.
   await page.goto(`/#/p/${project.id}/t/${id}/proof`);
+  await expect(page.getByText('Greeting present')).toBeVisible();
+  await scrollTo('middle');
   const mergeBox = page.getByRole('region', { name: 'Merge' });
   await expect(mergeBox.getByTitle(/^CI /)).toBeVisible();
   await mergeBox.getByRole('button', { name: 'Merge…' }).click();
@@ -355,6 +401,8 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect.poll(async () => (await ticket(request, id)).status).toBe('done');
   await expect(page).toHaveURL(new RegExp(`/t/${id}/proof$`));
   await expect(page.getByRole('button', { name: 'Merge…' })).toHaveCount(0);
+  // Once the ticket is not In review, the Proof tab has no bar.
+  await expect(mergeBox).toHaveCount(0);
 });
 
 test('the Skills tab shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
