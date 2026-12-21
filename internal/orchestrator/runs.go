@@ -65,6 +65,8 @@ type activeRun struct {
 	proof     *domain.Proof
 	stageDone bool
 	summary   string
+	// requirement: the run submitted the requirement.
+	requirement bool
 
 	// Set by the orchestrator or the user.
 	stopRequested bool

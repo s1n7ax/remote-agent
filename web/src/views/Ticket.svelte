@@ -28,7 +28,7 @@
   import { progress } from '../lib/questions';
   import { copyText } from '../lib/ticketId';
   import { defaultTab, href, router } from '../lib/router.svelte';
-  import { STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
+  import { CI_BADGE_TITLE, STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
 
   let { project, ticketId, tab }: { project: Project; ticketId: number; tab: string } = $props();
 
@@ -317,6 +317,7 @@
       <h1>{t.title}</h1>
       <div class="row wrap status">
         <span class="pill"><span class="lamp"></span>{STATUS_LABEL[t.status]}</span>
+        {#if t.origin === 'ci_watch'}<span class="badge ci" title={CI_BADGE_TITLE}>CI</span>{/if}
         {#if t.wontDoAt}<span class="badge wontdo">won't do</span>{/if}
         <span class="badge">{t.kind === 'job' ? 'job' : `stage: ${t.stage}`}</span>
         <button class="badge copy-id" type="button" aria-label={copied ? 'Copied' : `Copy ticket ID ${copyText(t.id)}`} onclick={() => copyId(t.id)}>
@@ -394,7 +395,7 @@
     {:else if tab === 'proof'}
       <ProofTab proof={detail.proof} files={detail.proofFiles}>
         {#if reviewing}
-          <section class="panel" aria-label="Merge">
+          <section class="panel merge-bar" aria-label="Merge">
             {#if proofMerge && pr && unmerged.length}{@render notMerged()}{/if}
             <div class="row wrap">
               {#if proofMerge && pr}
@@ -650,6 +651,16 @@
     font-weight: 600;
     display: inline-grid;
     place-items: center;
+  }
+  /* The Proof tab's Merge… and Request changes… stay on screen: pinned just
+     above the floating nav (--nav-h is 0 on wide screens) while the report
+     scrolls under them, and settled after the report's end when scrolled there,
+     so they never cover its last line. */
+  .merge-bar {
+    position: sticky;
+    bottom: calc(var(--nav-h) + var(--safe-b) + 8px);
+    z-index: 2;
+    box-shadow: 0 -4px 16px rgb(10 16 26 / 12%);
   }
   .changes {
     list-style: none;

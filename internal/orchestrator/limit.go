@@ -101,7 +101,8 @@ const laneNote = "in the question lane"
 // isQuestionStage reports whether t's next run is a question stage: a
 // ticket's explore or design run, the only runs the question lane takes.
 func isQuestionStage(t domain.Ticket) bool {
-	return t.Kind == domain.KindTicket && (t.Stage == domain.StageExplore || t.Stage == domain.StageDesign)
+	// A CI-failure ticket asks no rounds, so its design is not one.
+	return t.Kind == domain.KindTicket && !t.FromCIWatch() && (t.Stage == domain.StageExplore || t.Stage == domain.StageDesign)
 }
 
 // QuestionLane returns the question lane's size: the value set in Settings,

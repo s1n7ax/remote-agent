@@ -27,6 +27,14 @@ _Avoid_: cron, scheduled task
 **Schedule**:
 A cron expression and prompt that creates a job each time it fires.
 
+**CI watch**:
+A project's setting under which the app itself, with no agent, keeps an eye on chosen GitHub Actions workflows on the default branch (by default the scheduled ones) and opens a CI-failure ticket when one fails.
+_Avoid_: CI monitor, CI job watcher, job (see Job)
+
+**CI-failure ticket**:
+A ticket CI watch created for one failed workflow, marked with a "CI" badge, that starts on its own and is worked without the usual question rounds.
+_Avoid_: CI ticket, alert ticket, auto ticket
+
 **Ticket image**:
 An image the user attached to a ticket, numbered in the order it was added, that every later run of the ticket can look at. It stays on the board and never goes to GitHub.
 _Avoid_: attachment, screenshot (screenshots are files a run uploads)

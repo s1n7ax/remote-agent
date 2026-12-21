@@ -114,9 +114,13 @@ type Project struct {
 	RunTimeoutMinutes int `json:"runTimeoutMinutes"`
 	// ManagerChecks turns the Manager's proactive board checks on, every
 	// ManagerCheckHours hours.
-	ManagerChecks     bool      `json:"managerChecks"`
-	ManagerCheckHours int       `json:"managerCheckHours"`
-	CreatedAt         time.Time `json:"createdAt"`
+	ManagerChecks     bool `json:"managerChecks"`
+	ManagerCheckHours int  `json:"managerCheckHours"`
+	// CIWatch turns CI watch on: the app watches the project's chosen
+	// GitHub Actions workflows on the default branch and opens a CI-failure
+	// ticket when one fails.
+	CIWatch   bool      `json:"ciWatch"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // DefaultManagerCheckHours is how often a project's board is checked unless
@@ -163,6 +167,12 @@ type Ticket struct {
 	// NoticeKey is set on a Manager conversation opened by a notice: the
 	// notice's key.
 	NoticeKey string `json:"noticeKey,omitempty"`
+	// Origin says what created the ticket: empty for the user (or a
+	// draft), OriginCIWatch for a CI-failure ticket.
+	Origin Origin `json:"origin,omitempty"`
+	// CIWorkflowID is the GitHub Actions workflow a CI-failure ticket was
+	// opened for.
+	CIWorkflowID int64 `json:"ciWorkflowId,omitempty"`
 	// QueuedAt is when the ticket entered Ready; nil outside Ready. The
 	// store sets it, and the start queue is ordered by it.
 	QueuedAt *time.Time `json:"queuedAt,omitempty"`
@@ -172,6 +182,17 @@ type Ticket struct {
 	CreatedAt time.Time   `json:"createdAt"`
 	UpdatedAt time.Time   `json:"updatedAt"`
 }
+
+// Origin says what created a ticket.
+type Origin string
+
+// OriginCIWatch marks a CI-failure ticket: CI watch created it, with no
+// agent, for one failed workflow.
+const OriginCIWatch Origin = "ci_watch"
+
+// FromCIWatch reports whether the ticket is a CI-failure ticket, worked
+// without the requirement and design rounds.
+func (t Ticket) FromCIWatch() bool { return t.Origin == OriginCIWatch }
 
 // WaitReason is the first thing that stops a queued ticket's run from
 // starting, and since when the ticket has waited.
@@ -563,6 +584,7 @@ const (
 	NotifyNotice    NotifyEvent = "manager_notice"
 	NotifyToken     NotifyEvent = "github_token"
 	NotifySkills    NotifyEvent = "skills_update"
+	NotifyCIFailure NotifyEvent = "ci_failure"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -577,6 +599,7 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyNotice:    true,
 	NotifyToken:     true,
 	NotifySkills:    true,
+	NotifyCIFailure: true,
 }
 
 // Notice is a problem a board check reported. Key identifies the problem

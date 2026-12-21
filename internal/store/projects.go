@@ -7,11 +7,11 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
-const projectCols = `id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks, manager_check_hours, created_at`
+const projectCols = `id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks, manager_check_hours, ci_watch, created_at`
 
 func scanProject(r interface{ Scan(...any) error }) (domain.Project, error) {
 	var p domain.Project
-	err := r.Scan(&p.ID, &p.Name, &p.Repo, &p.DefaultBranch, &p.Agent, &p.Model, &p.Effort, &p.RunTimeoutMinutes, &p.ManagerChecks, &p.ManagerCheckHours, &p.CreatedAt)
+	err := r.Scan(&p.ID, &p.Name, &p.Repo, &p.DefaultBranch, &p.Agent, &p.Model, &p.Effort, &p.RunTimeoutMinutes, &p.ManagerChecks, &p.ManagerCheckHours, &p.CIWatch, &p.CreatedAt)
 	return p, err
 }
 
@@ -25,12 +25,12 @@ func (s *Store) CreateProject(ctx context.Context, p domain.Project) (domain.Pro
 	// that saw a project deleted drops its id, so a new project must not get it.
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO projects(id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks,
-		manager_check_hours, created_at) VALUES(
+		manager_check_hours, ci_watch, created_at) VALUES(
 		MAX(COALESCE((SELECT MAX(id) FROM projects), 0),
 			COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '`+lastProjectIDKey+`'), 0)) + 1,
-		?,?,?,?,?,?,?,?,?,?)`,
+		?,?,?,?,?,?,?,?,?,?,?)`,
 		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ManagerChecks,
-		p.ManagerCheckHours, p.CreatedAt)
+		p.ManagerCheckHours, p.CIWatch, p.CreatedAt)
 	if err != nil {
 		return p, fmt.Errorf("create project: %w", err)
 	}
@@ -69,9 +69,9 @@ func (s *Store) Projects(ctx context.Context) ([]domain.Project, error) {
 func (s *Store) UpdateProject(ctx context.Context, p domain.Project) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE projects SET name=?, repo=?, default_branch=?, agent=?, model=?, effort=?, run_timeout_minutes=?,
-		manager_checks=?, manager_check_hours=? WHERE id=?`,
+		manager_checks=?, manager_check_hours=?, ci_watch=? WHERE id=?`,
 		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ManagerChecks,
-		p.ManagerCheckHours, p.ID)
+		p.ManagerCheckHours, p.CIWatch, p.ID)
 	if err != nil {
 		return fmt.Errorf("update project: %w", err)
 	}

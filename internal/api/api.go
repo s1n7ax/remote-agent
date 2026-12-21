@@ -97,6 +97,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/projects/{id}/tickets", s.createTicket)
 	h("POST /api/projects/{id}/uploads", s.uploadImage)
 	h("GET /api/projects/{id}/github", s.projectGitHub)
+	h("GET /api/projects/{id}/ci-watch", s.ciWorkflows)
+	h("PUT /api/projects/{id}/ci-watch/workflows/{wid}", s.setCIWorkflow)
 	h("POST /api/projects/{id}/pulls/{n}/merge", s.merge)
 	h("GET /api/projects/{id}/schedules", s.listSchedules)
 	h("POST /api/projects/{id}/schedules", s.createSchedule)

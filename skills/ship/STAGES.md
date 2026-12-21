@@ -46,6 +46,7 @@ You cannot reach the user except through the app's MCP tools. Report the stage's
 - prototypes: no                            [or: yes, <count|2–3>]
 - critical: no                              [or: yes]
 - review effort: medium                     [or the ticket's level]
+[- questions: only when stuck               (CI-failure tickets)]
 [- update from base: yes — <#A, …> merged after this branch was cut; merge origin/<baseBranch> into the goal branch first]
 [- resumed: <reason: follow_up answered | retry after failure | account switch | user resume>]
 
@@ -53,6 +54,12 @@ You cannot reach the user except through the app's MCP tools. Report the stage's
 
 Your previous run of this stage stopped before it finished: <the run's error>.
 Continue the stage from where it stopped; do not redo work the checkout and .ship/<goal>/ already show.]
+
+[## CI failure
+
+CI watch opened this ticket, with no agent involved, because a GitHub Actions workflow failed on the base branch. … Never submit a `requirement` or `design` round; the app refuses them. … Submit a `follow_up` round only when you are truly stuck …
+<design: write the requirement from the failure, submit_requirement and submit_decisions (no Pending section), end with stage_done>
+<build: there is no round 2; the requirement and the decisions are confirmed as they are>]
 
 [## Linked tickets
 
@@ -130,6 +137,8 @@ Answers list visible questions only, in tree order; a hidden question's answer i
 
 `## Change requests` is sent to `fix` and `verify` runs of a ticket the user sent back from In review with Request changes, listing every one of them. They come only from the app, never from comments on the PR (ADR 0015). A change request's fix run gets the kind `change_request` and a fresh budget of 2 fix rounds for the red CI or failed verify that may follow it.
 
+`## CI failure` and the `questions: only when stuck` line are sent to every stage of a CI-failure ticket: a ticket CI watch opened for a failed workflow, with the failed run, its failing jobs and the end of each one's log as its idea. It starts at `design` (no explore run), its runs may post only `follow_up` rounds (`submit_questions` refuses `requirement` and `design`), and its design run ends with `stage_done` after `submit_requirement`, which moves it to `ready(build)`. The instructions are in the section itself, so an Agent config repo with an older `ship` skill still works it.
+
 `## Images` is sent to every stage of a ticket that has images, never to a job. Numbers are never reused: after image 2 of 3 is removed the list is 1 and 3. An image added while a run is working reaches the next run only.
 
 ### Variables
@@ -160,6 +169,7 @@ A run ends with its turn: the app starts Claude runs with background tasks disab
 | --------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `explore` | `submit_questions` (`purpose: requirement`), or none                                     | questions → `needs_input`, then `ready(design)`; none → `ready(design)`              |
 | `design`  | `submit_requirement`, `submit_decisions`, `submit_questions` (`purpose: design`); with prototypes also `upload_artifact`, `submit_prototypes`, `start_preview` | `needs_input`, then `ready(build)` |
+| `design` (CI-failure ticket) | `submit_requirement`, `submit_decisions`, `stage_done`; no round        | `ready(build)`                                                                        |
 | `build`   | `push_branch`, `open_pr(draft: true)` (or `update_pr` when resumed)                     | `waiting` (CI, stage `ci`)                                                           |
 | `ci`      | no run: the app polls until every check finished                                         | any check failed → `ready(fix)`; all green → `ready(verify)`                         |
 | `fix`     | `push_branch`                                                                           | `waiting` (CI); after 2 fix rounds still red → `failed`                              |

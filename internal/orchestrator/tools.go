@@ -149,6 +149,9 @@ func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tre
 	stage := ar.ticket.Stage
 	switch purpose {
 	case domain.PurposeRequirement, domain.PurposeDesign:
+		if ar.ticket.FromCIWatch() {
+			return 0, invalid("this is a CI-failure ticket: it gets no requirement or design round. Decide with your own recommended answers; submit a follow_up round only when you are truly stuck")
+		}
 		stage = nextStage(stage)
 	case domain.PurposeFollowUp:
 	default:
@@ -183,13 +186,17 @@ func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, m
 	}
 	t, err := o.mutate(ctx, ar.ticket.ID, func(t *domain.Ticket) {
 		t.Requirement = markdown
-		if title := requirementTitle(markdown); title != "" {
+		// A CI-failure ticket keeps its workflow's name as its title.
+		if title := requirementTitle(markdown); title != "" && !t.FromCIWatch() {
 			t.Title = title
 		}
 	})
 	if err != nil {
 		return err
 	}
+	ar.mu.Lock()
+	ar.requirement = true
+	ar.mu.Unlock()
 	o.syncIssue(ctx, t)
 	return nil
 }

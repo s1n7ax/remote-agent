@@ -521,6 +521,24 @@ func (t *Tokens) FailedLogs(ctx context.Context, repo string, c orchestrator.Che
 	return
 }
 
+// Workflows implements orchestrator.GitHub.
+func (t *Tokens) Workflows(ctx context.Context, repo string) (ws []orchestrator.Workflow, err error) {
+	err = t.Do(ctx, repo, func(g *GitHub) (err error) { ws, err = g.Workflows(ctx, repo); return })
+	return
+}
+
+// WorkflowRuns implements orchestrator.GitHub.
+func (t *Tokens) WorkflowRuns(ctx context.Context, repo string, workflowID int64, branch, event string, n int) (rs []orchestrator.WorkflowRun, err error) {
+	err = t.Do(ctx, repo, func(g *GitHub) (err error) { rs, err = g.WorkflowRuns(ctx, repo, workflowID, branch, event, n); return })
+	return
+}
+
+// RunJobs implements orchestrator.GitHub.
+func (t *Tokens) RunJobs(ctx context.Context, repo string, runID int64) (js []orchestrator.WorkflowJob, err error) {
+	err = t.Do(ctx, repo, func(g *GitHub) (err error) { js, err = g.RunJobs(ctx, repo, runID); return })
+	return
+}
+
 // Clone implements orchestrator.GitHub.
 func (t *Tokens) Clone(ctx context.Context, repo, dir string) error {
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.Clone(ctx, repo, dir) })

@@ -10,7 +10,8 @@
   import ProofViewer, { type At } from './ProofViewer.svelte';
   import ScreenshotViewer from './ScreenshotViewer.svelte';
 
-  // children render right under the verdict (the ticket's Merge… control).
+  // children render after the report (the ticket's Merge… bar, which pins
+  // itself to the bottom of the screen while the report scrolls under it).
   // files: the stored records of the proof's files, which name them.
   let { proof, files, children }: { proof: Proof | null | undefined; files?: Artifact[]; children?: Snippet } = $props();
   // A report with the per-test layout shows one card per test; any other
@@ -74,7 +75,6 @@
       <span class="v">{proof.verdict === 'PASS' ? 'Passed' : proof.verdict === 'FAIL' ? 'Failed' : proof.verdict}</span>
       <span class="small">Verified {clock(proof.createdAt)}</span>
     </div>
-    {@render children?.()}
     {#if layout}
       {#if layout.head}
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
@@ -113,6 +113,7 @@
         </ul>
       </section>
     {/if}
+    {@render children?.()}
   </div>
   {#if layout}
     <ProofViewer tests={layout.tests} bind:open={opened} />

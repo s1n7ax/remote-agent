@@ -350,7 +350,14 @@ func (ar *activeRun) missingOutcome() string {
 		}
 		return "a verdict (submit_proof)"
 	case domain.StageDesign:
-		return "the design round (submit_questions)"
+		if !ar.ticket.FromCIWatch() {
+			return "the design round (submit_questions)"
+		}
+		// A CI-failure ticket's design asks nothing: it submits the
+		// requirement and ends, and the build follows.
+		if !ar.requirement && ar.ticket.Requirement == "" {
+			return "the requirement (submit_requirement, then stage_done)"
+		}
 	}
 	if ar.stageDone {
 		return ""

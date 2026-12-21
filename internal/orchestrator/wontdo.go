@@ -21,10 +21,22 @@ const wontDoMarker = "<!-- remote-agent:wont-do -->"
 // ticket it still watches. GitHub failures do not undo it; the status note
 // says what could not be closed.
 func (o *Orchestrator) WontDo(ctx context.Context, id int64, reason string) (domain.Ticket, error) {
+	return o.wontDo(ctx, id, reason, nil)
+}
+
+// wontDo is WontDo with a guard: when guard is set, it decides on the
+// ticket's current row, under tmu, and an error it returns leaves the
+// ticket as it is and is returned.
+func (o *Orchestrator) wontDo(ctx context.Context, id int64, reason string, guard func(*domain.Ticket) error) (domain.Ticket, error) {
 	reason = strings.TrimSpace(reason)
 	t, err := o.update(ctx, id, func(t *domain.Ticket) error {
 		if t.Status == domain.StatusDone {
 			return invalid("ticket is done; only a ticket that is not done can be closed as won't do")
+		}
+		if guard != nil {
+			if err := guard(t); err != nil {
+				return err
+			}
 		}
 		now := o.now()
 		t.Status = domain.StatusDone

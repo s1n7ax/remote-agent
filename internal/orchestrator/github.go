@@ -37,6 +37,34 @@ type Issue struct {
 	Author string   `json:"author"`
 }
 
+// Workflow is one GitHub Actions workflow of a repository.
+type Workflow struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+	// State is active, or why the workflow does not run (disabled_manually,
+	// disabled_inactivity, …).
+	State string `json:"state"`
+	URL   string `json:"url"`
+}
+
+// WorkflowRun is one finished run of a workflow.
+type WorkflowRun struct {
+	ID         int64  `json:"id"`
+	Event      string `json:"event"`
+	Conclusion string `json:"conclusion"`
+	HeadSHA    string `json:"headSha"`
+	URL        string `json:"url"`
+}
+
+// WorkflowJob is one job of a workflow run.
+type WorkflowJob struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Conclusion string `json:"conclusion"`
+	URL        string `json:"url"`
+}
+
 // GitHub is the part of the GitHub client the orchestrator uses. Agents never
 // see it; they reach it only through the app MCP tools.
 type GitHub interface {
@@ -64,6 +92,14 @@ type GitHub interface {
 	ListPulls(ctx context.Context, repo string) ([]PullState, error)
 	Pull(ctx context.Context, repo string, number int) (PullState, error)
 	FailedLogs(ctx context.Context, repo string, check Check) (string, error)
+	// Workflows lists the repository's GitHub Actions workflows.
+	Workflows(ctx context.Context, repo string) ([]Workflow, error)
+	// WorkflowRuns lists up to n finished runs of a workflow on branch,
+	// the newest first; a non-empty event keeps only the runs it started.
+	WorkflowRuns(ctx context.Context, repo string, workflowID int64, branch, event string, n int) ([]WorkflowRun, error)
+	// RunJobs lists the jobs of a workflow run's latest attempt. A job's id
+	// is its check run id, so FailedLogs reads its log.
+	RunJobs(ctx context.Context, repo string, runID int64) ([]WorkflowJob, error)
 	// Clone clones repo into dir, the app's own clone (repo/).
 	Clone(ctx context.Context, repo, dir string) error
 	// Fetch updates the remote-tracking branches of the app's clone dir
