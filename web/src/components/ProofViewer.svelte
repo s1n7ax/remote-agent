@@ -10,7 +10,7 @@
   import { untrack } from 'svelte';
   import { artifactUrl } from '../lib/api';
   import type { ProofTest } from '../lib/proofTests';
-  import Icon from './Icon.svelte';
+  import FullScreen from './FullScreen.svelte';
   import ZoomStage, { type Rel } from './ZoomStage.svelte';
 
   // The proof's screenshot viewer: Before and After on screen together
@@ -19,7 +19,6 @@
   // zoom. Swiping (not zoomed in) or the arrow keys move to the next pair,
   // across tests. `open` null keeps it closed.
   let { tests, open = $bindable(null) }: { tests: ProofTest[]; open?: At | null } = $props();
-  let dialog = $state<HTMLDialogElement>();
   let chrome = $state(true);
   let mode = $state<'Before' | 'Both' | 'After'>('Both');
   let view = $state<Rel | null>(null);
@@ -53,7 +52,6 @@
       );
       mode = 'Both';
       view = null;
-      chrome = true;
     });
   });
   // A refreshed proof can have fewer pairs than the one the viewer opened on.
@@ -66,12 +64,6 @@
   const showBefore = $derived(!!before && (mode !== 'After' || !after));
   const showAfter = $derived(!!after && (mode !== 'Before' || !before));
   const many = $derived(pair ? Math.max(pair.test.before?.ids.length ?? 0, pair.test.after.ids.length) : 0);
-
-  $effect(() => {
-    if (!dialog) return;
-    if (pair && !dialog.open) dialog.showModal();
-    else if (!pair && dialog.open) dialog.close();
-  });
 
   $effect(() => {
     const mq = matchMedia('(min-aspect-ratio: 1/1)');
@@ -93,14 +85,9 @@
     view = r;
     (from === 'top' ? bottom : top)?.set(r);
   }
-
-  function onkeydown(e: KeyboardEvent): void {
-    if (e.key === 'ArrowRight') go(1);
-    else if (e.key === 'ArrowLeft') go(-1);
-  }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (open = null)} {onkeydown}>
+<FullScreen open={!!pair} bind:chrome caption={pair ? `${pair.test.n}. ${pair.test.title}` : ''} at={idx} count={pairs.length} ongo={go} onclose={() => (open = null)}>
   {#if pair}
     <div class={['halves', { wide, one: !(showBefore && showAfter) }]}>
       {#if showBefore && before}
@@ -116,11 +103,9 @@
         </div>
       {/if}
     </div>
-    {#if chrome}
-      <div class="bar">
-        <span class="cap">{pair.test.n}. {pair.test.title}</span>
-        <button class="icon-btn" type="button" aria-label="Close" onclick={() => (open = null)}><Icon name="close" /></button>
-      </div>
+  {/if}
+  {#snippet foot()}
+    {#if pair}
       <div class="foot">
         {#if before && after}
           <div class="seg">
@@ -131,27 +116,11 @@
         {/if}
         <span class="count">{many > 1 ? `Pair ${pair.k + 1} of ${many} · ` : ''}{idx + 1} / {pairs.length}</span>
       </div>
-      <button class="nav prev" type="button" aria-label="Previous" disabled={idx === 0} onclick={() => go(-1)}><Icon name="back" /></button>
-      <button class="nav next" type="button" aria-label="Next" disabled={idx === pairs.length - 1} onclick={() => go(1)}><Icon name="back" /></button>
     {/if}
-  {/if}
-</dialog>
+  {/snippet}
+</FullScreen>
 
 <style>
-  dialog {
-    border: 0;
-    padding: 0;
-    background: rgb(5 8 12);
-    max-width: 100vw;
-    max-height: 100dvh;
-    width: 100vw;
-    height: 100dvh;
-    overflow: hidden;
-    color: #fff;
-  }
-  dialog::backdrop {
-    background: rgb(5 8 12 / 88%);
-  }
   .halves {
     position: absolute;
     inset: 0;
@@ -198,28 +167,6 @@
   .halves.wide .half + .half .lbl {
     top: calc(64px + env(safe-area-inset-top, 0px));
   }
-  .bar {
-    position: fixed;
-    inset: 0 0 auto 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 8px 14px 14px;
-    padding-top: calc(8px + env(safe-area-inset-top, 0px));
-    background: linear-gradient(rgb(0 0 0 / 80%) 60%, transparent);
-  }
-  .cap {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-  }
-  .bar .icon-btn {
-    color: #fff;
-    background: rgb(255 255 255 / 12%);
-  }
   .foot {
     position: fixed;
     inset: auto 0 0 0;
@@ -254,34 +201,5 @@
   .count {
     font-size: 0.8rem;
     opacity: 0.75;
-  }
-  .nav {
-    display: none;
-    position: fixed;
-    top: 50%;
-    width: 44px;
-    height: 44px;
-    margin-top: -22px;
-    border: 0;
-    border-radius: 22px;
-    background: rgb(0 0 0 / 50%);
-    color: #fff;
-    place-items: center;
-    cursor: pointer;
-  }
-  .nav:disabled {
-    opacity: 0.3;
-  }
-  .prev {
-    left: 12px;
-  }
-  .next {
-    right: 12px;
-    transform: scaleX(-1);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .nav {
-      display: grid;
-    }
   }
 </style>
