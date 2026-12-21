@@ -143,6 +143,8 @@
     min-width: 0;
     background: rgb(5 8 12);
   }
+  /* Before is a white pill and After a blue one, both solid, so each reads
+     over any screenshot. */
   .lbl {
     position: absolute;
     left: 8px;
@@ -151,20 +153,27 @@
     border-radius: 999px;
     font-size: 0.78rem;
     font-weight: 700;
-    background: rgb(0 0 0 / 70%);
+    background: #fff;
+    color: #111;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 50%);
     pointer-events: none;
   }
   .lbl.after {
     background: var(--primary);
+    color: #fff;
   }
-  /* The second half's label sits at its top, clear of the bottom controls. */
-  .half + .half .lbl,
-  .halves.one .lbl {
+  /* Stacked, the labels meet in the middle of the screen: Before at the
+     bottom of the top half, After at the top of the bottom half. */
+  .half + .half .lbl {
     bottom: auto;
     top: 8px;
   }
-  .halves.one .lbl,
-  .halves.wide .half + .half .lbl {
+  /* Side by side (or one alone), each half runs under both bars, so every
+     label sits at the top, just below the caption bar. These selectors
+     outrank the stacked rule above. */
+  .halves.one .half .lbl,
+  .halves.wide .half .lbl {
+    bottom: auto;
     top: calc(64px + env(safe-area-inset-top, 0px));
   }
   .foot {
