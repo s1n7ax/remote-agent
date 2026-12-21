@@ -104,7 +104,7 @@ func (o *Orchestrator) onPull(ctx context.Context, t *domain.Ticket, pr PullStat
 	case fixWatched(*t):
 		// Waiting in fix, only a push that is not the agent's changes
 		// anything: the old failure is dropped and the new head tested.
-		if !pushedByUser(*t, pr.HeadSHA) {
+		if !o.pushedByUser(ctx, *t, pr.HeadSHA) {
 			return false
 		}
 		if err := o.userPushed(ctx, t, pr.HeadSHA); err != nil {

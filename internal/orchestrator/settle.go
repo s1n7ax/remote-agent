@@ -163,7 +163,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		t.Status = domain.StatusFailed
 		t.StatusNote = final.Err.Error()
 		queue(domain.NotifyRunFailed, t, "Run failed: "+final.Err.Error())
-	case missing != "" && ar.run.Stage == domain.StageFix && headKnown && pushedByUser(t, head):
+	case missing != "" && ar.run.Stage == domain.StageFix && headKnown && o.pushedByUser(ctx, t, head):
 		// The fix run ended without pushing, and someone else pushed: their
 		// push is tested instead of continuing the run.
 		if err := o.userPushed(ctx, &t, head); err != nil {
@@ -256,9 +256,14 @@ func (o *Orchestrator) countLoop(ctx context.Context, t *domain.Ticket, stage do
 }
 
 // pushedByUser reports whether a ticket in fix has a PR head other than the
-// one its fix started from (or the agent last pushed).
-func pushedByUser(t domain.Ticket, head string) bool {
-	return t.Stage == domain.StageFix && t.FixHeadSHA != "" && head != "" && head != t.FixHeadSHA
+// one its fix started from (or the agent last pushed). A head that is an
+// ancestor of that one in repo/ is GitHub still reporting the head from
+// before the agent's own push, not a new push.
+func (o *Orchestrator) pushedByUser(ctx context.Context, t domain.Ticket, head string) bool {
+	if t.Stage != domain.StageFix || t.FixHeadSHA == "" || head == "" || head == t.FixHeadSHA {
+		return false
+	}
+	return gitQuiet(ctx, o.repoDir(t.ProjectID), "merge-base", "--is-ancestor", head, t.FixHeadSHA) != nil
 }
 
 // userPushed drops a ticket's fix after a push that is not the agent's:

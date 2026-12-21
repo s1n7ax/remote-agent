@@ -527,3 +527,29 @@ func TestRoundCarriesAPatch(t *testing.T) {
 	}
 	r.Sess.Finish(agent.Event{})
 }
+
+// Right after the agent's own push, GitHub may still report the head from
+// before it: that is not a push by the user, and the fix round stays open.
+func TestStaleHeadAfterAgentPushIsNotAUserPush(t *testing.T) {
+	h := newHarness(t)
+	tk := h.newTicket(domain.Ticket{Stage: domain.StageBuild})
+	n, r := toFixRun(t, h, tk)
+	before, _ := h.gh.Pull(h.ctx, "", n)
+	commit(t, r.Info.Workdir, "feature.txt", "fix\n")
+	if _, err := h.o.ToolPushBranch(h.ctx, r.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.o.ToolSubmitQuestions(h.ctx, r.ID(), reverifyTree(), domain.PurposeFollowUp); err != nil {
+		t.Fatal(err)
+	}
+	h.gh.update(n, func(p *PullState) { p.HeadSHA = before.HeadSHA }) // GitHub lags
+	r.Sess.Finish(agent.Event{})
+	h.waitState(tk.ID, domain.StatusNeedsInput, domain.StageFix)
+	time.Sleep(100 * time.Millisecond) // many CI polls
+	if got := h.ticket(tk.ID); got.Status != domain.StatusNeedsInput || got.Stage != domain.StageFix {
+		t.Fatalf("after a stale head: %s/%s note %q", got.Status, got.Stage, got.StatusNote)
+	}
+	if rd, _ := h.o.OpenRound(h.ctx, tk.ID); rd == nil {
+		t.Fatal("the fix round was cancelled")
+	}
+}

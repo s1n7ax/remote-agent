@@ -351,11 +351,11 @@ func (o *Orchestrator) pushedBeforeFix(ctx context.Context, p domain.Project, t 
 	if err != nil {
 		return false, fmt.Errorf("read PR #%d: %w", t.PR, err)
 	}
-	if !pushedByUser(t, pr.HeadSHA) {
+	if !o.pushedByUser(ctx, t, pr.HeadSHA) {
 		return false, nil
 	}
 	_, err = o.update(ctx, t.ID, func(c *domain.Ticket) error {
-		if !fixWatched(*c) || !pushedByUser(*c, pr.HeadSHA) {
+		if !fixWatched(*c) || !o.pushedByUser(ctx, *c, pr.HeadSHA) {
 			return errUnchanged
 		}
 		return o.userPushed(ctx, c, pr.HeadSHA)
