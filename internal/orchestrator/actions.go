@@ -488,10 +488,7 @@ func (o *Orchestrator) Reverify(ctx context.Context, id int64) (domain.Ticket, e
 			return invalid("%s", why)
 		}
 		if ar != nil {
-			// settle leaves the ticket where this puts it.
-			ar.mu.Lock()
-			ar.reverify = true
-			ar.mu.Unlock()
+			ar.markReverify() // settle leaves the ticket where this puts it
 		}
 		toReverify(t, "re-verify: waiting for CI")
 		return o.cancelOpenRounds(ctx, t.ID)
@@ -503,9 +500,7 @@ func (o *Orchestrator) Reverify(ctx context.Context, id int64) (domain.Ticket, e
 		// A run that was starting meanwhile: startRun leaves a ticket that
 		// moved stage alone and stops the run; settle keeps it at CI.
 		if ar = o.activeFor(id); ar != nil {
-			ar.mu.Lock()
-			ar.reverify = true
-			ar.mu.Unlock()
+			ar.markReverify()
 		}
 	}
 	if ar != nil {

@@ -94,6 +94,14 @@ type activeRun struct {
 	chatgpt *chatgptAuth
 }
 
+// markReverify tells settle that the ticket moved on to CI while the run
+// was being stopped, so it is not parked in the backlog.
+func (ar *activeRun) markReverify() {
+	ar.mu.Lock()
+	ar.reverify = true
+	ar.mu.Unlock()
+}
+
 // usesBrowser reports whether a stage may drive a browser (and so takes the
 // single browser slot and gets the browser MCP servers).
 func usesBrowser(t domain.Ticket) bool {
@@ -287,9 +295,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		}
 		if c.Kind == domain.KindTicket && c.Stage != t.Stage {
 			// Re-verify or a push moved it on while the run was starting.
-			ar.mu.Lock()
-			ar.reverify = true
-			ar.mu.Unlock()
+			ar.markReverify()
 			return errUnchanged
 		}
 		c.Status = domain.StatusWorking
