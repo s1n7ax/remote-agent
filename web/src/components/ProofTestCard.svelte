@@ -49,7 +49,7 @@
       {#each sides as x (x.name)}
         <div class="side">
           <div class={['lbl', x.name.toLowerCase()]}>{x.name}</div>
-          {#each x.side.ids as id, k (id)}
+          {#each x.side.ids as id, k (k)}
             {#if broken.includes(id)}
               <span class="shot-missing">Screenshot unavailable</span>
             {:else}
@@ -108,6 +108,8 @@
     color: inherit;
     font: inherit;
     text-align: left;
+  }
+  button.title {
     cursor: pointer;
   }
   .t {

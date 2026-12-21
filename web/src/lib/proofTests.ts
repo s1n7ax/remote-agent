@@ -111,6 +111,13 @@ function sides(table: Tokens.Table): { before: Side | null; after: Side } | null
   };
 }
 
+/** The index of the first block after tokens[i], skipping blank lines. */
+function nextBlock(tokens: Token[], i: number): number {
+  let j = i + 1;
+  while (tokens[j]?.type === 'space') j++;
+  return j;
+}
+
 /** The summary table at the top of a report (`| # | Test | Verdict |`): every test card already shows it. */
 function isSummary(t: Token): boolean {
   return t.type === 'table' && plain((t as Tokens.Table).header[0]?.tokens).trim() === '#';
@@ -161,13 +168,12 @@ export function proofLayout(md: string | undefined): ProofLayout | null {
     }
     const c = cur;
     const lbl = label(tok);
-    const next = tokens.slice(i + 1).find((t) => t.type !== 'space');
     const table = tok.type === 'table' ? sides(tok as Tokens.Table) : null;
     if (/^(why|what happened):$/i.test(lbl) && !c.t.why) c.t.why = blocks([tok]);
     else if (tok.type === 'list' && (tok as Tokens.List).ordered && !c.t.steps) c.t.steps = blocks([tok]);
-    else if (/\(text\):$/i.test(lbl) && next?.type === 'code') {
-      c.dumps.push(tok, next);
-      i = tokens.indexOf(next);
+    else if (/\(text\):$/i.test(lbl) && tokens[nextBlock(tokens, i)]?.type === 'code') {
+      i = nextBlock(tokens, i);
+      c.dumps.push(tok, tokens[i]);
     } else if (table) Object.assign(c.t, table);
     else c.other.push(tok);
   }

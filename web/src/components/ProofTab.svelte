@@ -80,8 +80,9 @@
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->
         <section class="panel md head small">{@html renderMarkdown(layout.head)}</section>
       {/if}
-      {#each layout.tests as t (t.n)}
-        <ProofTestCard test={t} open={(k) => (opened = { test: t.n, k })} />
+      <!-- Keyed by place: an older report can repeat a test's number. -->
+      {#each layout.tests as t, i (i)}
+        <ProofTestCard test={t} open={(k) => (opened = { test: i, k })} />
       {/each}
       {#if layout.tail}
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by DOMPurify -->

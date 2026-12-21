@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  /** A screenshot pair to open the viewer at: the test's number, and the screenshot's place on its side. */
+  /** A screenshot pair to open the viewer at: the test's place in the report, and the screenshot's place on its side. */
   export interface At {
     test: number;
     k: number;
@@ -30,12 +30,14 @@
   /** One screen of the viewer: a test and the k-th screenshot of each of its sides. */
   interface Pair {
     test: ProofTest;
+    /** The test's place in the report. */
+    t: number;
     k: number;
   }
   const pairs = $derived(
-    tests.flatMap((test) => {
+    tests.flatMap((test, t) => {
       const n = Math.max(test.before?.ids.length ?? 0, test.after.ids.length);
-      return Array.from({ length: n }, (_, k): Pair => ({ test, k }));
+      return Array.from({ length: n }, (_, k): Pair => ({ test, t, k }));
     }),
   );
   let at = $state(0);
@@ -47,7 +49,7 @@
     untrack(() => {
       at = Math.max(
         0,
-        pairs.findIndex((p) => p.test.n === o.test && p.k === o.k),
+        pairs.findIndex((p) => p.t === o.test && p.k === o.k),
       );
       mode = 'Both';
       view = null;
