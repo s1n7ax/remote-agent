@@ -626,6 +626,55 @@ test('on a phone, the live markdown editor keeps the typed text in order', async
   expect((await request.delete(`/api/tickets/${id}`, { headers })).ok()).toBeTruthy();
 });
 
+test('on a phone, an empty markdown box with a wrapping placeholder has one one-line caret', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const box = page.getByRole('dialog', { name: 'New ticket' }).getByRole('textbox', { name: 'Rough idea' });
+  const placeholder = box.locator('.cm-placeholder');
+  await box.tap();
+  await expect(placeholder).toHaveText('What should change, and why? The agent will ask what it needs. Markdown works.');
+  // The browser draws its own caret as tall as the box beside it. Laid out
+  // inline, the wrapped placeholder is one fragment per line, so the caret
+  // beside its first fragment is one line tall; as an inline-block it was one
+  // tall box, and the caret ran through every line of it.
+  const layout = await placeholder.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const rects = [...el.getClientRects()].map((r) => ({ left: r.left, top: r.top, height: r.height }));
+    return { display: style.display, color: style.color, muted: style.getPropertyValue('--muted'), rects, line: parseFloat(getComputedStyle(el.closest('.cm-line')!).lineHeight) };
+  });
+  expect(layout.display).toBe('inline');
+  expect(layout.rects.length).toBeGreaterThan(1);
+  for (const r of layout.rects) expect(r.height).toBeLessThan(layout.line * 1.5);
+  // Its colour is still the muted ink.
+  const muted = await page.evaluate((v) => {
+    const probe = document.createElement('span');
+    probe.style.color = v;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, layout.muted);
+  expect(layout.color).toBe(muted);
+  // Typed text starts where the placeholder (and the caret) was; clearing the
+  // box brings the placeholder back.
+  await page.keyboard.type('Hi');
+  await expect(placeholder).toHaveCount(0);
+  const text = await box.locator('.cm-line').first().evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getClientRects()[0];
+    return { left: r.left, top: r.top };
+  });
+  expect(Math.abs(text.left - layout.rects[0].left)).toBeLessThan(2);
+  expect(Math.abs(text.top - layout.rects[0].top)).toBeLessThan(4);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await expect(placeholder).toBeVisible();
+});
+
 // Runs after the first test, which leaves the "Add a greeting" ticket in Done.
 // Runs after the tests above, which add the e2e/demo project.
 test('a Manager draft is created with Create or Create & start', async ({ page, request }) => {
