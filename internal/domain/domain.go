@@ -152,7 +152,16 @@ type Ticket struct {
 	FixRounds   int        `json:"fixRounds"`
 	// FixTrigger says why the ticket went to fix: ci_failed | conflict |
 	// verify_failed | change_request.
-	FixTrigger  string  `json:"fixTrigger,omitempty"`
+	FixTrigger string `json:"fixTrigger,omitempty"`
+	// FixHeadSHA is the PR head the ticket's current fix started from: a
+	// different head while it waits in fix is a push that is not the
+	// agent's, and sends it back to CI.
+	FixHeadSHA string `json:"fixHeadSha,omitempty"`
+	// LoopStage, LoopHead and LoopRuns are the loop guard's count: how many
+	// runs of LoopStage in a row ended with the PR head at LoopHead.
+	LoopStage   Stage   `json:"loopStage,omitempty"`
+	LoopHead    string  `json:"loopHead,omitempty"`
+	LoopRuns    int     `json:"loopRuns,omitempty"`
 	SpendUSD    float64 `json:"spendUsd"`
 	SpendCapUSD float64 `json:"spendCapUsd"`
 	JobPrompt   string  `json:"jobPrompt,omitempty"`
@@ -271,7 +280,14 @@ type Option struct {
 	Description string   `json:"description,omitempty"`
 	Recommended bool     `json:"recommended,omitempty"`
 	Preview     *Preview `json:"preview,omitempty"`
+	// Action is what choosing the option makes the app do instead of
+	// resuming the round's stage: OptionReverify, or empty.
+	Action string `json:"action,omitempty"`
 }
+
+// OptionReverify is the action of a fix round's "Run verify again" option:
+// the ticket goes back through CI to verify instead of to another fix run.
+const OptionReverify = "reverify"
 
 // Condition decides whether a question is visible. Exactly one of the forms is
 // set: Question+AnyOf, All, Any or Not.
@@ -333,14 +349,17 @@ func (a Answer) Empty() bool { return len(a.OptionIDs) == 0 && a.Text == "" }
 
 // Round is a question tree posted on a ticket plus its answers.
 type Round struct {
-	TicketID    int64             `json:"ticketId"`
-	N           int               `json:"n"`
-	Purpose     Purpose           `json:"purpose"`
-	Stage       Stage             `json:"stage"` // stage to resume when complete
-	Tree        QuestionTree      `json:"tree"`
-	Answers     map[string]Answer `json:"answers"`
-	CompletedAt *time.Time        `json:"completedAt,omitempty"`
-	CreatedAt   time.Time         `json:"createdAt"`
+	TicketID int64             `json:"ticketId"`
+	N        int               `json:"n"`
+	Purpose  Purpose           `json:"purpose"`
+	Stage    Stage             `json:"stage"` // stage to resume when complete
+	Tree     QuestionTree      `json:"tree"`
+	Answers  map[string]Answer `json:"answers"`
+	// Files are artifact ids the agent attached to the round (a workflow
+	// patch), shown as download links above its questions.
+	Files       []string   `json:"files,omitempty"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // RunStatus is a run's lifecycle state.

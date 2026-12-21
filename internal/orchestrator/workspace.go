@@ -307,17 +307,67 @@ func (o *Orchestrator) importBranch(ctx context.Context, projectID int64, src, b
 // CI may run with a token that can write to the repository.
 var protectedPaths = []string{".github/"}
 
-// checkChangedPaths refuses ref (in repo/, trusted) when it changes a
-// protected path relative to its merge base with the default branch.
+// checkChangedPaths refuses ref (in repo/, trusted) when the agent's
+// commits change a protected path (ADR 0019). With the branch on GitHub
+// (refs/remotes/origin/<branch>, just fetched), a protected path is the
+// agent's change when it differs between that head and ref, unless ref
+// takes it as the default branch has it and the default branch changed it
+// since the branch's base: that came in with a merge. The user's own
+// commits on the branch are thus left alone, and undoing or editing them
+// is refused. With no branch on GitHub yet, every protected path ref
+// changes from its merge base with the default branch is refused.
 func checkChangedPaths(ctx context.Context, repo, ref, defaultBranch, branch string) error {
-	base, err := gitOutput(ctx, repo, "merge-base", "refs/remotes/origin/"+defaultBranch, ref)
+	main := "refs/remotes/origin/" + defaultBranch
+	remote := "refs/remotes/origin/" + branch
+	base, err := gitOutput(ctx, repo, "merge-base", main, ref)
 	if err != nil {
 		return invalid("refusing to push %q: it shares no history with %q", branch, defaultBranch)
 	}
-	out, err := gitOutput(ctx, repo, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
-		strings.TrimSpace(base), ref, "--")
+	from, restore := strings.TrimSpace(base), defaultBranch
+	onGitHub := gitQuiet(ctx, repo, "rev-parse", "--verify", "--quiet", remote+"^{commit}") == nil
+	if onGitHub {
+		from, restore = remote, "origin/"+branch
+	}
+	changed, err := protectedChanges(ctx, repo, from, ref)
 	if err != nil {
 		return fmt.Errorf("list the paths %s changes: %w", branch, err)
+	}
+	var hit []string
+	var oldBase string
+	if onGitHub && len(changed) > 0 {
+		if out, err := gitOutput(ctx, repo, "merge-base", main, remote); err == nil {
+			oldBase = strings.TrimSpace(out)
+		}
+	}
+	for _, p := range changed {
+		if oldBase != "" {
+			got, onMain := blobAt(ctx, repo, ref, p), blobAt(ctx, repo, main, p)
+			if got == onMain && onMain != blobAt(ctx, repo, oldBase, p) {
+				continue // merged in from the default branch
+			}
+		}
+		hit = append(hit, p)
+	}
+	if len(hit) == 0 {
+		return nil
+	}
+	if len(hit) > 5 {
+		hit = append(hit[:5], "…")
+	}
+	return invalid("refusing to push %q: it changes %s. Files under .github/ decide what CI runs, so agents may not "+
+		"change them. Undo those changes (restore them from %s) and hand the workflow change to the user as a patch: "+
+		"commit it alone, `git format-patch -1` it into .ship/<goal>/, drop that commit from the branch, push the rest, "+
+		"upload the patch with upload_artifact and attach it to a follow_up round with files",
+		branch, strings.Join(hit, ", "), restore)
+}
+
+// protectedChanges lists the protected paths that differ between two
+// commits of repo.
+func protectedChanges(ctx context.Context, repo, from, to string) ([]string, error) {
+	out, err := gitOutput(ctx, repo, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+		from, to, "--")
+	if err != nil {
+		return nil, err
 	}
 	var hit []string
 	for _, p := range strings.Split(out, "\x00") {
@@ -327,15 +377,17 @@ func checkChangedPaths(ctx context.Context, repo, ref, defaultBranch, branch str
 			}
 		}
 	}
-	if len(hit) == 0 {
-		return nil
+	return hit, nil
+}
+
+// blobAt returns the object id of path at rev in repo, or "" when rev has
+// no such path.
+func blobAt(ctx context.Context, repo, rev, path string) string {
+	out, err := gitOutput(ctx, repo, "rev-parse", "--verify", "--quiet", rev+":"+path)
+	if err != nil {
+		return ""
 	}
-	if len(hit) > 5 {
-		hit = append(hit[:5], "…")
-	}
-	return invalid("refusing to push %q: it changes %s. Files under .github/ decide what CI runs, so agents may not "+
-		"change them. Undo those changes (restore them from %s), and describe the workflow change that is needed in "+
-		"the PR body, or ask the user in a follow_up question, so the user can apply it", branch, strings.Join(hit, ", "), defaultBranch)
+	return strings.TrimSpace(out)
 }
 
 // checkBranchName accepts plain branch names only.

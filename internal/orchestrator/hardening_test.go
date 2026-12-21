@@ -172,7 +172,7 @@ func TestPushRefusesWorkflowChanges(t *testing.T) {
 	commit(t, wd, ".github/workflows/ci.yml", "on: push\njobs: {}\n")
 
 	_, err = h.o.ToolPushBranch(h.ctx, r.ID())
-	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), ".github/workflows/ci.yml") || !strings.Contains(err.Error(), "PR body") {
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), ".github/workflows/ci.yml") || !strings.Contains(err.Error(), "format-patch") {
 		t.Fatalf("push with a workflow change: err = %v", err)
 	}
 	if _, err := h.o.ToolOpenPR(h.ctx, r.ID(), "x", "y", true); !errors.Is(err, ErrInvalid) {

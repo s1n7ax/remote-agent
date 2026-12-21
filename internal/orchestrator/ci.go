@@ -6,16 +6,18 @@ import (
 	"github.com/s1n7ax/remote-agent/internal/domain"
 )
 
-// pollCI checks the PR of every ticket waiting for CI or for review. Waiting
-// costs no tokens: no agent runs until there is something to do.
+// pollCI checks the PR of every ticket waiting for CI or for review, and of
+// every ticket waiting in fix (Ready, or on a round) for a push that is not
+// the agent's. Waiting costs no tokens: no agent runs until there is
+// something to do.
 func (o *Orchestrator) pollCI(ctx context.Context) error {
-	ts, err := o.st.TicketsByStatus(ctx, domain.StatusWaiting, domain.StatusInReview)
+	ts, err := o.st.TicketsByStatus(ctx, domain.StatusWaiting, domain.StatusInReview, domain.StatusReady, domain.StatusNeedsInput)
 	if err != nil {
 		return err
 	}
 	now := o.now()
 	for _, t := range ts {
-		if t.PR == 0 || (t.Status == domain.StatusWaiting && t.Stage != domain.StageCI) {
+		if t.PR == 0 || !(ciWatched(t) || fixWatched(t)) {
 			continue
 		}
 		o.mu.Lock()
@@ -49,6 +51,9 @@ func (o *Orchestrator) pollCI(ctx context.Context) error {
 // or a run may have changed the ticket meanwhile.
 func (o *Orchestrator) applyPull(ctx context.Context, polled domain.Ticket, pr PullState) error {
 	t, changed, err := o.applyPullLocked(ctx, polled, pr)
+	if err == nil && changed && polled.Stage == domain.StageFix && t.Stage == domain.StageCI {
+		o.RecheckCI(t.ID) // a push in fix: its CI may be done already
+	}
 	if err == nil && changed && t.Status == domain.StatusDone && t.Stage == domain.StageMerged {
 		// After tmu is released: deleting gigabytes must not hold up every
 		// other ticket update.
@@ -64,7 +69,7 @@ func (o *Orchestrator) applyPullLocked(ctx context.Context, polled domain.Ticket
 	if err != nil {
 		return t, false, err
 	}
-	if t.PR != polled.PR || !ciWatched(t) {
+	if t.PR != polled.PR || !(ciWatched(t) || fixWatched(t)) {
 		return t, false, nil // moved on while we polled
 	}
 	if o.onPull(ctx, &t, pr) {
@@ -96,6 +101,16 @@ func (o *Orchestrator) onPull(ctx context.Context, t *domain.Ticket, pr PullStat
 		t.Status = domain.StatusFailed
 		t.StatusNote = "the PR was closed without merging"
 		return true
+	case fixWatched(*t):
+		// Waiting in fix, only a push that is not the agent's changes
+		// anything: the old failure is dropped and the new head tested.
+		if !pushedByUser(*t, pr.HeadSHA) {
+			return false
+		}
+		if err := o.userPushed(ctx, t, pr.HeadSHA); err != nil {
+			o.log.Error("cancel rounds after a push", "ticket", t.ID, "err", err)
+		}
+		return true
 	case t.Status == domain.StatusInReview && pr.HeadSHA != t.VerifiedSHA:
 		// Review (and Merge) are for the verified commit only. The new
 		// head is tested once its CI is green.
@@ -104,12 +119,12 @@ func (o *Orchestrator) onPull(ctx context.Context, t *domain.Ticket, pr PullStat
 		t.VerifiedSHA = ""
 		return true
 	case pr.MergeableState == "dirty":
-		toFix(t, fixConflict, "merge conflict with the base branch", notify)
+		toFix(t, fixConflict, "merge conflict with the base branch", pr.HeadSHA, notify)
 		return true
 	case pr.CI == "failure" && !checksPending(pr):
 		// A fix run starts only once every check has finished, so it sees
 		// all of the failures at once.
-		toFix(t, fixCIFailed, "CI failed", notify)
+		toFix(t, fixCIFailed, "CI failed", pr.HeadSHA, notify)
 		return true
 	case pr.CI == "success" || pr.CI == "none":
 		if t.Status == domain.StatusInReview {
@@ -126,6 +141,12 @@ func (o *Orchestrator) onPull(ctx context.Context, t *domain.Ticket, pr PullStat
 		return true
 	}
 	return false // pending
+}
+
+// fixWatched reports whether the CI poller watches t's PR for a push while
+// it waits in fix: Ready for its fix run, or on a fix round.
+func fixWatched(t domain.Ticket) bool {
+	return t.Stage == domain.StageFix && (t.Status == domain.StatusReady || t.Status == domain.StatusNeedsInput)
 }
 
 // checksPending reports whether any check on the PR head is still running.

@@ -434,8 +434,18 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// The files agents attached to rounds (a workflow patch), by id, so a
+	// round can name its download links.
+	roundFiles := map[string]domain.Artifact{}
+	for _, rd := range rounds {
+		for _, aid := range rd.Files {
+			if a, err := s.Store.Artifact(ctx, aid); err == nil {
+				roundFiles[aid] = a
+			}
+		}
+	}
 	out := map[string]any{"ticket": t, "rounds": rounds, "runs": runs, "prototypes": protos, "links": links, "images": images,
-		"changeRequests": changes}
+		"changeRequests": changes, "roundFiles": roundFiles}
 	if d, found, err := s.Store.DraftOf(ctx, id); err != nil {
 		return err
 	} else if found {
@@ -503,6 +513,8 @@ func (s *Server) ticketAction(action string) func(w http.ResponseWriter, r *http
 			_, err = s.Orch.StartTicket(ctx, id)
 		case "retry":
 			_, err = s.Orch.RetryTicket(ctx, id)
+		case "reverify":
+			_, err = s.Orch.Reverify(ctx, id)
 		case "pause":
 			err = s.Orch.Pause(ctx, id)
 		case "resume":
@@ -744,7 +756,11 @@ func (s *Server) artifact(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", mt)
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", a.Name))
+	disposition := "inline"
+	if r.URL.Query().Get("download") == "1" {
+		disposition = "attachment" // a round's file, such as a workflow patch
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, a.Name))
 	http.ServeContent(w, r, a.Name, a.CreatedAt, f)
 	return nil
 }

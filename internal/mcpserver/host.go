@@ -83,9 +83,9 @@ type TicketDraft struct {
 // validated before the host sees them. An error is shown to the agent as the
 // tool's error text, so it should say what to do differently.
 type Host interface {
-	// SubmitQuestions posts a validated question round on the ticket and
-	// returns its round number.
-	SubmitQuestions(ctx context.Context, run Run, purpose domain.Purpose, tree domain.QuestionTree) (round int, err error)
+	// SubmitQuestions posts a validated question round on the ticket, with
+	// files (artifact ids) attached, and returns its round number.
+	SubmitQuestions(ctx context.Context, run Run, purpose domain.Purpose, tree domain.QuestionTree, files []string) (round int, err error)
 	// SubmitRequirement stores the ticket's requirement (markdown).
 	SubmitRequirement(ctx context.Context, run Run, markdown string) error
 	// SubmitDecisions stores the ticket's design decisions (markdown).
@@ -121,6 +121,9 @@ type Host interface {
 	GetTicket(ctx context.Context, run Run) (any, error)
 	// CreateIssue opens an issue in the project.
 	CreateIssue(ctx context.Context, run Run, title, body string) (github.Issue, error)
+	// NothingToFix ends a fix run without a push: the ticket goes back to
+	// CI on the PR's current head.
+	NothingToFix(ctx context.Context, run Run, reason string) error
 	// StageDone ends the run's stage with a summary.
 	StageDone(ctx context.Context, run Run, summary string) error
 

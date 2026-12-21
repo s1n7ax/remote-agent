@@ -30,8 +30,8 @@ type TicketFile struct {
 }
 
 // ticketFiles lists every file the board keeps for ticket tc: the files of
-// every proof, the ticket images, prototype screenshots, round preview
-// images and uploads attached to nothing, in that order. References that
+// every proof, the ticket images, prototype screenshots, round files, round
+// preview images and uploads attached to nothing, in that order. References that
 // resolve to nothing are listed as missing; none of them is an error.
 func (o *Orchestrator) ticketFiles(ctx context.Context, tc TicketContext) ([]TicketFile, error) {
 	arts, err := o.st.TicketArtifacts(ctx, tc.Ticket.ID)
@@ -129,6 +129,9 @@ func (o *Orchestrator) ticketFiles(ctx context.Context, tc TicketContext) ([]Tic
 		}
 	}
 	for _, rd := range tc.Rounds {
+		for _, id := range rd.Files {
+			use(id, fmt.Sprintf("round %d", rd.N), id)
+		}
 		for _, q := range rd.Tree.Questions {
 			for _, op := range q.Options {
 				if op.Preview != nil && op.Preview.Image != "" {

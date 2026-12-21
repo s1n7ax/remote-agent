@@ -28,8 +28,13 @@ func pull(p orchestrator.PullState) github.Pull {
 }
 
 // SubmitQuestions implements mcpserver.Host.
-func (h *Host) SubmitQuestions(ctx context.Context, run mcpserver.Run, purpose domain.Purpose, tree domain.QuestionTree) (int, error) {
-	return h.O.ToolSubmitQuestions(ctx, run.ID, tree, purpose)
+func (h *Host) SubmitQuestions(ctx context.Context, run mcpserver.Run, purpose domain.Purpose, tree domain.QuestionTree, files []string) (int, error) {
+	return h.O.ToolSubmitQuestions(ctx, run.ID, tree, purpose, files...)
+}
+
+// NothingToFix implements mcpserver.Host.
+func (h *Host) NothingToFix(ctx context.Context, run mcpserver.Run, reason string) error {
+	return h.O.ToolNothingToFix(ctx, run.ID, reason)
 }
 
 // SubmitRequirement implements mcpserver.Host.

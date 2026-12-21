@@ -33,6 +33,7 @@ const (
 	ToolStageDone         = "stage_done"
 	ToolGetTicket         = "get_ticket"
 	ToolCreateIssue       = "create_issue"
+	ToolNothingToFix      = "nothing_to_fix"
 
 	// The Manager's tools.
 	ToolBoard  = "board"
@@ -53,7 +54,7 @@ var ToolNames = []string{
 	ToolSubmitQuestions, ToolSubmitRequirement, ToolSubmitDecisions, ToolSubmitPrototypes,
 	ToolStartPreview, ToolSubmitProof, ToolUploadArtifact, ToolPushBranch, ToolOpenPR,
 	ToolUpdatePR, ToolCIStatus, ToolCILogs, ToolGetIssue, ToolComment, ToolListPulls,
-	ToolGetTicket, ToolCreateIssue, ToolStageDone,
+	ToolGetTicket, ToolCreateIssue, ToolNothingToFix, ToolStageDone,
 }
 
 // managerReadTools read the project's board and GitHub and change nothing.
@@ -122,6 +123,10 @@ type (
 	questionsIn struct {
 		Purpose domain.Purpose      `json:"purpose"`
 		Tree    domain.QuestionTree `json:"tree"`
+		Files   []string            `json:"files"`
+	}
+	reasonIn struct {
+		Reason string `json:"reason"`
 	}
 	markdownIn struct {
 		Markdown string `json:"markdown"`
@@ -300,6 +305,15 @@ func (t *tools) defs() []toolDef {
 			}
 			return t.host.CreateIssue(ctx, t.run, in.Title, in.Body)
 		}),
+		define(ToolNothingToFix, descNothingToFix, schemaNothingToFix, false, func(ctx context.Context, in reasonIn) (any, error) {
+			if err := required("reason", in.Reason); err != nil {
+				return nil, err
+			}
+			if err := t.host.NothingToFix(ctx, t.run, strings.TrimSpace(in.Reason)); err != nil {
+				return nil, err
+			}
+			return "recorded: nothing to fix. The ticket goes back to CI on the PR's current head, then to verify. Call stage_done and end your turn.", nil
+		}),
 		define(ToolStageDone, descStageDone, schemaStageDone, false, func(ctx context.Context, in summaryIn) (any, error) {
 			if err := required("summary", in.Summary); err != nil {
 				return nil, err
@@ -371,7 +385,7 @@ func (t *tools) submitQuestions(ctx context.Context, in questionsIn) (any, error
 	if err := questions.Validate(in.Tree); err != nil {
 		return nil, fmt.Errorf("fix the question tree and call submit_questions again: %w", err)
 	}
-	round, err := t.host.SubmitQuestions(ctx, t.run, in.Purpose, in.Tree)
+	round, err := t.host.SubmitQuestions(ctx, t.run, in.Purpose, in.Tree, in.Files)
 	if err != nil {
 		return nil, err
 	}

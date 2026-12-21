@@ -111,6 +111,9 @@ func (v *validator) options(where string, q domain.Question) {
 		if o.Recommended {
 			recommended++
 		}
+		if o.Action != "" && o.Action != domain.OptionReverify {
+			v.addf("%s: option %q: unknown action %q (the only action is %q)", where, o.ID, o.Action, domain.OptionReverify)
+		}
 	}
 	if q.Kind == domain.QuestionSingle && recommended > 1 {
 		v.addf("%s: a single question recommends at most one option", where)

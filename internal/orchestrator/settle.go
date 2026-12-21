@@ -25,6 +25,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	ar.mu.Lock()
 	stop, shutdown, capped, limit, timedOut := ar.stopRequested, ar.shutdown, ar.capped, ar.limit, ar.timedOut
 	questions, prOpened, proof, summary := ar.questions, ar.prOpened, ar.proof, ar.summary
+	nothing, reverify := ar.nothingToFix, ar.reverify
 	missing := ar.missingOutcome()
 	ar.mu.Unlock()
 	if summary == "" {
@@ -65,6 +66,14 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		if !questions && ar.run.Stage == domain.StageVerify && proof != nil && proof.Verdict == "PASS" {
 			verify = o.checkVerified(ctx, ar)
 		}
+	}
+	// The loop guard counts the runs the agent ended; it needs the PR head
+	// at the run's end, as does a fix run that ended without pushing.
+	counted := !shutdown && !stop && limit == nil && !signInLost && capped == "" && loopWatched(ar.run.Stage)
+	var head string
+	headKnown := false
+	if counted {
+		head, headKnown = o.prHead(ctx, ar)
 	}
 	if askCap && !o.rewoundDuring(ctx, ar) {
 		ar.mu.Lock()
@@ -130,6 +139,15 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	case shutdown:
 		t.Status = domain.StatusReady
 		t.StatusNote = "will resume after the restart"
+	case stop && reverify:
+		// Re-verify stopped the run and moved the ticket on already; a
+		// round the run posted meanwhile goes too.
+		if t.Stage == domain.StageFix || t.Status == domain.StatusWorking {
+			toReverify(&t, "re-verify: waiting for CI")
+		}
+		if err := o.cancelOpenRounds(ctx, t.ID); err != nil {
+			o.log.Error("settle: cancel rounds after re-verify", "err", err)
+		}
 	case stop:
 		t.Status = domain.StatusBacklog
 		t.StatusNote = "stopped"
@@ -145,6 +163,12 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		t.Status = domain.StatusFailed
 		t.StatusNote = final.Err.Error()
 		queue(domain.NotifyRunFailed, t, "Run failed: "+final.Err.Error())
+	case missing != "" && ar.run.Stage == domain.StageFix && headKnown && pushedByUser(t, head):
+		// The fix run ended without pushing, and someone else pushed: their
+		// push is tested instead of continuing the run.
+		if err := o.userPushed(ctx, &t, head); err != nil {
+			o.log.Error("settle: cancel rounds after a push", "err", err)
+		}
 	case missing != "":
 		// The agent stopped without its stage's outcome: continue its
 		// conversation once, then give up and show where it stopped.
@@ -160,11 +184,92 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 			t.StatusNote = "continuing: " + unfinished
 		}
 	default:
-		o.advance(ctx, &t, questions, prOpened, proof, ar.startSHA, verify, queue)
+		o.advance(ctx, &t, questions, prOpened, proof, ar.startSHA, nothing, verify, queue)
+	}
+	if counted && headKnown {
+		o.countLoop(ctx, &t, ar.run.Stage, head, queue)
 	}
 	if err := o.save(ctx, &t); err != nil {
 		o.log.Error("settle: save ticket", "err", err)
 	}
+	if t.Stage == domain.StageCI && t.Status == domain.StatusWaiting {
+		id := t.ID
+		outbox = append(outbox, func() { o.RecheckCI(id) })
+	}
+}
+
+// maxLoopRuns is how many runs of one stage in a row may end with no new
+// commit on the PR before the loop guard fails the ticket.
+const maxLoopRuns = 4
+
+// loopWatched reports whether the loop guard counts a stage's runs: the
+// stages that work on the PR.
+func loopWatched(s domain.Stage) bool {
+	return s == domain.StageBuild || s == domain.StageFix || s == domain.StageVerify
+}
+
+// prHead reads the head of a ticket's PR at the end of its run; "" (and
+// true) while it has no PR. ok is false when GitHub could not tell.
+func (o *Orchestrator) prHead(ctx context.Context, ar *activeRun) (head string, ok bool) {
+	t, err := o.st.Ticket(ctx, ar.ticket.ID)
+	if err != nil {
+		return "", false
+	}
+	if t.PR == 0 {
+		return "", true
+	}
+	pr, err := o.gh.Pull(ctx, ar.project.Repo, t.PR)
+	if err != nil {
+		o.log.Warn("settle: read PR head", "ticket", t.ID, "err", err)
+		return "", false
+	}
+	return pr.HeadSHA, true
+}
+
+// countLoop counts a run of stage that the agent ended with the PR head at
+// head, and fails the ticket once maxLoopRuns runs in a row ended with no
+// new commit while it stays at that stage. The count starts again when the
+// head changes and when the ticket moves to another stage.
+func (o *Orchestrator) countLoop(ctx context.Context, t *domain.Ticket, stage domain.Stage, head string, notify notifyFunc) {
+	if t.Stage != stage {
+		t.LoopStage, t.LoopHead, t.LoopRuns = "", "", 0
+		return
+	}
+	if t.LoopStage == stage && t.LoopHead == head {
+		t.LoopRuns++
+	} else {
+		t.LoopStage, t.LoopHead, t.LoopRuns = stage, head, 1
+	}
+	if t.LoopRuns < maxLoopRuns || t.Status == domain.StatusFailed || t.Status == domain.StatusDone {
+		return
+	}
+	at := "no pull request yet"
+	if head != "" {
+		at = "head " + shortSHA(head)
+	}
+	t.Status = domain.StatusFailed
+	t.StatusNote = fmt.Sprintf("%d %s runs in a row with no new commit on the PR (%s)", t.LoopRuns, stage, at)
+	if err := o.cancelOpenRounds(ctx, t.ID); err != nil {
+		o.log.Error("loop guard: cancel rounds", "ticket", t.ID, "err", err)
+	}
+	notify(domain.NotifyRunFailed, *t, "Stopped by the loop guard: "+t.StatusNote)
+}
+
+// pushedByUser reports whether a ticket in fix has a PR head other than the
+// one its fix started from (or the agent last pushed).
+func pushedByUser(t domain.Ticket, head string) bool {
+	return t.Stage == domain.StageFix && t.FixHeadSHA != "" && head != "" && head != t.FixHeadSHA
+}
+
+// userPushed drops a ticket's fix after a push that is not the agent's:
+// its open rounds are cancelled and it waits for CI on the new head. The
+// fix-round count is kept. The caller holds tmu.
+func (o *Orchestrator) userPushed(ctx context.Context, t *domain.Ticket, head string) error {
+	t.Stage, t.Status = domain.StageCI, domain.StatusWaiting
+	t.StatusNote = fmt.Sprintf("you pushed %s; waiting for CI on it", shortSHA(head))
+	t.FixHeadSHA = ""
+	t.StartAt, t.WaitUntil = nil, nil
+	return o.cancelOpenRounds(ctx, t.ID)
 }
 
 // rewoundDuring reports whether the ticket of a run that is ending was
@@ -197,7 +302,7 @@ func (o *Orchestrator) afterLimit(ctx context.Context, t *domain.Ticket, run dom
 // advance moves a ticket past a stage that succeeded. startSHA and verify
 // are the commit a verify run tested and what GitHub said at its end.
 func (o *Orchestrator) advance(ctx context.Context, t *domain.Ticket, questions, prOpened bool, proof *domain.Proof,
-	startSHA string, verify verifyResult, notify notifyFunc) {
+	startSHA, nothing string, verify verifyResult, notify notifyFunc) {
 	if questions {
 		// The run posted a round. If the user already answered it while the
 		// run was finishing, roundCompleted has queued the next stage: keep
@@ -221,6 +326,10 @@ func (o *Orchestrator) advance(ctx context.Context, t *domain.Ticket, questions,
 		}
 		t.Stage, t.Status = domain.StageCI, domain.StatusWaiting
 		t.StatusNote = "waiting for CI"
+		if nothing != "" {
+			// No push: CI and verify run again on the PR's current head.
+			t.StatusNote = "nothing to fix: " + nothing
+		}
 	case domain.StageVerify:
 		switch {
 		case proof == nil:
@@ -229,7 +338,7 @@ func (o *Orchestrator) advance(ctx context.Context, t *domain.Ticket, questions,
 		case proof.Verdict == "PASS":
 			markReady(t, startSHA, verify, notify)
 		default:
-			toFix(t, fixVerifyFailed, "verification failed", notify)
+			toFix(t, fixVerifyFailed, "verification failed", startSHA, notify)
 		}
 	case domain.StageJob:
 		t.Status = domain.StatusDone
@@ -251,7 +360,8 @@ const (
 )
 
 // toFix sends a ticket to a fix run, or fails it when it is out of rounds.
-func toFix(t *domain.Ticket, trigger, why string, notify notifyFunc) {
+// head is the PR head the fix starts from.
+func toFix(t *domain.Ticket, trigger, why, head string, notify notifyFunc) {
 	if t.FixRounds >= maxFixRounds {
 		t.Status = domain.StatusFailed
 		t.StatusNote = fmt.Sprintf("%s after %d fix rounds", why, t.FixRounds)
@@ -260,6 +370,7 @@ func toFix(t *domain.Ticket, trigger, why string, notify notifyFunc) {
 	}
 	t.FixRounds++
 	t.FixTrigger = trigger
+	t.FixHeadSHA = head
 	t.Stage, t.Status = domain.StageFix, domain.StatusReady
 	t.StatusNote = why
 }
@@ -340,10 +451,10 @@ func (ar *activeRun) missingOutcome() string {
 		}
 		return "opening the pull request (push_branch, then open_pr)"
 	case domain.StageFix:
-		if ar.pushed {
+		if ar.pushed || ar.nothingToFix != "" {
 			return ""
 		}
-		return "pushing the fix (push_branch)"
+		return "pushing the fix (push_branch), or nothing_to_fix with a reason"
 	case domain.StageVerify:
 		if ar.proof != nil {
 			return ""

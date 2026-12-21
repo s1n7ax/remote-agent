@@ -68,6 +68,8 @@ func (o *Orchestrator) requestChangesLocked(ctx context.Context, id int64, note 
 	t.Stage, t.Status = domain.StageFix, domain.StatusReady
 	t.FixTrigger = fixChangeRequest
 	t.FixRounds = 0 // a fresh budget; this request's own fix run spends none
+	// In review, the PR head is the verified commit.
+	t.FixHeadSHA = t.VerifiedSHA
 	t.VerifiedSHA = ""
 	t.StartAt, t.WaitUntil = nil, nil
 	t.StatusNote = "changes requested"
