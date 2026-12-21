@@ -5,6 +5,7 @@
   import { buildStarted, canRewind, rewindLoss } from '../lib/rewind';
   import type { Round, Ticket, TicketDetail } from '../lib/types';
   import QuestionField from './QuestionField.svelte';
+  import RoundFiles from './RoundFiles.svelte';
   import RoundForm from './RoundForm.svelte';
   import Sheet from './Sheet.svelte';
 
@@ -54,7 +55,7 @@
 
 <div class="qtab">
   {#each open as r (r.n)}
-    <RoundForm round={r} onsaved={saved} />
+    <RoundForm round={r} files={detail.roundFiles} onsaved={saved} />
   {/each}
 
   {#if !rounds.length}
@@ -72,6 +73,7 @@
         <span class="badge ok">Complete</span>
       </summary>
       <div class="past-body">
+        <RoundFiles round={r} records={detail.roundFiles} />
         {#each r.tree.questions.filter((q) => vis.get(q.id)) as q (q.id)}
           <QuestionField {q} answer={r.answers[q.id]} readonly onanswer={() => {}} />
         {/each}

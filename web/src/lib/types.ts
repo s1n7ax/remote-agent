@@ -100,6 +100,12 @@ export interface Ticket {
   origin?: 'ci_watch';
   /** The GitHub Actions workflow a CI-failure ticket was opened for. */
   ciWorkflowId?: number;
+  /** The PR head the current fix started from. */
+  fixHeadSha?: string;
+  /** The loop guard's count: runs of loopStage in a row with the PR head at loopHead. */
+  loopStage?: Stage;
+  loopHead?: string;
+  loopRuns?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -214,6 +220,8 @@ export interface Option {
   description?: string;
   recommended?: boolean;
   preview?: Preview;
+  /** `reverify` on a fix round's "Run verify again" option. */
+  action?: 'reverify';
 }
 
 export interface Condition {
@@ -256,6 +264,8 @@ export interface Round {
   stage: Stage;
   tree: QuestionTree;
   answers: Record<string, Answer>;
+  /** Artifact ids the agent attached (a workflow patch), offered as downloads. */
+  files?: string[];
   completedAt?: string;
   createdAt: string;
 }
@@ -599,6 +609,8 @@ export interface TicketDetail {
   proof?: Proof;
   /** The stored records of the proof's files; a file whose record is gone is missing. */
   proofFiles?: Artifact[];
+  /** The stored records of the rounds' files, by artifact id. */
+  roundFiles?: Record<string, Artifact>;
   preview?: PreviewInfo;
   /** The Manager conversation the ticket was drafted in. */
   fromConversation?: number;

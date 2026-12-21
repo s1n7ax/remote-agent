@@ -157,6 +157,7 @@ export const api = {
   resume: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/resume`),
   stop: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/stop`),
   retry: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/retry`),
+  reverify: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/reverify`),
   wontDo: (id: number, reason: string) => call<Ticket>('POST', `/api/tickets/${id}/wont-do`, { reason }),
   /** Sends an In review ticket back to work; images are upload ids (uploadImage). */
   requestChanges: (id: number, note: string, images: string[]) =>
