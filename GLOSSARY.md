@@ -235,6 +235,26 @@ _Avoid_: feedback, review comment (comments on GitHub are never read), revision
 **Verified SHA**:
 The PR head commit that passed final validation; only that commit may reach in review.
 
+**Fix round**:
+One trip of a ticket through the fix stage, counted when the app sends the ticket to fix; a ticket gets 2 before it fails, and Retry or a change request gives it 2 again.
+_Avoid_: fix attempt, retry (Retry is the user's button)
+
+**Nothing to fix**:
+How a fix run ends when the branch already does what is needed: it gives a reason instead of pushing, and the ticket goes back through CI to verify.
+_Avoid_: no-op fix, empty push
+
+**Re-verify**:
+The user's way to send a ticket in fix back through CI to verify on the PR's current head, from a round answer or the ticket's button, without another fix run.
+_Avoid_: rerun verify, recheck, retry (Retry reruns the failed stage)
+
+**Loop guard**:
+The app's rule that fails a ticket after 4 runs of one of build, fix or verify in a row with no new commit on the PR.
+_Avoid_: run limit, retry limit (a run ending unfinished twice is its own rule)
+
+**Workflow patch**:
+A patch file under `.github/` that an agent may not push, which it attaches to a round so the user can download it and apply it themselves.
+_Avoid_: workflow change (alone), handoff file
+
 ## GitHub
 
 **GitHub token**:

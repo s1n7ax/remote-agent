@@ -1,0 +1,5 @@
+# The `.github/` guard judges only the agent's own commits
+
+Agents may never push a change under `.github/`, because those files decide what CI runs and with which token. The guard used to compare the whole branch with its merge base on the default branch, so once the user pushed their own `.github/` commit to a ticket's branch, every later agent push was refused and the ticket could not finish its fix stage. The guard now refuses a push only when a file under `.github/` in the pushed commit differs from the same file at the branch's head on GitHub at the time of the push, among the files the branch changes from its merge base. A file the user changed is therefore allowed as long as the agent leaves it exactly as the user left it; undoing, editing, adding or deleting one is still refused. Changes merged in from the default branch are not counted, as before.
+
+Rejected: an exemption by commit author (author fields are written by the agent and prove nothing), and dropping the guard once the user touched `.github/` (it would let the agent change any workflow after one user commit).
