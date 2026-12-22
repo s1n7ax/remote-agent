@@ -10,6 +10,7 @@ self:
 let
   cfg = config.services.remote-agent;
   inherit (lib)
+    literalMD
     mkEnableOption
     mkIf
     mkMerge
@@ -18,6 +19,17 @@ let
     optionalAttrs
     types
     ;
+
+  # Claude Code built from the pinned nixpkgs master manifest (the
+  # nixpkgs-claude flake input) with this nixpkgs' dependencies, used only
+  # while it is newer than the channel's. Once nixos-unstable catches up,
+  # the channel's claude-code is the default again with no change here.
+  claudeManifest = lib.importJSON "${self.inputs.nixpkgs-claude}/pkgs/by-name/cl/claude-code/manifest.zst.json";
+  defaultClaudePackage =
+    if lib.versionOlder pkgs.claude-code.version claudeManifest.version then
+      pkgs.claude-code.override { manifest = claudeManifest; }
+    else
+      pkgs.claude-code;
 
   stateDir = "/var/lib/remote-agent";
   credDir = "/run/credentials/remote-agent.service";
@@ -189,7 +201,12 @@ in
       description = "URL of the prototype preview over Tailscale.";
     };
 
-    claudePackage = mkPackageOption pkgs "claude-code" { };
+    claudePackage = mkOption {
+      type = types.package;
+      default = defaultClaudePackage;
+      defaultText = literalMD "`pkgs.claude-code`, or the `nixpkgs-claude` input's claude-code while it is newer";
+      description = "The claude-code package to use.";
+    };
     piPackage = mkPackageOption pkgs "pi-coding-agent" { };
     bubblewrapPackage = mkPackageOption pkgs "bubblewrap" { };
 

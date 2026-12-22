@@ -3,10 +3,18 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Temporary: a nixpkgs master commit whose Claude Code (2.1.354, the
+    # first with Opus 5.6) is newer than nixos-unstable's. Only its
+    # claude-code manifest is read (nix/module.nix); pinned by rev so the
+    # daily lock update cannot move it. Remove once the channel catches up.
+    nixpkgs-claude = {
+      url = "github:NixOS/nixpkgs/46e76fca58a96583d4a8b513a3a22c7f0c7dbe26";
+      flake = false;
+    };
   };
 
   outputs =
-    { self, nixpkgs }:
+    { self, nixpkgs, ... }:
     let
       inherit (nixpkgs) lib;
       systems = [
