@@ -38,14 +38,19 @@ func (t *Tokens) ownerTokens(ctx context.Context, owner string) ([]domain.GitHub
 }
 
 // lacksPermission reports whether GitHub refused the request because the
-// token lacks a permission: a 403 that lists the permissions the endpoint
-// takes, or that says the resource is not accessible to the token.
+// token lacks a permission: a 403 that says the resource is not accessible
+// to the token, or that lists the permissions the endpoint takes. A 403 for
+// a rate limit is not one, whatever headers it carries.
 func lacksPermission(err error) bool {
 	var ae *github.APIError
 	if !errors.As(err, &ae) || ae.StatusCode != http.StatusForbidden {
 		return false
 	}
-	return ae.AcceptedPermissions != "" || strings.Contains(strings.ToLower(ae.Message), "not accessible by")
+	msg := strings.ToLower(ae.Message)
+	if strings.Contains(msg, "rate limit") {
+		return false
+	}
+	return ae.AcceptedPermissions != "" || strings.Contains(msg, "not accessible by")
 }
 
 // reason is GitHub's own words for a refusal.
@@ -91,6 +96,12 @@ func (t *Tokens) CreateRepo(ctx context.Context, owner, name, description string
 				org = owner
 			}
 			repo, err = c.CreateRepo(ctx, org, github.NewRepo{Name: name, Description: description, Private: private, AutoInit: true})
+			var ae *github.APIError
+			if err != nil && !errors.As(err, &ae) {
+				// No answer: GitHub may have created it all the same.
+				return domain.CreatedRepo{}, fmt.Errorf("GitHub did not answer whether it created the repository %s (%w). "+
+					"If it is on GitHub now, add it with Add project; if not, try again", name, err)
+			}
 		}
 		switch {
 		case github.IsUnauthorized(err):
@@ -112,9 +123,13 @@ func (t *Tokens) CreateRepo(ctx context.Context, owner, name, description string
 	}
 	switch {
 	case len(lacking) > 0:
-		return domain.CreatedRepo{}, fmt.Errorf("%w: GitHub refused to create the repository: the GitHub token %s of %s lacks the Repository creation permission. "+
+		who := "the GitHub token " + lacking[0] + " of " + owner + " lacks"
+		if len(lacking) > 1 {
+			who = "the GitHub tokens " + strings.Join(lacking, ", ") + " of " + owner + " lack"
+		}
+		return domain.CreatedRepo{}, fmt.Errorf("%w: GitHub refused to create the repository: %s the Repository creation permission. "+
 			"Give it Repository creation (read and write) on GitHub, %s; an organization's owner must approve it. GitHub says: %s",
-			orchestrator.ErrInvalid, strings.Join(lacking, ", "), owner, tokenSettingsURL, reason(last))
+			orchestrator.ErrInvalid, who, tokenSettingsURL, reason(last))
 	case last != nil:
 		return domain.CreatedRepo{}, fmt.Errorf("%w: GitHub rejects every token of %s — add a new one in Settings: %s", orchestrator.ErrInvalid, owner, reason(last))
 	}

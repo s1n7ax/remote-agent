@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/s1n7ax/remote-agent/internal/github"
 	"github.com/s1n7ax/remote-agent/internal/orchestrator"
 )
 
@@ -87,7 +89,7 @@ func TestCreateRepoRefusals(t *testing.T) {
 	}
 
 	_, err = tk.CreateRepo(ctx, "me", "demo", "", true)
-	if !errors.Is(err, orchestrator.ErrInvalid) || !strings.Contains(err.Error(), "lacks the Repository creation permission") ||
+	if !errors.Is(err, orchestrator.ErrInvalid) || !strings.Contains(err.Error(), "the GitHub token “me” of me lacks the Repository creation permission") ||
 		!strings.Contains(err.Error(), "Resource not accessible by personal access token") || !strings.Contains(err.Error(), "“me”") {
 		t.Errorf("no permission: err = %v", err)
 	}
@@ -155,5 +157,63 @@ func TestCreateRepoTokenDoesNotReachIt(t *testing.T) {
 	}
 	if got.Repo != "me/demo" || got.Reaches {
 		t.Errorf("created = %+v; want it created and not reached", got)
+	}
+}
+
+// Only a refusal about the token's permissions counts as a missing
+// permission; a rate limit does not, whatever headers it carries.
+func TestLacksPermission(t *testing.T) {
+	const accepted = "administration=write; repository_creation=write"
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&github.APIError{StatusCode: http.StatusForbidden, Message: "Resource not accessible by personal access token", AcceptedPermissions: accepted}, true},
+		{&github.APIError{StatusCode: http.StatusForbidden, Message: "Resource not accessible by integration"}, true},
+		{&github.APIError{StatusCode: http.StatusForbidden, Message: "Forbidden", AcceptedPermissions: accepted}, true},
+		{&github.APIError{StatusCode: http.StatusForbidden, Message: "API rate limit exceeded for user ID 1.", AcceptedPermissions: accepted}, false},
+		{&github.APIError{StatusCode: http.StatusForbidden, Message: "You have exceeded a secondary rate limit.", AcceptedPermissions: accepted}, false},
+		{&github.APIError{StatusCode: http.StatusUnprocessableEntity, Message: "Repository creation failed.", AcceptedPermissions: accepted}, false},
+		{errors.New("connection reset"), false},
+	} {
+		if got := lacksPermission(c.err); got != c.want {
+			t.Errorf("lacksPermission(%v) = %v, want %v", c.err, got, c.want)
+		}
+	}
+}
+
+// When GitHub's answer to the create is lost, the user learns that the
+// repository may exist, and that Add project puts it on the board.
+func TestCreateRepoLostAnswer(t *testing.T) {
+	f := newFakeGH(t)
+	f.addRepo("tok", "me", "notes")
+	f.creators["tok"] = true
+	tk, _ := newTokens(t, f)
+	ctx := context.Background()
+	if _, err := tk.Add(ctx, "", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := tk.CreateRepo(ctx, "me", "lost-answer", "", true)
+	if err == nil || !strings.Contains(err.Error(), "GitHub did not answer whether it created the repository lost-answer") ||
+		!strings.Contains(err.Error(), "add it with Add project") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Several tokens of the owner without the permission are all named.
+func TestCreateRepoNamesEveryTokenLackingIt(t *testing.T) {
+	f := newFakeGH(t)
+	f.addRepo("a-tok", "me", "notes")
+	f.owners["b-tok"] = "me"
+	tk, _ := newTokens(t, f)
+	ctx := context.Background()
+	for _, s := range []string{"a-tok", "b-tok"} {
+		if _, err := tk.Add(ctx, s, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := tk.CreateRepo(ctx, "me", "demo", "", true)
+	if err == nil || !strings.Contains(err.Error(), "the GitHub tokens “a-tok”, “b-tok” of me lack the Repository creation permission") {
+		t.Errorf("err = %v", err)
 	}
 }

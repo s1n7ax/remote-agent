@@ -1349,7 +1349,7 @@ on('POST', '/api/github/repos', (_m, b): NewProjectResult => {
     });
   todo.push({
     title: 'Protect the default branch',
-    detail: 'Require a pull request before merging, and do not let the Actions bot bypass the rule.' + (b.private ? ' Protected branches on a private repository need GitHub Pro or Team.' : ''),
+    detail: 'Require a pull request before merging, and do not let the Actions bot bypass the rule.' + (b.private !== false ? ' Protected branches on a private repository need GitHub Pro or Team.' : ''),
     url: `${page}/settings/branches`,
   });
   if (org)

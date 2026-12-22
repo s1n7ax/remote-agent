@@ -145,6 +145,9 @@ func TestNewProjectListsWhatIsLeft(t *testing.T) {
 	if res.Project.Repo != "Syntxio/web" || res.Project.Agent != domain.AgentClaude {
 		t.Errorf("project = %+v", res.Project)
 	}
+	if got := strings.Join(e.tokens.calls, "\n"); got != `CreateRepo Syntxio web "" private=false` {
+		t.Errorf("token calls = %s", got)
+	}
 	var urls, titles []string
 	for _, s := range res.ToDo {
 		urls, titles = append(urls, s.URL), append(titles, s.Title)
@@ -158,6 +161,18 @@ func TestNewProjectListsWhatIsLeft(t *testing.T) {
 	}
 	if strings.Contains(res.ToDo[1].Detail, "Pro") {
 		t.Errorf("a public repository's branch step mentions the paid plans: %q", res.ToDo[1].Detail)
+	}
+}
+
+// A request that leaves the visibility out creates a private repository.
+func TestNewProjectIsPrivateByDefault(t *testing.T) {
+	e := newNewProjectEnv(t)
+	e.tokens.repo = domain.CreatedRepo{Repo: "me/demo", DefaultBranch: "main", Private: true, Reaches: true}
+	if w := e.do("POST", "/api/github/repos", `{"owner":"me","name":"demo"}`); w.Code != http.StatusCreated {
+		t.Fatalf("POST = %d %s", w.Code, w.Body)
+	}
+	if got := strings.Join(e.tokens.calls, "\n"); got != `CreateRepo me demo "" private=true` {
+		t.Errorf("token calls = %s", got)
 	}
 }
 

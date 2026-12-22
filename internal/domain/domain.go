@@ -512,13 +512,15 @@ type GitHubRepo struct {
 type NewProject struct {
 	// Owner is the GitHub token owner (the user's account or an
 	// organization) the repository is created under.
-	Owner       string    `json:"owner"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Private     bool      `json:"private"`
-	Agent       AgentKind `json:"agent"`
-	Model       string    `json:"model"`
-	Effort      string    `json:"effort"`
+	Owner       string `json:"owner"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Private is true when left out: a repository is private unless the
+	// user asks for a public one.
+	Private *bool     `json:"private"`
+	Agent   AgentKind `json:"agent"`
+	Model   string    `json:"model"`
+	Effort  string    `json:"effort"`
 }
 
 // CreatedRepo is a repository New project created, and what the app learned

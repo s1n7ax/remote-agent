@@ -29,7 +29,8 @@ func (s *Server) newProject(w http.ResponseWriter, r *http.Request) error {
 	// Once GitHub has the repository it must reach the board, even when the
 	// phone drops the request meanwhile.
 	ctx := context.WithoutCancel(r.Context())
-	repo, err := s.Tokens.CreateRepo(ctx, in.Owner, in.Name, in.Description, in.Private)
+	private := in.Private == nil || *in.Private
+	repo, err := s.Tokens.CreateRepo(ctx, in.Owner, in.Name, in.Description, private)
 	if err != nil {
 		return err
 	}

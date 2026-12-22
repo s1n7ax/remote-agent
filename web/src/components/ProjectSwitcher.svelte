@@ -65,6 +65,7 @@
     description = '';
     visibility = 'private';
     failed = '';
+    owners = null;
     adding = false;
     made = null;
     creating = true;

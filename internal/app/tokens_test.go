@@ -161,6 +161,13 @@ func (f *fakeGH) createRepo(w http.ResponseWriter, r *http.Request, tok, owner, 
 	if !f.selected[tok] {
 		f.repos[owner] = append(f.repos[owner], in.Name)
 	}
+	if in.Name == "lost-answer" {
+		// GitHub created it, but its answer never arrives.
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+		return true
+	}
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]any{"full_name": owner + "/" + in.Name, "default_branch": "main",
 		"private": in.Private, "html_url": "https://github.com/" + owner + "/" + in.Name})
