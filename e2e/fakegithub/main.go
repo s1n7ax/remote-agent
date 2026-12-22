@@ -95,6 +95,9 @@ type server struct {
 	// owners maps each token to the one owner it reaches, like a
 	// fine-grained token; empty means every token reaches every repo.
 	owners map[string]string
+	// logins maps a token to the account it acts for (GET /user) when that
+	// is not its owner: an organization's token belongs to a person.
+	logins map[string]string
 }
 
 func main() {
@@ -102,6 +105,7 @@ func main() {
 	root := flag.String("root", "", "directory for bare repositories")
 	seed := flag.String("seed", "", "comma-separated owner/name repos to create with one commit on main")
 	tokens := flag.String("tokens", "", "comma-separated token=owner pairs; other tokens get 401 (empty: any token reaches any repo)")
+	logins := flag.String("logins", "", "comma-separated token=login pairs: the account a token acts for, when not its owner")
 	flag.Parse()
 	if *root == "" {
 		log.Fatal("-root is required")
@@ -115,6 +119,7 @@ func main() {
 		base:   "http://" + *listen,
 		repos:  map[string]*repo{},
 		owners: map[string]string{},
+		logins: map[string]string{},
 		git: &cgi.Handler{
 			Path: gitBin, Args: []string{"http-backend"}, Root: "/git",
 			Env: []string{"GIT_PROJECT_ROOT=" + *root, "GIT_HTTP_EXPORT_ALL=1"},
@@ -123,6 +128,11 @@ func main() {
 	for _, pair := range strings.Split(*tokens, ",") {
 		if tok, owner, ok := strings.Cut(strings.TrimSpace(pair), "="); ok {
 			s.owners[tok] = owner
+		}
+	}
+	for _, pair := range strings.Split(*logins, ",") {
+		if tok, login, ok := strings.Cut(strings.TrimSpace(pair), "="); ok {
+			s.logins[tok] = login
 		}
 	}
 	for _, name := range strings.Split(*seed, ",") {
@@ -278,8 +288,61 @@ func (s *server) userRepos(w http.ResponseWriter, token string) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// api serves /api/repos/{owner}/{name}/..., /api/user/repos and
-// /api/graphql.
+// login is the account a token acts for: the one -logins names, its owner,
+// or "e2e" when every token reaches every repo.
+func (s *server) login(token string) string {
+	if login := s.logins[token]; login != "" {
+		return login
+	}
+	if owner := s.owners[token]; owner != "" {
+		return owner
+	}
+	return "e2e"
+}
+
+// createRepo creates a repository with one commit on main, like
+// POST /user/repos (under the token's account) and POST /orgs/{org}/repos
+// (only with a token of that organization). The caller holds s.mu.
+func (s *server) createRepo(w http.ResponseWriter, r *http.Request, token, path string) {
+	var in struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Private     bool   `json:"private"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	owner := s.login(token)
+	if org, ok := strings.CutPrefix(path, "/orgs/"); ok {
+		org = strings.TrimSuffix(org, "/repos")
+		if len(s.owners) > 0 && !strings.EqualFold(org, s.owners[token]) {
+			w.Header().Set("X-Accepted-GitHub-Permissions", "administration=write; repository_creation=write")
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})
+			return
+		}
+		owner = org
+	}
+	name := owner + "/" + in.Name
+	if in.Name == "" || strings.Contains(in.Name, "/") {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Repository creation failed.",
+			"errors": []map[string]string{{"resource": "Repository", "code": "custom", "field": "name", "message": "name is invalid"}}})
+		return
+	}
+	for existing := range s.repos {
+		if strings.EqualFold(existing, name) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Repository creation failed.",
+				"errors": []map[string]string{{"resource": "Repository", "code": "custom", "field": "name", "message": "name already exists on this account"}}})
+			return
+		}
+	}
+	if err := s.create(name); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"full_name": name, "default_branch": "main", "private": in.Private,
+		"description": in.Description, "html_url": "https://github.com/" + name})
+}
+
+// api serves /api/repos/{owner}/{name}/..., /api/user, /api/user/repos,
+// the create-repository endpoints and /api/graphql.
 func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -288,6 +351,18 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	if path == "/graphql" {
 		if s.reaches(w, token, "") {
 			s.graphql(w, r)
+		}
+		return
+	}
+	if path == "/user" && r.Method == http.MethodGet {
+		if s.reaches(w, token, "") {
+			writeJSON(w, http.StatusOK, user{s.login(token)})
+		}
+		return
+	}
+	if r.Method == http.MethodPost && (path == "/user/repos" || strings.HasPrefix(path, "/orgs/") && strings.HasSuffix(path, "/repos")) {
+		if s.reaches(w, token, "") {
+			s.createRepo(w, r, token, path)
 		}
 		return
 	}

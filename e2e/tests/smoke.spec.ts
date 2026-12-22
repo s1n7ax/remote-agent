@@ -159,6 +159,36 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(names).toEqual(['app']);
   expect(await writes()).toBe(before);
 
+  // New project creates the repository on GitHub under the chosen owner (an
+  // organization here) and puts it on the board; GitHub's refusal is shown
+  // and adds nothing. What is left to set up comes with its links.
+  await page.getByRole('banner').getByRole('button', { name: /app/ }).click();
+  await sheet.getByRole('button', { name: 'New project' }).click();
+  const owners = sheet.getByRole('radiogroup', { name: 'Owner' });
+  await expect(owners.getByRole('radio')).toHaveText(['e2e', 'e2eorg']);
+  await owners.getByRole('radio', { name: 'e2eorg' }).click();
+  await sheet.getByLabel('Repository name').fill('app');
+  await sheet.getByRole('button', { name: 'Create repository' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('name already exists on this account');
+  expect((await (await request.get('/api/projects', { headers })).json()).map((p: { name: string }) => p.name)).toEqual(['app']);
+  await sheet.getByLabel('Repository name').fill('fresh');
+  await sheet.getByLabel('Description (optional)').fill('Made in the app');
+  await sheet.getByRole('button', { name: 'Create repository' }).click();
+  const made = sheet.getByRole('region', { name: 'New project' });
+  await expect(made).toContainText('e2eorg/fresh is on the board.');
+  expect(await made.getByRole('link', { name: 'Open on GitHub' }).evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href))).toEqual([
+    'https://github.com/e2eorg/fresh/settings/branches',
+    'https://github.com/e2eorg/fresh/settings/actions',
+  ]);
+  await made.getByRole('button', { name: 'Go to board' }).click();
+  await expect(page.getByRole('banner').getByRole('button', { name: /^fresh/ })).toBeVisible();
+  const fresh = (await (await request.get('/api/projects', { headers })).json()).find((p: { repo: string }) => p.repo === 'e2eorg/fresh');
+  expect(fresh).toMatchObject({ name: 'fresh', defaultBranch: 'main' });
+  await expect(page).toHaveURL(new RegExp(`#/p/${fresh.id}/board$`));
+  // Deleting it takes it off the board only: the repository stays on GitHub.
+  expect((await request.delete(`/api/projects/${fresh.id}`, { headers })).ok()).toBeTruthy();
+  expect(Object.keys(await (await request.get(`${GH}/_control/state`)).json())).toContain('e2eorg/fresh');
+
   // The demo project (fake agent) via the API.
 
   const res = await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } });
