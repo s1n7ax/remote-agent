@@ -90,13 +90,13 @@ func (t *Tokens) CreateRepo(ctx context.Context, owner, name, description string
 		// that account is the owner or the owner is an organization.
 		login, err := c.Login(ctx)
 		var repo github.Repo
+		var ae *github.APIError
 		org := ""
 		if err == nil {
 			if !strings.EqualFold(login, owner) {
 				org = owner
 			}
 			repo, err = c.CreateRepo(ctx, org, github.NewRepo{Name: name, Description: description, Private: private, AutoInit: true})
-			var ae *github.APIError
 			if err != nil && !errors.As(err, &ae) {
 				// No answer: GitHub may have created it all the same.
 				return domain.CreatedRepo{}, fmt.Errorf("GitHub did not answer whether it created the repository %s (%w). "+
@@ -112,11 +112,9 @@ func (t *Tokens) CreateRepo(ctx context.Context, owner, name, description string
 			lacking = append(lacking, "“"+tok.Label+"”")
 			last = err
 			continue
+		case errors.As(err, &ae):
+			return domain.CreatedRepo{}, fmt.Errorf("%w: GitHub refused to create the repository: %s", orchestrator.ErrInvalid, ae.Reason())
 		case err != nil:
-			var ae *github.APIError
-			if errors.As(err, &ae) {
-				return domain.CreatedRepo{}, fmt.Errorf("%w: GitHub refused to create the repository: %s", orchestrator.ErrInvalid, reason(err))
-			}
 			return domain.CreatedRepo{}, fmt.Errorf("cannot create the repository on GitHub: %w", err)
 		}
 		return t.created(ctx, tok, repo, org != ""), nil
@@ -142,17 +140,13 @@ func (t *Tokens) created(ctx context.Context, tok domain.GitHubToken, repo githu
 	out := domain.CreatedRepo{Repo: repo.FullName, DefaultBranch: repo.DefaultBranch, HTMLURL: repo.HTMLURL,
 		Private: repo.Private, Org: org, Token: tok.Label}
 	if cur, err := t.St.GitHubToken(ctx, tok.ID); err == nil {
-		tok = cur
+		tok = cur // what changed since the token list was read
 	}
-	if err := t.refresh(ctx, tok); err != nil {
+	tok, err := t.refresh(ctx, tok)
+	if err != nil {
 		t.Log.Warn("github token check after creating a repository", "label", tok.Label, "repo", repo.FullName, "err", err)
 		return out
 	}
-	cur, err := t.St.GitHubToken(ctx, tok.ID)
-	if err != nil {
-		return out
-	}
-	listed, _ := reaches(cur, repo.FullName)
-	out.Reaches = listed
+	out.Reaches, _ = reaches(tok, repo.FullName)
 	return out
 }
