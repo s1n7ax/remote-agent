@@ -30,6 +30,24 @@
         };
       forAll = f: lib.genAttrs systems (system: f (pkgsFor system));
 
+      # TEMPORARY: Go 1.27.5 fixes standard library vulnerabilities that our
+      # code reaches (GO-2026-6859, -7037, -7038, -7039, -7049, -7051, -7052),
+      # and the pinned nixpkgs only ships Go 1.27.3. Remove this override, and
+      # use pkgs.go and pkgs.buildGoModule again, once nixpkgs' go_1_27 is
+      # 1.27.5 or newer. Used by the dev shell and the remote-agent package
+      # (so also by the go check and the droplet).
+      goFor =
+        pkgs:
+        pkgs.go_1_27.overrideAttrs (
+          finalAttrs: old: {
+            version = "1.27.5";
+            src = pkgs.fetchurl {
+              url = "https://go.dev/dl/go${finalAttrs.version}.src.tar.gz";
+              hash = "sha256-cri6xmlmaxpycG8HA7q/iTbzFhg6/UzcR5rbKlmzR3k=";
+            };
+          }
+        );
+
       baseVersion =
         if builtins.pathExists ./VERSION then lib.trim (builtins.readFile ./VERSION) else "0.0.0";
       version = "${baseVersion}+${self.shortRev or self.dirtyShortRev or "dirty"}";
@@ -38,7 +56,10 @@
       packages = forAll (
         pkgs:
         rec {
-          remote-agent = pkgs.callPackage ./nix/package.nix { inherit version; };
+          remote-agent = pkgs.callPackage ./nix/package.nix {
+            inherit version;
+            buildGoModule = pkgs.buildGoModule.override { go = goFor pkgs; };
+          };
           default = remote-agent;
         }
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
@@ -100,7 +121,7 @@
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
-            go
+            (goFor pkgs)
             gopls
             golangci-lint
             govulncheck
