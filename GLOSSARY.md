@@ -1,4 +1,4 @@
-# remote-agent
+# Sprintmind
 
 A self-hosted board where coding agents work tickets through the /ship flow while the user answers their questions and reviews their pull requests from a phone.
 
@@ -191,7 +191,7 @@ The one browser the app shares across every project, which a verify run, a job's
 _Avoid_: browser slot, Playwright (the tool that drives it)
 
 **MCP server**:
-A program or URL that gives runs extra tools; every run gets the app's own `remote-agent` server, the servers set in the server config, and the added MCP servers.
+A program or URL that gives runs extra tools; every run gets the app's own `sprintmind` server, the servers set in the server config, and the added MCP servers.
 _Avoid_: MCP, tool server, plugin, integration
 
 **Added MCP server**:
@@ -274,6 +274,10 @@ The GitHub user or organization a repository belongs to, the part before the sla
 _Avoid_: org (when it may be the user), account (see Account)
 
 ## Server
+
+**Sprintmind**:
+This app: the board, the tools it gives to agents, and the service that runs both on the server. It is written `sprintmind` where only lowercase letters work, such as in commands.
+_Avoid_: remote-agent (the old name, kept only where stored data depends on it), Agents
 
 **App version**:
 One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
