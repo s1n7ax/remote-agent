@@ -274,6 +274,13 @@ func TestListTools(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
+	// Only the user creates repositories and projects, from the app: no
+	// run's tool and no Manager's tool does.
+	for _, name := range knownTools {
+		if strings.Contains(name, "repo") || strings.Contains(name, "project") {
+			t.Errorf("tool %q looks like it creates a repository or a project", name)
+		}
+	}
 
 	limited := e.connect(t, e.register(t, Run{ID: 2, Tools: []string{ToolSubmitQuestions, ToolStageDone}}))
 	res, err = limited.ListTools(context.Background(), nil)

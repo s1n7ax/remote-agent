@@ -507,6 +507,53 @@ type GitHubRepo struct {
 	ProjectID int64 `json:"projectId,omitempty"`
 }
 
+// NewProject is the New project form: the GitHub repository to create, and
+// the project's defaults for new tickets.
+type NewProject struct {
+	// Owner is the GitHub token owner (the user's account or an
+	// organization) the repository is created under.
+	Owner       string `json:"owner"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Private is true when left out: a repository is private unless the
+	// user asks for a public one.
+	Private *bool     `json:"private"`
+	Agent   AgentKind `json:"agent"`
+	Model   string    `json:"model"`
+	Effort  string    `json:"effort"`
+}
+
+// CreatedRepo is a repository New project created, and what the app learned
+// creating it.
+type CreatedRepo struct {
+	// Repo is "owner/name" as GitHub stored it (GitHub rewrites some names).
+	Repo          string
+	DefaultBranch string
+	HTMLURL       string
+	Private       bool
+	// Org is set when the owner is an organization.
+	Org bool
+	// Token is the label of the GitHub token that created it; Reaches is
+	// whether that token reaches it now (a token limited to selected
+	// repositories may not).
+	Token   string
+	Reaches bool
+}
+
+// SetupStep is a repository setting left to do on GitHub after New project.
+type SetupStep struct {
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+	URL    string `json:"url"`
+}
+
+// NewProjectResult is the project New project put on the board, and what is
+// still left to set up on GitHub.
+type NewProjectResult struct {
+	Project Project     `json:"project"`
+	ToDo    []SetupStep `json:"todo"`
+}
+
 // Schedule is a recurring job on a project.
 type Schedule struct {
 	ID        int64      `json:"id"`

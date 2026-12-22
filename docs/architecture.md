@@ -123,6 +123,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | ---------------------------------------------- | ----------------------------------------------------- |
 | `GET /api/state`                               | bootstrap: projects, accounts summary, settings, models |
 | `GET/POST /api/projects`, `PATCH/DELETE /api/projects/{id}` | projects (repo `owner/name`, defaults)    |
+| `POST /api/github/repos`                       | New project: create a GitHub repository (with a README commit) from `{ owner, name, description, private, agent, model, effort }` with a token of that owner's, put it on the board, and return `{ project, todo }`, the repository settings left to do on GitHub with their links |
 | `GET /api/projects/{id}/board`                 | tickets and jobs grouped by status; Done holds only the newest `doneLimit` (10) tickets and, on their own, the newest 10 jobs, and `olderDone` says whether older ones were left out (the Manager's tools still see every ticket) |
 | `POST /api/projects/{id}/uploads`              | store one image (multipart `file`) for a ticket about to be created; returns its id |
 | `POST /api/projects/{id}/tickets`              | create from `{ idea, agent, model, effort, prototypes, images: [upload ids] }` |

@@ -238,23 +238,23 @@ func mainOwner(repos []string) string {
 }
 
 // refresh asks GitHub about one token and records the answer, then warns
-// when it expires soon.
-func (t *Tokens) refresh(ctx context.Context, tok domain.GitHubToken) error {
+// when it expires soon. It returns the token as recorded.
+func (t *Tokens) refresh(ctx context.Context, tok domain.GitHubToken) (domain.GitHubToken, error) {
 	secret, err := t.St.GitHubTokenSecret(ctx, tok.ID)
 	if err != nil {
-		return err
+		return tok, err
 	}
 	info, err := t.client(secret).C.TokenInfo(ctx)
 	if github.IsUnauthorized(err) {
 		t.markBroken(ctx, tok.ID, err)
-		return err
+		return tok, err
 	}
 	if err != nil {
-		return err
+		return tok, err
 	}
 	t.record(&tok, info)
 	t.warnExpiry(ctx, &tok)
-	return t.St.UpdateGitHubToken(ctx, tok)
+	return tok, t.St.UpdateGitHubToken(ctx, tok)
 }
 
 // record copies what GitHub said into tok, marking it working.
@@ -294,7 +294,7 @@ func (t *Tokens) RefreshAll(ctx context.Context) {
 		return
 	}
 	for _, tok := range toks {
-		if err := t.refresh(ctx, tok); err != nil && !github.IsUnauthorized(err) {
+		if _, err := t.refresh(ctx, tok); err != nil && !github.IsUnauthorized(err) {
 			t.Log.Warn("github token check", "label", tok.Label, "err", err)
 		}
 	}

@@ -8,6 +8,14 @@ A self-hosted board where coding agents work tickets through the /ship flow whil
 A GitHub repository registered on the board, with its own kanban and its own clone of the repository on the server, from which every ticket clone is made.
 _Avoid_: repo (when meaning the board entry), workspace
 
+**Add project**:
+Putting a repository that already exists on GitHub, and that a GitHub token reaches, on the board as a project.
+_Avoid_: import, create project (see New project)
+
+**New project**:
+Starting a project from nothing: the app creates a new GitHub repository for one of the GitHub tokens' owners and puts it on the board as a project.
+_Avoid_: create repo, empty project, blank project
+
 **Ticket**:
 One unit of work on a project's board, anchored to a GitHub issue, carrying its idea, requirement, decisions, rounds, runs and proof.
 _Avoid_: card, task, job (see Job)

@@ -21,6 +21,13 @@
 
   const LAST = 'ra-project';
   let switching = $state(false);
+  let switcher = $state<ReturnType<typeof ProjectSwitcher>>();
+
+  /** Opens the Projects sheet on Add project's or New project's form. */
+  function switchTo(form: 'add' | 'new') {
+    switching = true;
+    void (form === 'add' ? switcher?.startAdd() : switcher?.startNew());
+  }
   const route = $derived(router.route);
   let lastProject = $state<number | null>(readLast());
 
@@ -147,7 +154,15 @@
   {:else if project && route.name === 'manager'}
     <Manager {project} conversationId={route.conversationId} />
   {:else if !app.state.projects.length}
-    <div class="page"><div class="empty"><p>No projects yet.</p><button class="btn primary" type="button" onclick={() => (switching = true)}>Add a project</button></div></div>
+    <div class="page">
+      <div class="empty">
+        <p>No projects yet.</p>
+        <div class="row">
+          <button class="btn" type="button" onclick={() => switchTo('add')}>Add project</button>
+          <button class="btn primary" type="button" onclick={() => switchTo('new')}>New project</button>
+        </div>
+      </div>
+    </div>
   {/if}
 </main>
 
@@ -163,7 +178,7 @@
 {/if}
 <MoreSheet bind:open={more} items={secondary} />
 
-{#if app.state}<ProjectSwitcher bind:open={switching} current={fallback} />{/if}
+{#if app.state}<ProjectSwitcher bind:this={switcher} bind:open={switching} current={fallback} />{/if}
 
 <ReadAloud />
 

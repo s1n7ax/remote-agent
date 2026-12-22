@@ -38,6 +38,9 @@ type GitHubTokens interface {
 	Remove(ctx context.Context, id int64) error
 	// Repos lists every repository any token reaches, grouped by owner.
 	Repos(ctx context.Context) ([]domain.GitHubRepoGroup, error)
+	// CreateRepo creates a repository, with a README commit, under owner
+	// with a token of owner's (New project).
+	CreateRepo(ctx context.Context, owner, name, description string, private bool) (domain.CreatedRepo, error)
 }
 
 // Server holds the API's dependencies.
@@ -151,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/github/tokens", s.addGitHubToken)
 	h("DELETE /api/github/tokens/{tid}", s.deleteGitHubToken)
 	h("GET /api/github/repos", s.githubRepos)
+	h("POST /api/github/repos", s.newProject)
 	h("GET /api/mcp/servers", s.listMCPServers)
 	h("POST /api/mcp/servers", s.addMCPServer)
 	h("PUT /api/mcp/servers/{name}", s.updateMCPServer)
