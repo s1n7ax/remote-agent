@@ -56,8 +56,12 @@ The /ship step a ticket is in: explore, design, build, ci, fix, verify, merged o
 _Avoid_: phase, step
 
 **Status**:
-Where a ticket sits on the board: backlog, needs input, ready, working, waiting, in review, done or failed.
+Where a ticket stands: backlog, needs input, ready, working, waiting, in review, done or failed. The board has a column for each one except backlog, whose tickets are on the Backlog tab.
 _Avoid_: column, state
+
+**Backlog**:
+A project's tickets that nothing works on until the user starts them or their start time comes: new ones not started yet, and ones the user stopped or reopened. They are on their own tab, next to the board.
+_Avoid_: backlog column, icebox, to-do list
 
 **Waiting on you**:
 A ticket or job in needs input, in review or failed: the statuses where nothing moves until the user acts. Each project's count of them is kept per status and shown in that status's color.
@@ -179,7 +183,7 @@ The `AGENTS.md` at the root of the agent config repo, given to every run as the 
 _Avoid_: global instructions, user CLAUDE.md, system prompt
 
 **Imported skill**:
-A skill from a third-party git repository that the user added by URL on the Skills tab, kept in the app and held at one commit until the user updates it; every run gets it next to the agent config repo's own skills (or the built-in skills), which win when the names clash.
+A skill from a third-party git repository that the user added by URL on the Skills tab of Settings, kept in the app and held at one commit until the user updates it; every run gets it next to the agent config repo's own skills (or the built-in skills), which win when the names clash.
 _Avoid_: external skill, third-party skill, vendored skill, remote skill
 
 **Built-in skills**:
