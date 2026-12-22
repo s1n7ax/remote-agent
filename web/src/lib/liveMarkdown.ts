@@ -299,7 +299,10 @@ const theme = EditorView.theme({
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
     background: 'var(--primary-soft)',
   },
-  '.cm-placeholder': { color: 'var(--muted)' },
+  /* Inline, not CodeMirror's inline-block: the browser draws its caret as tall
+     as an inline-block, so a placeholder that wraps got a caret through every
+     line. Inline, the caret is one line tall and the text still wraps. */
+  '.cm-placeholder': { color: 'var(--muted)', display: 'inline', verticalAlign: 'baseline' },
   '.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6': { fontWeight: '700', lineHeight: '1.3' },
   '.cm-md-h1': { fontSize: '1.6em' },
   '.cm-md-h2': { fontSize: '1.35em' },
