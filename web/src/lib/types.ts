@@ -22,6 +22,9 @@ export const STATUSES: Status[] = [
   'failed',
 ];
 
+/** The board's columns: every status but backlog, whose tickets are on the Backlog tab. */
+export const BOARD_STATUSES = STATUSES.filter((s) => s !== 'backlog');
+
 export const STATUS_LABEL: Record<Status, string> = {
   backlog: 'Backlog',
   needs_input: 'Needs input',
@@ -561,20 +564,10 @@ export interface PullRequest {
   checks: Check[] | null;
 }
 
-export interface Issue {
-  number: number;
-  title: string;
-  url: string;
-  labels: string[] | null;
-  author: string;
-}
-
 /** GET /api/projects/{id}/github. */
 export interface GitHubView {
   repo: string;
   pulls: PullRequest[];
-  issues: Issue[];
-  ticketsByPr: Record<string, number>;
 }
 
 /** An image attached to a ticket; `n` is its number on the ticket (never reused). */

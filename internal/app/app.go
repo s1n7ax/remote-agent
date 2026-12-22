@@ -60,7 +60,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	// server-local repo at cfg.Path("skills") is left on disk, unused.
 	sk := skills.New(cfg.SkillsSeedDir, cfg.Path("skills-remote"), cfg.Path("skills-snapshots"), gh, st)
 	sk.Notify = func(ctx context.Context, title, body string) {
-		notifier.Notify(ctx, domain.NotifySkills, title, body, "/#/skills")
+		notifier.Notify(ctx, domain.NotifySkills, title, body, "/#/settings/skills")
 	}
 	sk.ImportRemote, sk.ImportDir = &ImportGit{T: gh}, cfg.Path("skill-imports")
 	go sk.RunImportChecks(ctx, func(err error) { log.Warn("imported skills check", "err", err) })

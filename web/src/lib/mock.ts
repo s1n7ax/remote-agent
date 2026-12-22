@@ -18,7 +18,6 @@ import type {
   BenchmarkResult,
   ChangeRequest,
   EventKind,
-  Issue,
   NewProjectResult,
   NotifyEvent,
   PreviewInfo,
@@ -665,13 +664,6 @@ const pulls: PullRequest[] = [
   },
 ];
 
-const issues: Issue[] = [
-  { number: 44, title: 'Retry pushes when GitHub returns 502', url: '#', author: 's1n7ax', labels: ['bug'] },
-  { number: 41, title: 'Swipeable board columns on phones', url: '#', author: 's1n7ax', labels: ['ui'] },
-  { number: 39, title: 'Rotate VAPID keys from settings', url: '#', author: 's1n7ax', labels: [] },
-  { number: 30, title: 'Document the tailscale serve setup', url: '#', author: 'someone-else', labels: ['docs'] },
-];
-
 let scheduleId = 3;
 const schedules: Schedule[] = [
   { id: 1, projectId: 1, name: 'Fix merge conflicts', cron: '0 9 * * *', prompt: 'Rebase every open PR that has merge conflicts onto main and push.', agent: 'claude', model: 'sonnet', effort: 'medium', enabled: true, lastRunAt: ago(60 * 5), nextRunAt: ahead(60 * 19), createdAt: ago(60 * 24 * 7) },
@@ -1198,10 +1190,8 @@ on('PUT', '/api/projects/(\\d+)/ci-watch/workflows/(\\d+)', (m, b) => {
   return { watch: w.watched };
 });
 on('GET', '/api/projects/(\\d+)/github', (m) => {
-  const byPr: Record<string, number> = {};
-  tickets.filter((t) => t.projectId === +m[1] && t.pr).forEach((t) => (byPr[String(t.pr)] = t.id));
   const p = find(projects, (x) => x.id === +m[1], 'project');
-  return +m[1] === 1 ? { repo: p.repo, pulls, issues, ticketsByPr: byPr } : { repo: p.repo, pulls: [], issues: [], ticketsByPr: {} };
+  return +m[1] === 1 ? { repo: p.repo, pulls } : { repo: p.repo, pulls: [] };
 });
 on('POST', '/api/projects/(\\d+)/pulls/(\\d+)/merge', (m) => {
   const pr = find(pulls, (p) => p.number === +m[2], 'pull request');
