@@ -20,6 +20,8 @@ import type {
   AddedMcpServer,
   McpServerInput,
   McpServerList,
+  NewProjectInput,
+  NewProjectResult,
   NotificationPrefs,
   PreviewInfo,
   Project,
@@ -235,6 +237,8 @@ export const api = {
   deleteMcpServer: (name: string) => call<Done<'deleted'>>('DELETE', `/api/mcp/servers/${encodeURIComponent(name)}`),
   signInMcpServer: (name: string) => call<{ url: string; redirectUrl: string }>('POST', `/api/mcp/servers/${encodeURIComponent(name)}/sign-in`),
   githubRepos: () => call<GitHubRepoGroup[]>('GET', '/api/github/repos'),
+  /** New project: creates the GitHub repository and puts it on the board. */
+  newProject: (p: NewProjectInput) => call<NewProjectResult>('POST', '/api/github/repos', p),
   settings: () => call<Settings>('GET', '/api/settings'),
   updateSettings: (s: SettingsPatch) => call<Settings>('PUT', '/api/settings', s),
 

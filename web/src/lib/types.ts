@@ -714,6 +714,31 @@ export interface ProjectInput {
   ciWatch?: boolean;
 }
 
+/** POST /api/github/repos (New project): the repository to create and the defaults for new tickets. */
+export interface NewProjectInput {
+  /** One of the GitHub tokens' owners: the user's account or an organization. */
+  owner: string;
+  name: string;
+  description: string;
+  private: boolean;
+  agent: AgentKind;
+  model: string;
+  effort: string;
+}
+
+/** A repository setting still to do on GitHub after New project. */
+export interface SetupStep {
+  title: string;
+  detail: string;
+  url: string;
+}
+
+/** POST /api/github/repos: the project now on the board, and what is left to set up on GitHub. */
+export interface NewProjectResult {
+  project: Project;
+  todo: SetupStep[] | null;
+}
+
 export interface TicketInput {
   idea: string;
   title?: string;

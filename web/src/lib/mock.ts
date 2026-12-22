@@ -19,6 +19,7 @@ import type {
   ChangeRequest,
   EventKind,
   Issue,
+  NewProjectResult,
   NotifyEvent,
   PreviewInfo,
   Project,
@@ -31,6 +32,7 @@ import type {
   RunEvent,
   Schedule,
   ServerEvent,
+  SetupStep,
   SkillImport,
   SkillKind,
   SkillOrigin,
@@ -888,9 +890,7 @@ on('GET', '/api/state', (): AppState => ({
   working: workingList(),
 }));
 on('GET', '/api/projects', () => projects);
-on('POST', '/api/projects', (_m, b) => {
-  const repo = String(b.repo).trim();
-  if (!/^[^/]+\/[^/]+$/.test(repo)) throw new ApiError(400, 'repo must be owner/name');
+function addProject(repo: string, b: Record<string, any>): Project {
   const p: Project = {
     id: Math.max(...projects.map((x) => x.id)) + 1,
     name: b.name || repo.split('/')[1],
@@ -907,6 +907,11 @@ on('POST', '/api/projects', (_m, b) => {
   };
   projects.push(p);
   return p;
+}
+on('POST', '/api/projects', (_m, b) => {
+  const repo = String(b.repo).trim();
+  if (!/^[^/]+\/[^/]+$/.test(repo)) throw new ApiError(400, 'repo must be owner/name');
+  return addProject(repo, b);
 });
 on('PATCH', '/api/projects/(\\d+)', (m, b) => Object.assign(find(projects, (p) => p.id === +m[1], 'project'), b));
 on('DELETE', '/api/projects/(\\d+)', (m) => {
@@ -1318,6 +1323,43 @@ on('GET', '/api/github/repos', (): GitHubRepoGroup[] => {
     }
   }
   return [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner));
+});
+// New project. The mock's own account is s1n7ax; its Syntxio token is
+// limited to selected repositories, so it does not reach what it creates.
+on('POST', '/api/github/repos', (_m, b): NewProjectResult => {
+  const owner = String(b.owner ?? '').trim();
+  const name = String(b.name ?? '').trim().replace(/[^A-Za-z0-9._-]+/g, '-');
+  if (!owner) throw new ApiError(400, 'pick the owner of the new repository');
+  if (!name) throw new ApiError(400, 'type a name for the new repository');
+  const tok = githubTokens.find((t) => !t.broken && t.owner.toLowerCase() === owner.toLowerCase());
+  if (!tok) throw new ApiError(400, `no GitHub token reaches ${owner} — add one in Settings`);
+  const repo = `${tok.owner}/${name}`;
+  if (tok.repos.some((r) => r.toLowerCase() === repo.toLowerCase()))
+    throw new ApiError(400, 'GitHub refused to create the repository: Repository creation failed. (name already exists on this account)');
+  const org = tok.owner !== 's1n7ax';
+  if (!org) tok.repos.push(repo);
+  const p = addProject(repo, { agent: b.agent, model: b.model, effort: b.effort });
+  const page = `https://github.com/${repo}`;
+  const todo: SetupStep[] = [];
+  if (org)
+    todo.push({
+      title: 'Give the token access to the repository',
+      detail: `The GitHub token “${tok.label}” does not reach ${repo}, so this project's tickets cannot start yet. On GitHub, add the repository to the token's repository access.`,
+      url: 'https://github.com/settings/personal-access-tokens',
+    });
+  todo.push({
+    title: 'Protect the default branch',
+    detail: 'Require a pull request before merging, and do not let the Actions bot bypass the rule.' + (b.private ? ' Protected branches on a private repository need GitHub Pro or Team.' : ''),
+    url: `${page}/settings/branches`,
+  });
+  if (org)
+    todo.push({
+      title: 'Check that the Actions token is read-only',
+      detail:
+        'Under Workflow permissions, choose “Read repository contents”, and leave “Allow GitHub Actions to create and approve pull requests” off. A new repository takes its organization\'s setting.',
+      url: `${page}/settings/actions`,
+    });
+  return { project: p, todo };
 });
 on('GET', '/api/settings', () => settings);
 on('PUT', '/api/settings', (_m, b) => {
