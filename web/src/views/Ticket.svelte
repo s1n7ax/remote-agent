@@ -104,7 +104,7 @@
   }
 
   const t = $derived(detail?.ticket);
-  // A queued ticket's wait reason stands in for its status note.
+  // A queued ticket's wait reason shows above its status note.
   const wait = $derived(t && waitNote(t, now.ms));
 
   // Adding images: the panel's button, or a paste or drop anywhere on the
@@ -367,8 +367,8 @@
       {#if detail.fromConversation}
         <p class="note"><a href={href({ name: 'manager', projectId: project.id, conversationId: detail.fromConversation })}>From a Manager conversation</a></p>
       {/if}
-      {#if wait}<p class="note">{wait}</p>
-      {:else if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
+      {#if wait}<p class="note">{wait}</p>{/if}
+      {#if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
     </header>
 
     <div class="controls">
