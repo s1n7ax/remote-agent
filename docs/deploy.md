@@ -107,7 +107,9 @@ organization — in **Settings → GitHub tokens**: paste it, and it works at on
 from the phone, with no redeploy and no SSH. The app reads the token's owner,
 repositories and expiry date from GitHub and refuses a token GitHub rejects.
 Each project then uses the token that reaches its repository, chosen by the
-repository's owner; **Add project** lists every repository of every token.
+repository's owner; **Add project** lists every repository of every token,
+and **New project** creates a new repository under one of the tokens' owners
+(see [the permission it needs](#token-permissions-and-repository-settings)).
 
 - **Expiry.** About a week before a token expires, and again when GitHub
   starts rejecting one (revoked or expired), the app sends a push
@@ -144,6 +146,8 @@ Each fine-grained token has one resource owner (you or an organization) and shou
 - **Metadata:** read.
 
 Do **not** grant **Workflows**: without it, GitHub rejects any push that changes `.github/workflows`. The app also refuses agent pushes that touch `.github/`.
+
+**New project** creates the repository with a token of the owner you pick, so that token also needs **Repository creation:** read and write. Add it only to the tokens you create projects with; the others stay as they are. It creates repositories under the token's owner and changes nothing else. In an organization, an owner must approve a token with this permission before it works. Without the permission, New project says which token lacks **Repository creation**, and nothing is created. New project does not use **Administration**, so it does not change the new repository's settings: it lists the ones below that are left to do, each with a link. A token limited to selected repositories may not reach a repository it created; New project then says so, with a link to the token on GitHub, and the project's tickets cannot start until you give the token access to it.
 
 In each repository:
 
