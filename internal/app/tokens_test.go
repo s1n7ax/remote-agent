@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -34,6 +35,12 @@ type fakeGH struct {
 	repos  map[string][]string
 	expiry map[string]string // token → expiry header
 	used   []string          // "<token> <what>"
+	// New project: the account a token acts for (its owner when unset),
+	// the tokens with the Repository creation permission, and the ones
+	// limited to selected repositories, which do not reach what they create.
+	logins   map[string]string
+	creators map[string]bool
+	selected map[string]bool
 }
 
 func newFakeGH(t *testing.T) *fakeGH {
@@ -41,7 +48,8 @@ func newFakeGH(t *testing.T) *fakeGH {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	f := &fakeGH{t: t, root: t.TempDir(), owners: map[string]string{}, repos: map[string][]string{}, expiry: map[string]string{}}
+	f := &fakeGH{t: t, root: t.TempDir(), owners: map[string]string{}, repos: map[string][]string{}, expiry: map[string]string{},
+		logins: map[string]string{}, creators: map[string]bool{}, selected: map[string]bool{}}
 	gitBin, _ := exec.LookPath("git")
 	backend := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Root: "/git",
 		Env: []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1"}}
@@ -72,6 +80,9 @@ func newFakeGH(t *testing.T) *fakeGH {
 			w.Header().Set("GitHub-Authentication-Token-Expiration", e)
 		}
 		path := strings.TrimPrefix(r.URL.Path, "/api")
+		if f.createRepo(w, r, tok, owner, path) {
+			return
+		}
 		if path == "/user/repos" {
 			out := []map[string]any{}
 			for _, name := range f.repos[owner] {
@@ -102,6 +113,58 @@ func newFakeGH(t *testing.T) *fakeGH {
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// createRepo serves GET /user and the two create-repository endpoints, like
+// GitHub: a token creates only under its own owner, and only with the
+// Repository creation permission. It reports whether it served r.
+func (f *fakeGH) createRepo(w http.ResponseWriter, r *http.Request, tok, owner, path string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	login := f.logins[tok]
+	if login == "" {
+		login = owner
+	}
+	if path == "/user" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"login": login})
+		return true
+	}
+	under := ""
+	switch {
+	case r.Method == http.MethodPost && path == "/user/repos":
+		under = login
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/orgs/") && strings.HasSuffix(path, "/repos"):
+		under = strings.TrimSuffix(strings.TrimPrefix(path, "/orgs/"), "/repos")
+	default:
+		return false
+	}
+	var in struct {
+		Name, Description string
+		Private           bool
+		AutoInit          bool `json:"auto_init"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	f.used = append(f.used, fmt.Sprintf("%s POST %s %s %q private=%v init=%v", tok, path, in.Name, in.Description, in.Private, in.AutoInit))
+	if !strings.EqualFold(under, owner) || !f.creators[tok] {
+		w.Header().Set("X-Accepted-GitHub-Permissions", "administration=write; repository_creation=write")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"message":"Resource not accessible by personal access token"}`)
+		return true
+	}
+	for _, n := range f.repos[owner] {
+		if strings.EqualFold(n, in.Name) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"message":"Repository creation failed.","errors":[{"resource":"Repository","code":"custom","field":"name","message":"name already exists on this account"}]}`)
+			return true
+		}
+	}
+	if !f.selected[tok] {
+		f.repos[owner] = append(f.repos[owner], in.Name)
+	}
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"full_name": owner + "/" + in.Name, "default_branch": "main",
+		"private": in.Private, "html_url": "https://github.com/" + owner + "/" + in.Name})
+	return true
 }
 
 func (f *fakeGH) record(tok, what string) {

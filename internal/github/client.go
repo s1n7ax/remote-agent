@@ -32,10 +32,25 @@ type APIError struct {
 	Path       string
 	StatusCode int
 	Message    string // GitHub's "message", or the raw body
+	// Details are the messages of GitHub's "errors" list, which says what a
+	// "Validation Failed" was about ("name already exists on this account").
+	Details []string
+	// AcceptedPermissions is GitHub's X-Accepted-GitHub-Permissions header:
+	// the fine-grained token permissions the endpoint takes, as
+	// "a=write,b=read" lists separated by ";" (any one list is enough).
+	AcceptedPermissions string
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("github: %s %s: %d %s", e.Method, e.Path, e.StatusCode, e.Message)
+	return fmt.Sprintf("github: %s %s: %d %s", e.Method, e.Path, e.StatusCode, e.Reason())
+}
+
+// Reason is GitHub's message with its details, for showing to the user.
+func (e *APIError) Reason() string {
+	if len(e.Details) == 0 {
+		return e.Message
+	}
+	return e.Message + " (" + strings.Join(e.Details, "; ") + ")"
 }
 
 // Is makes errors.Is(err, ErrNotFound) true for 404s.
@@ -149,12 +164,44 @@ func send(hc *http.Client, req *http.Request) (*http.Response, error) {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	msg := strings.TrimSpace(string(raw))
 	var e struct {
-		Message string `json:"message"`
+		Message string            `json:"message"`
+		Errors  []json.RawMessage `json:"errors"`
 	}
+	var details []string
 	if json.Unmarshal(raw, &e) == nil && e.Message != "" {
 		msg = e.Message
+		details = errorDetails(e.Errors)
 	}
-	return nil, &APIError{Method: req.Method, Path: req.URL.Path, StatusCode: resp.StatusCode, Message: msg}
+	return nil, &APIError{Method: req.Method, Path: req.URL.Path, StatusCode: resp.StatusCode, Message: msg,
+		Details: details, AcceptedPermissions: resp.Header.Get("X-Accepted-GitHub-Permissions")}
+}
+
+// errorDetails reads GitHub's "errors" list, whose items are strings or
+// objects with a "message" (or only a "code" and a "field").
+func errorDetails(items []json.RawMessage) []string {
+	var out []string
+	for _, raw := range items {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			if s != "" {
+				out = append(out, s)
+			}
+			continue
+		}
+		var o struct{ Message, Code, Field string }
+		if json.Unmarshal(raw, &o) != nil {
+			continue
+		}
+		switch {
+		case o.Message != "":
+			out = append(out, o.Message)
+		case o.Field != "" && o.Code != "":
+			out = append(out, o.Field+" "+o.Code)
+		case o.Code != "":
+			out = append(out, o.Code)
+		}
+	}
+	return out
 }
 
 // do sends a JSON request and decodes a JSON response into out (if non-nil).

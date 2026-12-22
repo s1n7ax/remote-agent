@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -57,6 +58,46 @@ func (c *Client) GetRepo(ctx context.Context, repo string) (Repo, error) {
 		return Repo{}, fmt.Errorf("get repo %s: %w", repo, err)
 	}
 	return r, nil
+}
+
+// NewRepo is a repository to create.
+type NewRepo struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Private     bool   `json:"private"`
+	// AutoInit makes GitHub's first commit, a README, so the repository
+	// has a default branch to branch from.
+	AutoInit bool `json:"auto_init"`
+}
+
+// CreateRepo creates r under the token's own account (POST /user/repos),
+// or under the organization org when it is not empty
+// (POST /orgs/{org}/repos).
+func (c *Client) CreateRepo(ctx context.Context, org string, r NewRepo) (Repo, error) {
+	path := "/user/repos"
+	if org != "" {
+		if strings.Contains(org, "/") {
+			return Repo{}, fmt.Errorf("github: organization %q is not a name", org)
+		}
+		path = "/orgs/" + url.PathEscape(org) + "/repos"
+	}
+	var out Repo
+	if _, err := c.do(ctx, http.MethodPost, path, r, &out); err != nil {
+		return Repo{}, fmt.Errorf("create repository %s: %w", r.Name, err)
+	}
+	return out, nil
+}
+
+// Login is the login of the account the token acts for (GET /user); a
+// fine-grained token needs no permission for it.
+func (c *Client) Login(ctx context.Context) (string, error) {
+	var u struct {
+		Login string `json:"login"`
+	}
+	if _, err := c.do(ctx, http.MethodGet, "/user", nil, &u); err != nil {
+		return "", fmt.Errorf("read the token's account: %w", err)
+	}
+	return u.Login, nil
 }
 
 // TokenInfo is what GitHub tells about the token a client uses.
