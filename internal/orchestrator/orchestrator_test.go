@@ -651,6 +651,7 @@ func TestOnlyUserMerges(t *testing.T) {
 		"ToolStartPreview":   func() error { _, err := h.o.ToolStartPreview(ctx, id, "", "true", 65000); return err },
 		"ToolRepo":           func() error { _, err := h.o.ToolRepo(id); return err },
 		"ToolStageDone":      func() error { return h.o.ToolStageDone(ctx, id, "built") },
+		"ToolNothingToFix":   func() error { return h.o.ToolNothingToFix(ctx, id, "nothing") },
 		"ToolWriteRepo":      func() error { _, err := h.o.ToolWriteRepo(id); return err },
 		// The Manager's tools refuse a stage run.
 		"ToolBoard":      func() error { _, err := h.o.ToolBoard(ctx, id); return err },
@@ -667,7 +668,7 @@ func TestOnlyUserMerges(t *testing.T) {
 	order := []string{"ToolTicket", "ToolSubmitQuestions", "ToolSubmitRequirement", "ToolSubmitDecisions", "ToolSubmitPrototypes",
 		"ToolUploadArtifact", "ToolOpenPR", "ToolPushBranch", "ToolUpdatePR", "ToolCIStatus", "ToolCILogs", "ToolListPulls",
 		"ToolComment", "ToolSubmitProof", "ToolStartPreview", "ToolRepo", "ToolWriteRepo", "ToolBoard", "ToolTicketInfo",
-		"ToolRunLog", "ToolSearch", "ToolOpenFile", "ToolNotify", "ToolProposeTicket", "ToolStageDone"}
+		"ToolRunLog", "ToolSearch", "ToolOpenFile", "ToolNotify", "ToolProposeTicket", "ToolNothingToFix", "ToolStageDone"}
 	typ := reflect.TypeOf(h.o)
 	for i := 0; i < typ.NumMethod(); i++ {
 		name := typ.Method(i).Name

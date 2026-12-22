@@ -122,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/tickets/{id}/images/{n}", s.removeImage)
 	h("POST /api/tickets/{id}/start", s.ticketAction("start"))
 	h("POST /api/tickets/{id}/retry", s.ticketAction("retry"))
+	h("POST /api/tickets/{id}/reverify", s.ticketAction("reverify"))
 	h("POST /api/tickets/{id}/pause", s.ticketAction("pause"))
 	h("POST /api/tickets/{id}/resume", s.ticketAction("resume"))
 	h("POST /api/tickets/{id}/stop", s.ticketAction("stop"))

@@ -510,7 +510,37 @@ const round111: Round = {
   answers: {},
 };
 
-const rounds: Round[] = [round1, round2, round111];
+// A fix round that hands the user a .github/ patch and offers Run verify again.
+const round206: Round = {
+  ticketId: 206,
+  n: 1,
+  purpose: 'follow_up',
+  stage: 'fix',
+  createdAt: ago(20),
+  files: ['patch-206'],
+  tree: {
+    title: 'A workflow change is needed',
+    intro: 'CI needs `NIX_CONFIG` in `.github/workflows/ci.yml`, which agents may not push. The change is in the patch below: apply it with `git am`, push, and choose **Run verify again**.',
+    questions: [
+      {
+        id: 'next',
+        kind: 'single',
+        title: 'What should happen next?',
+        options: [
+          { id: 'verify', label: 'Run verify again', description: 'After you applied and pushed the patch.', recommended: true, action: 'reverify' },
+          { id: 'fix', label: 'Try another fix without the workflow change' },
+        ],
+      },
+    ],
+  },
+  answers: {},
+};
+
+const roundFileRecords: Record<string, Artifact> = {
+  'patch-206': { id: 'patch-206', ticketId: 206, runId: 913, name: '0001-ci-set-NIX_CONFIG.patch', mime: 'text/x-diff', size: 612, createdAt: ago(20) },
+};
+
+const rounds: Round[] = [round1, round2, round111, round206];
 
 const runs: Run[] = [
   { id: 900, ticketId: 101, stage: 'explore', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(320), finishedAt: ago(300), createdAt: ago(320), summary: 'Posted round 1.' },
@@ -762,6 +792,9 @@ function detail(id: number) {
     links: linksOf(id),
     images: (images[id] ?? []).filter((im) => !im.removed).map(({ removed: _, ...im }) => im),
     changeRequests: changeRequests[id] ?? [],
+    roundFiles: Object.fromEntries(
+      rounds.flatMap((r) => (r.ticketId === id ? (r.files ?? []) : [])).flatMap((f) => (roundFileRecords[f] ? [[f, roundFileRecords[f]]] : [])),
+    ),
   };
   if (proofs[id]) {
     out.proof = proofs[id];
@@ -974,7 +1007,7 @@ function unpause(run: Run) {
   delete run.pausedAt;
 }
 
-on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
+on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry|reverify)', (m) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   const run = activeRun(t.id);
   switch (m[2]) {
@@ -1009,6 +1042,16 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
       t.status = 'ready';
       t.fixRounds = 0;
       delete t.statusNote;
+      break;
+    case 'reverify':
+      if (run) {
+        run.status = 'stopped';
+        run.finishedAt = new Date().toISOString();
+        unpause(run);
+      }
+      t.stage = 'ci';
+      t.status = 'waiting';
+      t.statusNote = 're-verify: waiting for CI';
       break;
   }
   touch(t);

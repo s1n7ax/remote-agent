@@ -24,6 +24,7 @@
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
   import { proofAllowsMerge, proofOffersMerge } from '../lib/merge';
+  import { canReverify } from '../lib/reverify';
   import { summaryParts } from '../lib/summary';
   import { progress } from '../lib/questions';
   import { copyText } from '../lib/ticketId';
@@ -367,6 +368,9 @@
         {/if}
         {#if t.status === 'failed'}
           <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.retry(ticketId), 'Retrying')}><Icon name="retry" size={16} /> Retry</button>
+        {/if}
+        {#if canReverify(t)}
+          <button class="btn" type="button" disabled={busy} title="Test the PR's current head again: CI, then verify" onclick={() => act(() => api.reverify(ticketId), 'Waiting for CI, then verify')}><Icon name="check" size={16} /> Re-verify</button>
         {/if}
         {#if t.status !== 'done'}
           <button class="btn danger" type="button" disabled={busy} onclick={openWontDo}><Icon name="x" size={16} /> Won't do</button>

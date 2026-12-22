@@ -32,7 +32,14 @@ Example: {"title":"Requirement","questions":[
 
 purpose: "requirement" (round 1), "design" (round 2: requirement confirmation + design),
 "follow_up" (an extra round, the default) or "verify". Invalid trees are rejected with
-every problem listed; fix them and call again.`
+every problem listed; fix them and call again.
+
+Fix runs only: an option of a follow_up round may carry "action": "reverify" ("Run verify
+again"). When the user picks it, the ticket goes back through CI to verify instead of to
+another fix run.
+
+files (optional): artifact ids from upload_artifact (a .github/ patch, say), shown as
+download links on the round and listed with the ticket's files.`
 
 const schemaSubmitQuestions = `{
   "type": "object",
@@ -40,6 +47,8 @@ const schemaSubmitQuestions = `{
   "properties": {
     "purpose": {"type": "string", "enum": ["requirement", "design", "follow_up", "verify"],
       "description": "What the answers feed. Defaults to follow_up."},
+    "files": {"type": "array", "items": {"type": "string"},
+      "description": "Artifact ids (upload_artifact) to attach to the round as downloads."},
     "tree": {
       "type": "object",
       "required": ["title", "questions"],
@@ -73,6 +82,8 @@ const schemaSubmitQuestions = `{
         "label": {"type": "string", "minLength": 1},
         "description": {"type": "string"},
         "recommended": {"type": "boolean"},
+        "action": {"type": "string", "enum": ["reverify"],
+          "description": "Fix follow_up rounds only: picking this option sends the ticket back through CI to verify."},
         "preview": {
           "type": "object",
           "properties": {
@@ -265,9 +276,22 @@ is no pull request). Use sparingly for things reviewers should see on GitHub.`
 
 const descListPulls = `List the project's open pull requests (number, title, branch, head sha, draft).`
 
+const descNothingToFix = `Fix runs only: end the fix without a push, because there is nothing left to fix
+(the failure is already fixed on the PR's head, say by the user's own push). reason says why,
+in a sentence the user reads on the ticket. The ticket goes back to CI on the PR's current
+head and then to a fresh verify; it never skips them, so a wrong call fails verify again
+and spends a fix round. Not allowed after push_branch or submit_questions in the same run.
+Call stage_done after it.`
+
+const schemaNothingToFix = `{
+  "type": "object",
+  "required": ["reason"],
+  "properties": {"reason": {"type": "string", "minLength": 1, "description": "Why there is nothing to fix."}}
+}`
+
 const descStageDone = `Record this run's summary. summary (markdown) tells the user and the next stage
 what was done, what is left, and anything surprising. The stage's outcome tool (open_pr,
-push_branch, submit_proof, submit_questions) is what finishes it; call this last, then end
+push_branch, nothing_to_fix, submit_proof, submit_questions) is what finishes it; call this last, then end
 your turn.`
 
 const schemaStageDone = `{

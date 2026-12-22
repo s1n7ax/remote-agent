@@ -51,7 +51,7 @@ Any stage may need the user again: it submits a `follow_up` round and ends, and 
 
 | Tool                                 | Used by             | Does                                                                         |
 | ------------------------------------ | ------------------- | ---------------------------------------------------------------------------- |
-| `submit_questions(tree)`             | any                 | posts a question round to the card (`questions` skill); the ticket waits      |
+| `submit_questions(tree, files)`      | any                 | posts a question round to the card (`questions` skill), with artifact ids in `files` as downloads; the ticket waits |
 | `submit_requirement(markdown)`       | design, build       | stores the requirement on the ticket; replaces the previous one              |
 | `submit_decisions(markdown)`         | design, build       | stores the decisions file on the ticket; replaces the previous one           |
 | `upload_artifact(path)`              | design, verify      | stores a file (a screenshot) and returns its artifact id                     |
@@ -59,6 +59,7 @@ Any stage may need the user again: it submits a `follow_up` round and ends, and 
 | `start_preview(command, port)`       | design              | serves one prototype on the tailnet preview URL (one at a time)              |
 | `submit_proof(verdict, report_markdown, files)` | verify | attaches the `/verify` report and its screenshots to the ticket              |
 | `push_branch()`                      | build, fix, verify, job | pushes the checked-out branch to `origin`; refuses the default branch    |
+| `nothing_to_fix(reason)`             | fix                 | ends a fix without a push; the ticket goes back to CI on the PR's head, then verify |
 | `open_pr(title, body, draft)`        | build               | opens the ticket's PR from the goal branch                                   |
 | `update_pr(body)`                    | verify              | replaces the PR description                                                  |
 | `ci_status()`, `ci_logs(check)`      | fix, job            | reads the checks on the branch's head, and one check's log                   |
@@ -73,7 +74,7 @@ Each stage's **outcome tool** reports that the stage is done:
 | explore   | `submit_questions`, or `stage_done` when there is nothing to ask |
 | design    | `submit_questions` (round 2); on a CI-failure ticket `stage_done` after `submit_requirement` |
 | build     | `open_pr` (or `push_branch` when the ticket already has a PR)  |
-| fix       | `push_branch`                                                 |
+| fix       | `push_branch`, or `nothing_to_fix(reason)`                    |
 | verify    | `submit_proof` (PASS or FAIL)                                 |
 | job       | `stage_done`                                                  |
 | any       | `submit_questions` with `purpose: "follow_up"`                |
@@ -132,6 +133,10 @@ The prompt says why: a red CI run (with the failing checks), a merge conflict wi
 - **Change request** (kind `change_request`). Do the latest change request in `## Change requests`; the earlier ones are done and must stay done. Its images are listed with it. When it asks for something beyond the requirement, build nothing yet: push nothing, submit a `follow_up` round whose first question is a `confirm` holding the full updated requirement as its `context`, and `stage_done`. After a yes, `submit_requirement` the updated requirement, then do the change. A plain fix needs no questions. Change requests come only from the app: never read review comments on the PR for the task.
 
 When the fix changed code, follow `/implement`'s Review, Fix and Simplify steps on the fix's changes, in this session. Then run the gate until green, `push_branch()`, and `stage_done(summary)`: the cause, the fix, the review findings fixed vs skipped, and the commands that now pass. The app waits for CI again. A failure you cannot fix without the user (a missing secret, a flaky external service, a requirement that cannot pass CI): submit a `follow_up` round instead of guessing, and end the run.
+
+- **Nothing to fix.** First compare the failure with the PR's current head (`ci_status()`, `git log`): the user may have pushed the fix themselves, or the failure may already be gone. When nothing is left to fix, push nothing: call `nothing_to_fix(reason)` with one sentence the user reads on the ticket, then `stage_done(summary)`. The ticket goes back to CI on the PR's current head and then to a fresh verify; it never skips them, so a wrong call fails verify again and spends a fix round.
+- **Run verify again.** Every `follow_up` round a fix run posts offers "Run verify again" as an option with `"action": "reverify"` (for when the user has fixed it, or wants the head tested as it is). Choosing it sends the ticket through CI to verify instead of to another fix run.
+- **A `.github/` change.** Agents can never push a change under `.github/` (the push is refused). When the fix needs one, hand it to the user as a patch: commit the `.github/` change alone, `git format-patch -1 -o .ship/<goal>/` it, drop that commit from the branch (`git reset --hard HEAD~1`, or a revert when it is pushed already), run the gate and `push_branch()` the rest, `upload_artifact` the patch, and post a `follow_up` round with the patch's artifact id in `files`: say how to apply it (`git am <file>`, then push), and offer "Run verify again" for after the user applied it.
 
 ## Stage: verify
 
@@ -224,6 +229,7 @@ The impl check gets at most 2 fix-and-recheck rounds in its build run; the app g
 - Never merge, try to merge, or ask for a way to merge.
 - Never reach GitHub except through the app's tools: no `git push`, no CLI, no API calls, no tokens.
 - Never push the default branch, rebase a pushed branch, or force-push.
+- Never change a file under `.github/` in a pushed commit; hand it over as a patch (Stage: fix).
 - Never poll or wait for CI; the app does.
 - Never ask the user in the chat; questions go to the card.
 - Never skip the final validation or `/verify`.

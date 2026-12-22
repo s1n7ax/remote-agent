@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS tickets (
 	ci_workflow_id INTEGER NOT NULL DEFAULT 0,
 	-- When the ticket entered Ready; NULL outside Ready.
 	queued_at TIMESTAMP,
+	-- The PR head the current fix started from.
+	fix_head_sha TEXT NOT NULL DEFAULT '',
+	-- The loop guard: runs of loop_stage in a row with the PR head at loop_head.
+	loop_stage TEXT NOT NULL DEFAULT '',
+	loop_head TEXT NOT NULL DEFAULT '',
+	loop_runs INTEGER NOT NULL DEFAULT 0,
 	created_at TIMESTAMP NOT NULL,
 	updated_at TIMESTAMP NOT NULL
 );
@@ -81,6 +87,8 @@ CREATE TABLE IF NOT EXISTS rounds (
 	stage TEXT NOT NULL,
 	tree TEXT NOT NULL,
 	answers TEXT NOT NULL DEFAULT '{}',
+	-- Artifact ids attached to the round, as a JSON array.
+	files TEXT NOT NULL DEFAULT '[]',
 	completed_at TIMESTAMP,
 	created_at TIMESTAMP NOT NULL,
 	PRIMARY KEY (ticket_id, n)

@@ -71,6 +71,11 @@ var addedColumns = []struct{ table, column, def string }{
 	{"projects", "ci_watch", "INTEGER NOT NULL DEFAULT 0"},
 	{"tickets", "origin", "TEXT NOT NULL DEFAULT ''"},
 	{"tickets", "ci_workflow_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"tickets", "fix_head_sha", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "loop_stage", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "loop_head", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "loop_runs", "INTEGER NOT NULL DEFAULT 0"},
+	{"rounds", "files", "TEXT NOT NULL DEFAULT '[]'"},
 }
 
 // addColumns adds every column of addedColumns that its table lacks, and

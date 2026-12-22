@@ -57,7 +57,7 @@ func (h *fakeHost) count() int {
 	return len(h.calls)
 }
 
-func (h *fakeHost) SubmitQuestions(_ context.Context, r Run, p domain.Purpose, tree domain.QuestionTree) (int, error) {
+func (h *fakeHost) SubmitQuestions(_ context.Context, r Run, p domain.Purpose, tree domain.QuestionTree, _ []string) (int, error) {
 	return 2, h.record(r, ToolSubmitQuestions, struct {
 		P domain.Purpose
 		T domain.QuestionTree
@@ -110,6 +110,9 @@ func (h *fakeHost) GetTicket(_ context.Context, r Run) (any, error) {
 }
 func (h *fakeHost) CreateIssue(_ context.Context, r Run, title, body string) (github.Issue, error) {
 	return github.Issue{Number: 9, Title: title}, h.record(r, ToolCreateIssue, title)
+}
+func (h *fakeHost) NothingToFix(_ context.Context, r Run, reason string) error {
+	return h.record(r, ToolNothingToFix, reason)
 }
 func (h *fakeHost) StageDone(_ context.Context, r Run, summary string) error {
 	return h.record(r, ToolStageDone, summary)

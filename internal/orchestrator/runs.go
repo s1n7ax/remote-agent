@@ -67,6 +67,8 @@ type activeRun struct {
 	summary   string
 	// requirement: the run submitted the requirement.
 	requirement bool
+	// nothingToFix is the reason a fix run gave for ending without a push.
+	nothingToFix string
 
 	// Set by the orchestrator or the user.
 	stopRequested bool
@@ -79,6 +81,10 @@ type activeRun struct {
 	left          time.Duration // time left on the timeout, while paused
 	timedOut      time.Duration // the limit, when the run timed out
 
+	// reverify is set when the user's Re-verify stopped the run: the ticket
+	// is already on its way to CI, and settle leaves it there.
+	reverify bool
+
 	// settled is set, under tmu, once settle has decided the ticket's next
 	// state: a rewind after that finds no run to stop.
 	settled bool
@@ -86,6 +92,14 @@ type activeRun struct {
 	// chatgpt is set for a Pi run on the ChatGPT plan: the credential file
 	// the app keeps its access token in.
 	chatgpt *chatgptAuth
+}
+
+// markReverify tells settle that the ticket moved on to CI while the run
+// was being stopped, so it is not parked in the backlog.
+func (ar *activeRun) markReverify() {
+	ar.mu.Lock()
+	ar.reverify = true
+	ar.mu.Unlock()
 }
 
 // usesBrowser reports whether a stage may drive a browser (and so takes the
@@ -143,6 +157,10 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	runner, ok := o.runners[kind]
 	if !ok {
 		return false, fmt.Errorf("no runner for agent %q", kind)
+	}
+
+	if moved, err := o.pushedBeforeFix(ctx, p, t); err != nil || moved {
+		return false, err
 	}
 
 	creds, ready, err := o.agentCredentials(ctx, t, kind)
@@ -275,6 +293,11 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		if c.WontDo() || (c.Kind == domain.KindTicket && (c.Status == domain.StatusNeedsInput || c.Status == domain.StatusDone)) {
 			return errUnchanged
 		}
+		if c.Kind == domain.KindTicket && c.Stage != t.Stage {
+			// Re-verify or a push moved it on while the run was starting.
+			ar.markReverify()
+			return errUnchanged
+		}
 		c.Status = domain.StatusWorking
 		c.StatusNote = ""
 		if lane {
@@ -320,6 +343,36 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		defer releaseBrowser()
 		o.watch(context.WithoutCancel(ctx), ar)
 	}()
+	return true, nil
+}
+
+// pushedBeforeFix reads the PR head before a fix run starts: when someone
+// else pushed since the fix began (between two CI polls), the ticket goes
+// to CI on that head instead, and moved is true.
+func (o *Orchestrator) pushedBeforeFix(ctx context.Context, p domain.Project, t domain.Ticket) (moved bool, err error) {
+	if t.Stage != domain.StageFix || t.PR == 0 || t.FixHeadSHA == "" || isConversation(t) {
+		return false, nil
+	}
+	pr, err := o.gh.Pull(ctx, p.Repo, t.PR)
+	if err != nil {
+		return false, fmt.Errorf("read PR #%d: %w", t.PR, err)
+	}
+	if !o.pushedByUser(ctx, t, pr.HeadSHA) {
+		return false, nil
+	}
+	_, err = o.update(ctx, t.ID, func(c *domain.Ticket) error {
+		if !fixWatched(*c) || !o.pushedByUser(ctx, *c, pr.HeadSHA) {
+			return errUnchanged
+		}
+		return o.userPushed(ctx, c, pr.HeadSHA)
+	})
+	if errors.Is(err, errUnchanged) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	o.RecheckCI(t.ID)
 	return true, nil
 }
 

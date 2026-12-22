@@ -163,7 +163,7 @@ Answers list visible questions only, in tree order; a hidden question's answer i
 
 ## What each run hands back, and where the ticket goes
 
-A run ends with its turn: the app starts Claude runs with background tasks disabled and without the subagent tool, so nothing outlives the turn. The stage is finished by its **outcome tool** (`open_pr`, `push_branch`, `submit_proof`, `submit_questions`), or by `stage_done(summary)` for explore and job; the summary (or, without it, the agent's last message) goes on the card. The ticket's next state depends on what the run submitted:
+A run ends with its turn: the app starts Claude runs with background tasks disabled and without the subagent tool, so nothing outlives the turn. The stage is finished by its **outcome tool** (`open_pr`, `push_branch` or `nothing_to_fix`, `submit_proof`, `submit_questions`), or by `stage_done(summary)` for explore and job; the summary (or, without it, the agent's last message) goes on the card. The ticket's next state depends on what the run submitted:
 
 | Stage     | Expected calls before `stage_done`                                                      | Next                                                                                 |
 | --------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -172,12 +172,15 @@ A run ends with its turn: the app starts Claude runs with background tasks disab
 | `design` (CI-failure ticket) | `submit_requirement`, `submit_decisions`, `stage_done`; no round        | `ready(build)`                                                                        |
 | `build`   | `push_branch`, `open_pr(draft: true)` (or `update_pr` when resumed)                     | `waiting` (CI, stage `ci`)                                                           |
 | `ci`      | no run: the app polls until every check finished                                         | any check failed → `ready(fix)`; all green → `ready(verify)`                         |
-| `fix`     | `push_branch`                                                                           | `waiting` (CI); after 2 fix rounds still red → `failed`                              |
+| `fix`     | `push_branch`, or `nothing_to_fix(reason)` when nothing is left to fix                   | `waiting` (CI on the PR's current head, then verify); after 2 fix rounds still red → `failed` |
 | `verify`  | `submit_proof(verdict)`, `update_pr` on PASS                                             | PASS: app marks the PR ready, waits for CI once more → `in_review`; FAIL → `ready(fix)` |
 | `in_review` | no run: the user merges, or taps Request changes                                      | Request changes → `ready(fix)` with kind `change_request`; the verified commit is cleared |
 | `job`     | anything the job needs                                                                  | `done`                                                                               |
 
 - **A `follow_up` round** (`submit_questions` with `purpose: follow_up`) from any stage → `needs_input`, then `ready(<same stage>)` with `resumed: follow_up answered`.
+- **"Run verify again"** — an option of a fix run's `follow_up` round with `"action": "reverify"`. When the user picks it, the ticket goes to `waiting` (CI on the PR's current head) and then to verify, instead of `ready(fix)`. The fix-round count is kept. The user's **Re-verify** button does the same when no round is open.
+- **A push that is not the agent's** while the ticket is in fix (`ready`, or `needs_input` on a fix round) → the open round is cancelled and the ticket goes to `waiting` (CI on the new head). The fix-round count is kept.
+- **Loop guard** → the 4th run of build, fix or verify in a row that the agent ended with no new commit on the PR fails the ticket (`4 <stage> runs in a row with no new commit on the PR`). Runs ended by a usage limit, a restart, a Stop or the spend cap do not count. Retry, Re-verify, a new PR head and a stage change start the count again.
 - **No outcome** (a build that ends without a PR, a verify without a verdict, with no `follow_up` round) → the run failed: the app continues it once — the next Claude run resumes the same session, with `## Why the last run stopped` — and a second such end fails the ticket with the agent's last message. Retry resumes the session again.
 - **Crash, kill, usage limit** → the run did not finish: re-queue the same stage with `resumed: …`; the skills resume from the checkout's state.
 - **Time limit** → each run has one (the project's `runTimeoutMinutes`, else the server's `runTimeoutMinutes`, default 120; time paused does not count). A run that reaches it is stopped, and the ticket fails with `timed out after N minutes`.
@@ -192,7 +195,10 @@ The skills rely on these; they go beyond the tool list in `docs/architecture.md`
 3. **`open_pr` opens from the goal branch into the base branch**; `update_pr`, `ci_status`, `ci_logs`, `get_issue` and `comment` target the ticket's PR or issue. Job runs have no ticket PR/issue, so for jobs these tools need an optional `number` argument (PR or issue number). `ci_status` in a job reads the checked-out branch's head.
 4. **`start_preview(command, port)`** runs `command` from the checkout root in the ticket's sandbox, keeps it running after the run ends, and stops the previous preview. `submit_prototypes(list)` items carry `{ name, branch, description, artifacts: [ids], preview: { command, port } }` so the app can switch the preview when the user asks.
 5. **`submit_proof(verdict, report_markdown, files)`**: `files` are paths relative to the checkout; image links in the markdown use the same relative paths (`.ship/<goal>/verify/<n>/<file>.png`), which the app rewrites to its artifact URLs.
-6. **No merge tool**, and no tool that returns the GitHub token.
+6. **`nothing_to_fix(reason)`** is a fix run's outcome when there is nothing left to fix. It is refused outside fix runs, after `push_branch`, and in a run that posted a round; `push_branch` and `submit_questions` are refused after it.
+7. **`submit_questions(tree, purpose, files)`**: `files` are artifact ids of the ticket (from `upload_artifact`), shown on the round as download links and listed with the ticket's files. An option's `action: "reverify"` is accepted only in a fix run's `follow_up` round.
+8. **The `.github/` guard** refuses a push only when the agent's own commits change a file under `.github/`: a protected file that differs between the branch's head on GitHub and the pushed commit, unless it came in with a merge of the default branch (ADR 0019).
+9. **No merge tool**, and no tool that returns the GitHub token.
 
 ## Example — the first message of a design run
 
