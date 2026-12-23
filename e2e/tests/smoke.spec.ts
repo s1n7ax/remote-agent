@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 // One ticket end to end: idea → branching question round → design round →
 // build opens a PR → CI → verify attaches proof → in review → the user merges.
@@ -802,6 +802,13 @@ test('selected text is read aloud with Alt+O or the tap control', async ({ page,
   // A rendered heading is read as its words, without the markdown "#".
   await select(heading);
   await expect(readBtn).toBeVisible();
+  // On a phone it stays at the bottom centre, above the navigation pill.
+  const place = await readBtn.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { middle: r.left + r.width / 2 - innerWidth / 2, below: innerHeight - r.bottom };
+  });
+  expect(Math.abs(place.middle)).toBeLessThan(1);
+  expect(place.below).toBeCloseTo(152, 0);
   await page.keyboard.press('Alt+KeyO');
   expect((await speech()).spoken).toEqual(['Add a greeting']);
   await expect(stopBtn).toBeVisible();
@@ -869,6 +876,258 @@ test('a browser without speech says it cannot read aloud', async ({ page }) => {
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
   await page.getByRole('button', { name: /^Read aloud/ }).tap();
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
+});
+
+// The app runs on its built-in mock data here (?mock): only the browser matters.
+test.describe('on a computer, Read aloud shows next to the selected text', () => {
+  const { defaultBrowserType: _, ...chrome } = devices['Desktop Chrome'];
+  test.use({ ...chrome, viewport: { width: 1280, height: 800 } });
+
+  type Rect = { left: number; top: number; right: number; bottom: number };
+  const read = (page: Page) => page.getByRole('button', { name: /^Read aloud/ });
+  const stop = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
+  const box = async (l: Locator): Promise<Rect> => {
+    const b = (await l.boundingBox())!;
+    return { left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height };
+  };
+  /** The box around the selected text itself. */
+  const selectionBox = (page: Page) =>
+    page.evaluate(() => {
+      const r = [...getSelection()!.getRangeAt(0).getClientRects()].filter((c) => c.width > 0);
+      return { left: Math.min(...r.map((c) => c.left)), top: Math.min(...r.map((c) => c.top)), right: Math.max(...r.map((c) => c.right)), bottom: Math.max(...r.map((c) => c.bottom)) };
+    });
+  /** Where a phrase is on the screen. */
+  const phrase = (l: Locator, words: string) =>
+    l.evaluate((el, w) => {
+      const node = el.firstChild as Text;
+      const at = node.data.indexOf(w);
+      const r = document.createRange();
+      r.setStart(node, at);
+      r.setEnd(node, at + w.length);
+      const { left, top, right, bottom } = r.getBoundingClientRect();
+      return { left, top, right, bottom };
+    }, words);
+  const middle = (r: Rect) => (r.top + r.bottom) / 2;
+  const distance = (r: Rect, x: number, y: number) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+  const spoken = (page: Page) => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+  /** Lets the app handle the last input, and draws it. */
+  const settle = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
+
+  async function drag(page: Page, from: [number, number], to: [number, number]) {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+    await page.mouse.move(...to);
+    await settle(page);
+    await expect(read(page)).toBeHidden(); // it does not chase the cursor
+    await page.mouse.up();
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { spoken: string[] };
+      w.spoken = [];
+      Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u: SpeechSynthesisUtterance) => w.spoken.push(u.text), cancel() {} }, configurable: true });
+    });
+    await page.goto('/?mock#/p/1/t/101/requirement');
+    // Known text: one sentence, a paragraph of many lines, and enough after it to scroll.
+    await page.locator('.md').first().evaluate((el) => {
+      const long = 'These words fill a paragraph of several lines on every screen. '.repeat(12);
+      el.innerHTML = `<p>Before it all.</p><p>One short sentence to select.</p><p>${long}</p>` + '<p>Some more text after that.</p>'.repeat(60);
+    });
+  });
+
+  test('after dragging, double-clicking and triple-clicking', async ({ page }) => {
+    const short = page.locator('.md p').nth(1);
+    const long = page.locator('.md p').nth(2);
+
+    // Downwards: below the text, close to the cursor.
+    let from = await phrase(short, 'short');
+    let to = await phrase(long, 'fill');
+    await drag(page, [from.left, middle(from)], [to.right, middle(to)]);
+    await expect(read(page)).toBeVisible();
+    let button = await box(read(page));
+    expect(button.top).toBeGreaterThanOrEqual((await selectionBox(page)).bottom);
+    expect(distance(button, to.right, middle(to))).toBeLessThan(60);
+
+    // Upwards: above it.
+    from = await phrase(long, 'fill');
+    to = await phrase(short, 'short');
+    await page.mouse.click(5, 790);
+    await expect(read(page)).toHaveCount(0); // cleared with the selection
+    await drag(page, [from.right, middle(from)], [to.left, middle(to)]);
+    await expect(read(page)).toBeVisible();
+    button = await box(read(page));
+    expect(button.bottom).toBeLessThanOrEqual((await selectionBox(page)).top);
+    expect(distance(button, to.left, middle(to))).toBeLessThan(60);
+
+    // A double-click selects a word.
+    await page.mouse.click(5, 790);
+    await page.mouse.dblclick((to.left + to.right) / 2, middle(to));
+    await expect(read(page)).toBeVisible();
+    expect((await page.evaluate(() => getSelection()!.toString())).trim()).toBe('short');
+    button = await box(read(page));
+    expect(button.top).toBeGreaterThanOrEqual(to.bottom);
+    expect(distance(button, to.right, middle(to))).toBeLessThan(60);
+
+    // A triple-click selects the whole paragraph: here one sentence.
+    await page.mouse.click(5, 790);
+    await page.mouse.click((to.left + to.right) / 2, middle(to), { clickCount: 3 });
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    button = await box(read(page));
+    const sentence = await box(short);
+    expect(button.top).toBeGreaterThanOrEqual(sentence.bottom);
+    expect(button.top - sentence.bottom).toBeLessThan(20);
+    expect(distance(button, to.right, middle(to))).toBeLessThan(60);
+    await read(page).click();
+    expect(await spoken(page)).toEqual(['One short sentence to select.']);
+    await stop(page).click();
+
+    // With several lines, the button goes below the last of them, not over them.
+    const line = await phrase(long, 'fill');
+    await page.mouse.click(5, 790);
+    await page.mouse.click(line.left + 5, middle(line), { clickCount: 3 });
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    button = await box(read(page));
+    const paragraph = await box(long);
+    expect(paragraph.bottom - paragraph.top).toBeGreaterThan(60);
+    expect(button.top).toBeGreaterThanOrEqual(paragraph.bottom);
+    expect(button.top - paragraph.bottom).toBeLessThan(20);
+
+    // Alt+O on other text while reading moves Stop next to that text.
+    await read(page).click();
+    const other = await phrase(long, 'several');
+    const x = other.left + 5;
+    await page.mouse.dblclick(x, middle(other));
+    await settle(page);
+    expect((await box(stop(page))).top).toBeCloseTo(button.top, 0);
+    await page.keyboard.press('Alt+KeyO');
+    await settle(page);
+    const moved = await box(stop(page));
+    expect(moved.top).toBeGreaterThanOrEqual(other.bottom);
+    expect(distance(moved, x, middle(other))).toBeLessThan(60);
+    expect((moved.left + moved.right) / 2).toBeCloseTo(x, 0);
+  });
+
+  test('follows the text as it scrolls, while Stop stays put', async ({ page }) => {
+    const word = page.locator('.md p').nth(20);
+    await word.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const at = await phrase(word, 'more');
+    await page.mouse.dblclick(at.left + 5, middle(at));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const before = await box(read(page));
+    await page.evaluate(() => scrollBy(0, 100));
+    await settle(page);
+    expect((await box(read(page))).top).toBeCloseTo(before.top - 100, 0);
+    await page.evaluate(() => scrollBy(0, 600));
+    await expect(read(page)).toBeHidden();
+    await page.evaluate(() => scrollBy(0, -700));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    expect((await box(read(page))).top).toBeCloseTo(before.top, 0);
+
+    // Stop takes the exact place of Read aloud, through scrolling, clearing and another screen.
+    await page.mouse.move(before.right - 6, middle(before));
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(stop(page)).toBeVisible();
+    const same = async () => {
+      await settle(page);
+      const now = await box(stop(page));
+      for (const side of ['left', 'top', 'right', 'bottom'] as const) expect(now[side]).toBeCloseTo(before[side], 0);
+    };
+    await same();
+    await page.evaluate(() => scrollBy(0, 300));
+    await same();
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await same();
+    await page.evaluate(() => (location.hash = '#/skills'));
+    await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible();
+    await same();
+    // The cursor has not moved: one more click stops it.
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(stop(page)).toHaveCount(0);
+  });
+
+  test('stays inside the window at every edge', async ({ page }) => {
+    await page.evaluate(() => {
+      document.querySelector('.md')!.innerHTML = [
+        'left:0;top:56px', 'right:0;top:56px', 'left:0;bottom:0', 'right:0;bottom:0',
+      ].map((at) => `<p style="position:fixed;margin:0;z-index:5;${at}">corner</p>`).join('');
+    });
+    for (const corner of await page.locator('.md').first().locator('p').all()) {
+      const at = await box(corner);
+      await page.mouse.dblclick((at.left + at.right) / 2, middle(at));
+      await expect(read(page)).toBeVisible();
+      await settle(page);
+      const button = await box(read(page));
+      expect(button.left).toBeGreaterThanOrEqual(0);
+      expect(button.top).toBeGreaterThanOrEqual(0);
+      expect(button.right).toBeLessThanOrEqual(1280);
+      expect(button.bottom).toBeLessThanOrEqual(800);
+      expect(button.top >= at.bottom || button.bottom <= at.top).toBe(true);
+    }
+  });
+
+  test('after selecting with the keyboard, on the page and in a text box', async ({ page }) => {
+    const short = page.locator('.md p').nth(1);
+    await short.evaluate((el) => getSelection()!.setBaseAndExtent(el.firstChild!, 4, el.firstChild!, 5));
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const word = await phrase(short, 'short');
+    let button = await box(read(page));
+    expect(button.top).toBeGreaterThanOrEqual(word.bottom);
+    expect(distance(button, word.right, word.bottom)).toBeLessThan(20);
+
+    // A plain text box, scrolled inside: the moving end is the start of the selection.
+    await page.goto('/?mock#/p/1/manager');
+    const field = page.getByRole('textbox', { name: 'Ask the Manager' });
+    await field.fill(`${'a line of the question\n'.repeat(20)}the end`);
+    await field.press('ControlOrMeta+End');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    button = await box(read(page));
+    const area = await box(field);
+    // The last line is at the bottom of the box, one short word from its left edge.
+    expect(button.bottom).toBeLessThan(area.bottom - 20);
+    expect(button.bottom).toBeGreaterThan(area.bottom - 60);
+    expect(button.left).toBeLessThan(area.left + 60);
+    await read(page).click();
+    expect(await spoken(page)).toEqual(['end']);
+    await expect(field).toBeFocused();
+  });
+
+  test('inside a sheet, where it can be clicked, and Stop outlives the sheet', async ({ page }) => {
+    await page.goto('/?mock#/p/1/board');
+    await page.getByRole('button', { name: 'New ticket' }).first().click();
+    const sheet = page.getByRole('dialog', { name: 'New ticket' });
+    const field = sheet.getByRole('textbox', { name: 'Rough idea' });
+    await field.fill('Read this field');
+    const line = await box(field.locator('.cm-line').first());
+    await page.mouse.dblclick(line.left + 60, middle(line));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const before = await box(read(page));
+    expect(distance(before, line.left + 60, middle(line))).toBeLessThan(60);
+    await read(page).click(); // fails when the sheet covers it
+    expect((await spoken(page)).map((t) => t.trim())).toEqual(['this']);
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(stop(page)).toBeVisible();
+    expect((await box(stop(page))).top).toBeCloseTo(before.top, 0);
+    // A sheet opened while reading does not block Stop either.
+    await page.getByRole('button', { name: 'New ticket' }).first().click();
+    await expect(sheet).toBeVisible();
+    await stop(page).click();
+    await expect(stop(page)).toHaveCount(0);
+  });
 });
 
 // A stream opened before the pairing link signs in is refused, and its retry
