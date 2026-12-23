@@ -4,11 +4,12 @@ import { href, parse } from './routes';
 import type { Account, GitHubToken } from './types';
 
 describe('settings tabs', () => {
-  it('has Accounts, Runs, Project, Notifications and Appearance, in that order', () => {
-    expect(SETTINGS_TABS.map((t) => t.label)).toEqual(['Accounts', 'Runs', 'Project', 'Notifications', 'Appearance']);
+  it('has Accounts, Runs, Skills, Project, Notifications and Appearance, in that order', () => {
+    expect(SETTINGS_TABS.map((t) => t.label)).toEqual(['Accounts', 'Runs', 'Skills', 'Project', 'Notifications', 'Appearance']);
   });
   it('opens the named tab, and Accounts for none or an unknown one', () => {
     expect(settingsTab('runs')).toBe('runs');
+    expect(settingsTab('skills')).toBe('skills');
     expect(settingsTab('project')).toBe('project');
     expect(settingsTab('appearance')).toBe('appearance');
     expect(settingsTab(undefined)).toBe('accounts');

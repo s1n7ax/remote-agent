@@ -62,7 +62,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   // Settings shows one tab at a time; each tab has its own link.
   const settingsTabs = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(page).toHaveURL(/#\/settings\/accounts$/); // plain #/settings opens Accounts
-  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Project', 'Notifications', 'Appearance']);
+  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Skills', 'Project', 'Notifications', 'Appearance']);
   await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
   const headings = page.locator('main h2');
   await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
@@ -435,14 +435,19 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(mergeBox).toHaveCount(0);
 });
 
-test('the Skills tab shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
+test('the Skills tab of Settings shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
   await page.goto(`/#/login?token=${token}`);
-  await page.goto('/#/skills');
+  await page.goto('/#/settings');
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Skills' }).click();
+  await expect(page).toHaveURL(/#\/settings\/skills$/);
+  await expect(page.getByRole('button', { name: 'Run benchmark' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Imported skills' }).getByRole('button', { name: 'Add' })).toBeVisible();
   await expect(page.getByText('The built-in skills of this app version.')).toBeVisible();
   const skill = page.getByRole('link', { name: /todo-comments/ });
   await expect(skill).toBeVisible();
   await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
   await skill.click();
+  await expect(page).toHaveURL(/#\/settings\/skills\/todo-comments$/);
   await expect(page.getByLabel('Contents of SKILL.md')).toContainText('name: todo-comments');
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /commit/i })).toHaveCount(0);
@@ -461,7 +466,15 @@ test('the Skills tab shows the built-in skills read-only, and the API refuses ed
   expect(part('agents').files).toContain('worker.md');
   expect(part('instructions').files).toEqual([]);
   expect(part('commands').files).toEqual([]);
+  // Old links to Skills open the same thing inside Settings.
+  const current = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Skills' });
+  await page.goto('/#/skills/todo-comments');
+  await expect(page.getByLabel('Contents of SKILL.md')).toContainText('name: todo-comments');
+  await expect(current).toHaveAttribute('aria-current', 'page');
+  await page.goto('/#/skills/~agents/worker.md');
+  await expect(page.getByLabel('Contents of worker.md')).toContainText('name: worker');
   await page.goto('/#/skills');
+  await expect(current).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: /Subagents/ }).click();
   await expect(page.getByLabel('Contents of acceptance-tester.md')).toContainText('name: acceptance-tester');
   const worker = await request.get('/api/skills/Subagents/files/worker.md?kind=agents', { headers });
@@ -512,6 +525,76 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
   expect(t.stage).toBe('explore');
   expect(t.wontDoAt).toBeUndefined();
   expect((await github(request)).issues[created.issue].state).toBe('open');
+
+  // Reopened, it is on the Backlog tab and no longer on the board.
+  await page.getByRole('link', { name: 'Backlog', exact: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project!.id}/backlog$`));
+  await expect(page.getByRole('link', { name: /Translate the README/ })).toBeVisible();
+  await page.goto(`/#/p/${project!.id}/board`);
+  await expect(page.getByRole('region', { name: 'Needs input' }).getByText('Loading…')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Translate the README/ })).toHaveCount(0);
+});
+
+test('the Backlog tab holds the tickets not started, and the board the rest', async ({ page, request }) => {
+  // Its own project, so the backlog starts out empty.
+  const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/backlog`);
+  await expect(page.getByText('The backlog is empty.')).toBeVisible();
+
+  // New ticket opens the same form here and on the board.
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New ticket' });
+  await sheet.getByRole('textbox', { name: 'Rough idea' }).fill('Water the plants');
+  await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  const card = page.getByRole('link', { name: /Water the plants/ });
+  await expect(card).toBeVisible();
+
+  // The board has seven columns, none for the backlog, and not this ticket.
+  const pill = page.getByRole('navigation', { name: 'Main' }).last();
+  const openBacklog = async () => {
+    await pill.getByRole('button', { name: /^More/ }).click();
+    await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Backlog' }).click();
+  };
+  await pill.getByRole('link', { name: 'Board' }).click();
+  await expect(page.locator('.col h2')).toHaveText(['Needs input', 'Ready', 'Working', 'Waiting', 'In review', 'Done', 'Failed']);
+  await expect(page.locator('.col').getByText('Loading…')).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  await expect(sheet.getByRole('textbox', { name: 'Rough idea' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  // Its back link leads to the Backlog tab. Started elsewhere, it leaves that tab without a reload.
+  await openBacklog();
+  await card.click();
+  const id = Number(/\/t\/(\d+)/.exec(page.url())![1]);
+  await page.locator('a.back').click();
+  await expect(page).toHaveURL(/\/backlog$/);
+  await expect(card).toBeVisible();
+  await request.post(`/api/tickets/${id}/start`, { headers });
+  await expect(card).toHaveCount(0);
+  await pill.getByRole('link', { name: 'Board' }).click();
+  await expect(card).toBeAttached();
+
+  // One stopped while its first run works is back on the Backlog tab, and not on the board.
+  const stopped = await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea: 'Feed the cat', agent: 'fake' } })).json();
+  await request.post(`/api/tickets/${stopped.id}/start`, { headers });
+  // Stop is refused until the run is there, and the fake run takes only 0.3 seconds: ask often.
+  await expect.poll(async () => (await request.post(`/api/tickets/${stopped.id}/stop`, { headers })).ok(), { intervals: [20] }).toBe(true);
+  await expect.poll(async () => (await ticket(request, stopped.id)).status).toBe('backlog');
+  const cat = page.getByRole('link', { name: /Feed the cat/ });
+  await expect(cat).toHaveCount(0);
+  await openBacklog();
+  await expect(cat).toBeVisible();
+  await expect(card).toHaveCount(0);
+
+  // An old link to the GitHub tab opens the board.
+  await page.goto(`/#/p/${project.id}/github`);
+  await expect(page.locator('.col')).toHaveCount(7);
+  await expect(pill.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
+  await request.delete(`/api/projects/${project.id}`, { headers });
 });
 
 // Runs after the tests above, which add the e2e/demo project.
@@ -839,8 +922,8 @@ test('selected text is read aloud with Alt+O or the tap control', async ({ page,
   const cancels = (await speech()).cancels;
   await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Log/ }).click();
   await page.getByRole('navigation', { name: 'Main' }).last().getByRole('button', { name: 'More' }).click();
-  await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Skills' }).click();
-  await expect(page).toHaveURL(/#\/skills/);
+  await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/#\/settings/);
   await expect(stopBtn).toBeVisible();
   expect((await speech()).cancels).toBe(cancels);
   // With nothing selected while reading, Alt+O stops it.
@@ -870,7 +953,7 @@ test('a browser without speech says it cannot read aloud', async ({ page }) => {
   });
   await page.goto(`/#/login?token=${token}`);
   await page.goto('/#/skills');
-  const title = page.getByRole('heading', { name: 'Skills', level: 1 });
+  const title = page.getByRole('heading', { name: 'Skills', exact: true });
   await title.evaluate((node) => getSelection()!.selectAllChildren(node));
   await page.keyboard.press('Alt+KeyO');
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
@@ -1185,25 +1268,32 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
       data: { idea: 'A_very_long_unbreakable_ticket_title_that_would_push_the_page_wider_than_any_phone_screen_ever_is', agent: 'fake' },
     })
   ).json();
+  // One more of them stays in the backlog.
+  await request.post(`/api/projects/${project.id}/tickets`, {
+    headers,
+    data: { idea: 'Another_very_long_unbreakable_ticket_title_that_would_push_the_page_wider_than_any_phone_screen', agent: 'fake' },
+  });
   // The first test leaves "Add a greeting" in Done; its requirement holds a wide code block and table.
   const columns = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns as Record<string, { id: number; title: string }[]>;
   const greeting = Object.values(columns).flat().find((t) => t.title === 'Add a greeting')!.id;
   // Started, the fake agent posts round 1, whose intro, question text and option preview each hold a wide code block.
   await request.post(`/api/tickets/${created.id}/start`, { headers });
+  await expect.poll(async () => (await ticket(request, created.id)).status, { timeout: 30_000 }).toBe('needs_input');
   await page.goto(`/#/login?token=${token}`);
   await page.goto(`/#/p/${project.id}/t/${created.id}/questions`);
   await expect(page.getByText('Where should the greeting go?')).toBeVisible({ timeout: 30_000 });
 
   const screens = [
     `/#/p/${project.id}/board`,
+    `/#/p/${project.id}/backlog`,
     `/#/p/${project.id}/t/${created.id}/requirement`,
     `/#/p/${project.id}/t/${created.id}/questions`,
     `/#/p/${project.id}/t/${greeting}/requirement`,
     `/#/p/${project.id}/manager`,
-    `/#/p/${project.id}/github`,
     `/#/p/${project.id}/schedules`,
-    '/#/skills',
     '/#/settings',
+    '/#/settings/skills',
+    '/#/settings/skills/todo-comments',
     '/#/settings/runs',
     '/#/settings/notifications',
     '/#/settings/appearance',
@@ -1221,6 +1311,15 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
       }));
       expect(m, `${screen} at ${width}px`).toEqual({ scroll: width, header: width, inner: width });
     }
+    // Every item of the pill is fully on the screen, its text whole and inside it.
+    const items = await page.locator('.bottomnav > *').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const t = (el.querySelector('span') ?? el).getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && t.left >= r.left && t.right <= r.right && t.top >= r.top && t.bottom <= r.bottom;
+      }),
+    );
+    expect(items, `pill at ${width}px`).toEqual([true, true, true]);
     // Each wide block stays inside its card and scrolls sideways to the end of its line.
     // (The greeting's Idea holds a short code block, which is left out.)
     for (const screen of [`/#/p/${project.id}/t/${created.id}/questions`, `/#/p/${project.id}/t/${greeting}/requirement`]) {
@@ -1248,12 +1347,12 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
     expect(side!.width).toBeCloseTo(box!.width, 0);
   }
 
-  // Bigger text, and a pill of at most three items with big labels.
+  // Bigger text, and a pill of two tabs and the dots, with big labels.
   await page.goto(`/#/p/${project.id}/board`);
   const px = (sel: string) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(await px('body')).toBeGreaterThanOrEqual(16);
   const pill = page.getByRole('navigation', { name: 'Main' }).last();
-  await expect(pill.locator(':scope > *')).toHaveCount(3);
+  await expect(pill.locator(':scope > *')).toHaveText(['Board', 'Manager', '']);
   expect(await px('.bottomnav a')).toBeGreaterThanOrEqual(13);
 
   // Board and Manager: one tap, the active one marked.
@@ -1266,21 +1365,21 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
 
   // The other tabs: two taps, through More, which then shows where you are.
   for (const [label, url] of [
-    ['GitHub', /\/github/],
+    ['Backlog', /\/backlog$/],
     ['Jobs', /\/schedules/],
-    ['Skills', /#\/skills/],
     ['Settings', /#\/settings/],
   ] as const) {
     await pill.getByRole('button', { name: /^More/ }).click();
+    await expect(page.getByRole('dialog', { name: 'More' }).getByRole('listitem')).toHaveText(['Backlog', 'Jobs', 'Settings']);
     await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: label }).click();
     await expect(page).toHaveURL(url);
     await expect(page.getByRole('dialog', { name: 'More' })).toBeHidden();
     await expect(pill.getByRole('button', { name: `More (${label})` })).toBeVisible();
   }
 
-  // Desktop is unchanged: tabs in the top bar, no bottom bar, 15px text.
+  // Desktop: tabs in the top bar, no bottom bar, 15px text.
   await page.setViewportSize({ width: 1200, height: 800 });
   await expect(page.locator('nav.bottomnav')).toBeHidden();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(6);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Board', 'Manager', 'Backlog', 'Jobs', 'Settings']);
   expect(await px('body')).toBe(15);
 });

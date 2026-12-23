@@ -119,17 +119,6 @@ func TestIssues(t *testing.T) {
 		}
 		writeJSON(w, map[string]any{"number": 7, "body": "B2"})
 	})
-	f.on("GET /repos/o/r/issues", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("state") != "open" {
-			t.Errorf("state = %q", r.URL.Query().Get("state"))
-		}
-		if r.URL.Query().Get("page") == "" {
-			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/issues?state=open&page=2>; rel="next", <x>; rel="last"`, f.srv.URL))
-			writeJSON(w, []any{map[string]any{"number": 1}, map[string]any{"number": 2, "pull_request": map[string]any{}}})
-			return
-		}
-		writeJSON(w, []any{map[string]any{"number": 3}})
-	})
 	is, err := c.CreateIssue(ctx, "o/r", "T", "B")
 	if err != nil || is.Number != 7 {
 		t.Fatalf("CreateIssue = %+v, %v", is, err)
@@ -138,26 +127,15 @@ func TestIssues(t *testing.T) {
 	if is, err = c.UpdateIssue(ctx, "o/r", 7, IssueUpdate{Body: &body}); err != nil || is.Body != "B2" {
 		t.Fatalf("UpdateIssue = %+v, %v", is, err)
 	}
-	list, err := c.ListIssues(ctx, "o/r")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var nums []int
-	for _, is := range list {
-		nums = append(nums, is.Number)
-	}
-	if !slices.Equal(nums, []int{1, 3}) {
-		t.Errorf("ListIssues numbers = %v, want [1 3] (PR filtered, page 2 followed)", nums)
-	}
 }
 
 func TestForeignLinkRefused(t *testing.T) {
 	f, c := newFake(t)
-	f.on("GET /repos/o/r/issues", func(w http.ResponseWriter, r *http.Request) {
+	f.on("GET /repos/o/r/pulls", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Link", `<https://evil.example/steal>; rel="next"`)
 		writeJSON(w, []any{})
 	})
-	if _, err := c.ListIssues(ctx, "o/r"); err == nil || !strings.Contains(err.Error(), "refusing link") {
+	if _, err := c.ListPulls(ctx, "o/r", time.Time{}); err == nil || !strings.Contains(err.Error(), "refusing link") {
 		t.Fatalf("err = %v, want refusal", err)
 	}
 }

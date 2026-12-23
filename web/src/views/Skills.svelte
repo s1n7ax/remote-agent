@@ -160,7 +160,7 @@
       <p class="small">The Agent config repo is <strong>{status.repo}</strong>, but no commit of it was fetched yet, so runs use the built-in skills.</p>
     {:else}
       <p class="small">The built-in skills of this app version.</p>
-      <p class="muted small">Read-only. To change them through PRs, set an Agent config repo in <a href={href({ name: 'settings' })}>Settings</a>.</p>
+      <p class="muted small">Read-only. To change them through PRs, set an Agent config repo on the <a href={href({ name: 'settings', tab: 'runs' })}>Runs</a> tab.</p>
     {/if}
     {#if status.warning}
       <p class="warning small" role="alert">{status.warning}</p>
@@ -173,14 +173,14 @@
   {#if from}<span class={['badge', { primary: from !== 'builtin' }]}>{originText[from]}</span>{/if}
 {/snippet}
 
-<div class="page">
+<div class="skills">
   {#if error}
     <div class="empty"><p>Could not load skills: {error}</p></div>
   {:else if !skills}
     <p class="muted">Loading…</p>
   {:else if skill && current}
-    <a class="back" href={href({ name: 'skills' })}><Icon name="back" size={18} /> Skills</a>
-    <h1>{current.name}</h1>
+    <a class="back" href={href({ name: 'settings', tab: 'skills' })}><Icon name="back" size={18} /> Skills</a>
+    <h2>{current.name}</h2>
     {#if current.kind === 'imported'}
       <p class="muted small source-line">
         Imported from <span class="mono">{current.source}</span> at <span class="mono">{short(current.commit ?? '')}</span>. Read-only.
@@ -192,7 +192,7 @@
       <nav class="files" aria-label="Files">
         {#each current.files as f (f)}
           {@const from = current.origins?.[f]}
-          <a class={['mono', { on: f === path }]} href={href({ name: 'skills', skill: key(current), file: f })}
+          <a class={['mono', { on: f === path }]} href={href({ name: 'settings', tab: 'skills', skill: key(current), file: f })}
             >{f}{#if from}<span class="origin">{originText[from]}</span>{/if}</a
           >
         {/each}
@@ -202,10 +202,10 @@
       <p class="muted">None in this version.</p>
     {/if}
   {:else if skill}
-    <div class="empty"><p>No skill named “{skill}”.</p><a class="btn" href={href({ name: 'skills' })}>All skills</a></div>
+    <div class="empty"><p>No skill named “{skill}”.</p><a class="btn" href={href({ name: 'settings', tab: 'skills' })}>All skills</a></div>
   {:else}
     <div class="row spread">
-      <h1>Skills</h1>
+      <h2>Skills</h2>
       <button class="btn small" type="button" disabled={benching || running} onclick={runBench}>{running ? 'Benchmark running…' : 'Run benchmark'}</button>
     </div>
     {@render source()}
@@ -239,7 +239,7 @@
       {#each parts as s (s.kind)}
         <li>
           {#if s.files.length}
-            <a href={href({ name: 'skills', skill: key(s) })} class="grow">
+            <a href={href({ name: 'settings', tab: 'skills', skill: key(s) })} class="grow">
               <strong>{s.name}</strong>
               <span class="muted small">{s.description}</span>
             </a>
@@ -256,7 +256,7 @@
     <ul class="list" aria-label="Skills">
       {#each skillList as s (s.name)}
         <li>
-          <a href={href({ name: 'skills', skill: s.name })} class="grow">
+          <a href={href({ name: 'settings', tab: 'skills', skill: s.name })} class="grow">
             <strong>{s.name}</strong>
             <span class="muted small">{s.description}</span>
           </a>
@@ -311,7 +311,7 @@
           <ul class="list" aria-label="Skills of {imp.url}">
             {#each importedOf(imp.id) as s (s.name)}
               <li>
-                <a href={href({ name: 'skills', skill: key(s) })} class="grow">
+                <a href={href({ name: 'settings', tab: 'skills', skill: key(s) })} class="grow">
                   <strong>{s.name}</strong>
                   <span class="muted small">{s.description}</span>
                 </a>
@@ -326,8 +326,12 @@
   {/if}
 </div>
 
-
 <style>
+  .skills {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
   .back {
     display: inline-flex;
     align-items: center;
