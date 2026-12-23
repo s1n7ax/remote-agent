@@ -1011,6 +1011,24 @@ test.describe('on a computer, Read aloud shows next to the selected text', () =>
     expect((moved.left + moved.right) / 2).toBeCloseTo(x, 0);
   });
 
+  test('a click that clears the selection never leaves the button in the way', async ({ page }) => {
+    const at = await phrase(page.locator('.md p').nth(1), 'short');
+    await page.mouse.dblclick(at.left + 5, middle(at));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const old = await box(read(page));
+    // The browser may tell the app about the cleared selection only after the next click,
+    // which must reach the page: look at what is there as soon as the mouse is released.
+    await page.evaluate(([x, y]) => {
+      window.addEventListener('selectionchange', (e) => e.stopImmediatePropagation(), true);
+      window.addEventListener('mouseup', () => (document.title = document.elementFromPoint(x, y)!.closest('button') ? 'button' : 'page'), true);
+    }, [(old.left + old.right) / 2, middle(old)] as const);
+    await page.mouse.click(5, 790);
+    await expect(page).toHaveTitle('page');
+    await settle(page);
+    await expect(read(page)).toBeHidden();
+  });
+
   test('follows the text as it scrolls, while Stop stays put', async ({ page }) => {
     const word = page.locator('.md p').nth(20);
     await word.evaluate((el) => el.scrollIntoView({ block: 'center' }));

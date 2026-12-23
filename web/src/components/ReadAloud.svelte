@@ -149,6 +149,8 @@
       if (!pressing) return;
       pressing = false;
       mouse = e.type === 'pointerup' ? { x: e.clientX, y: e.clientY } : null;
+      // Hidden until placed again: this press may have cleared the text it was next to.
+      if (!speaking) spot = null;
       follow();
     };
     const resize = () => {
