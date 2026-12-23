@@ -167,8 +167,6 @@ func (g *fakeGitHub) CreateIssue(_ context.Context, _, title, body string) (int,
 	return n, nil
 }
 
-func (g *fakeGitHub) ListIssues(context.Context, string) ([]Issue, error) { return nil, nil }
-
 func (g *fakeGitHub) UpdateIssueBody(_ context.Context, _ string, n int, body string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()

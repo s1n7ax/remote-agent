@@ -4,6 +4,7 @@ import type { Account, AccountKind, GitHubToken } from './types';
 export const SETTINGS_TABS = [
   { id: 'accounts', label: 'Accounts', hint: 'Claude, ChatGPT, GitHub, OpenRouter' },
   { id: 'runs', label: 'Runs', hint: 'Agent config repo, MCP servers, limits' },
+  { id: 'skills', label: 'Skills', hint: 'What runs get, imports, benchmark' },
   { id: 'project', label: 'Project', hint: 'Time limit, delete' },
   { id: 'notifications', label: 'Notifications', hint: 'Push to this device' },
   { id: 'appearance', label: 'Appearance', hint: 'Theme' },

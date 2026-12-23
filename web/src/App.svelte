@@ -10,12 +10,11 @@
   import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
   import { href, router } from './lib/router.svelte';
+  import Backlog from './views/Backlog.svelte';
   import Board from './views/Board.svelte';
-  import GitHub from './views/GitHub.svelte';
   import Manager from './views/Manager.svelte';
   import Schedules from './views/Schedules.svelte';
   import Settings from './views/Settings.svelte';
-  import Skills from './views/Skills.svelte';
   import Ticket from './views/Ticket.svelte';
   import Login from './views/Login.svelte';
 
@@ -82,8 +81,10 @@
     }
   });
 
-  // New screen starts at the top; switching tabs inside a ticket or Settings keeps the scroll position.
-  const screenKey = $derived(route.name === 'ticket' ? `ticket/${route.ticketId}` : route.name === 'settings' ? 'settings' : JSON.stringify(route));
+  // New screen starts at the top; switching tabs inside a ticket or Settings keeps the scroll position. A skill or file opened in Settings is a new screen.
+  const screenKey = $derived(
+    route.name === 'ticket' ? `ticket/${route.ticketId}` : route.name === 'settings' ? href({ ...route, tab: undefined }) : JSON.stringify(route),
+  );
   $effect(() => {
     void screenKey;
     window.scrollTo(0, 0);
@@ -94,9 +95,8 @@
       ? [
           { name: 'board', label: 'Board', icon: 'board', link: href({ name: 'board', projectId: fallback.id }), on: route.name === 'board' || route.name === 'ticket' },
           { name: 'manager', label: 'Manager', icon: 'chat', link: href({ name: 'manager', projectId: fallback.id }), on: route.name === 'manager' },
-          { name: 'github', label: 'GitHub', icon: 'github', link: href({ name: 'github', projectId: fallback.id }), on: route.name === 'github' },
+          { name: 'backlog', label: 'Backlog', icon: 'backlog', link: href({ name: 'backlog', projectId: fallback.id }), on: route.name === 'backlog' },
           { name: 'schedules', label: 'Jobs', icon: 'clock', link: href({ name: 'schedules', projectId: fallback.id }), on: route.name === 'schedules' },
-          { name: 'skills', label: 'Skills', icon: 'skills', link: href({ name: 'skills' }), on: route.name === 'skills' },
           { name: 'settings', label: 'Settings', icon: 'settings', link: href({ name: 'settings' }), on: route.name === 'settings' },
         ]
       : [],
@@ -138,17 +138,15 @@
   {:else if !app.state}
     <div class="page"><p class="muted">Loading…</p></div>
   {:else if route.name === 'settings'}
-    <Settings tab={route.tab} project={fallback} />
-  {:else if route.name === 'skills'}
-    <Skills skill={route.skill} file={route.file} />
+    <Settings tab={route.tab} project={fallback} skill={route.skill} file={route.file} />
   {:else if 'projectId' in route && !project}
     <div class="page"><div class="empty"><p>Project not found.</p><button class="btn" type="button" onclick={() => (switching = true)}>Pick a project</button></div></div>
   {:else if project && route.name === 'board'}
     <Board {project} />
+  {:else if project && route.name === 'backlog'}
+    <Backlog {project} />
   {:else if project && route.name === 'ticket'}
     {#key route.ticketId}<Ticket {project} ticketId={route.ticketId} tab={route.tab} />{/key}
-  {:else if project && route.name === 'github'}
-    <GitHub {project} />
   {:else if project && route.name === 'schedules'}
     <Schedules {project} />
   {:else if project && route.name === 'manager'}

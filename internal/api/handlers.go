@@ -781,22 +781,8 @@ func (s *Server) projectGitHub(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("list pulls: %w", err)
 	}
-	issues, err := s.GitHub.ListIssues(ctx, p.Repo)
-	if err != nil {
-		return fmt.Errorf("list issues: %w", err)
-	}
-	tickets, err := s.Store.ProjectTickets(ctx, id)
-	if err != nil {
-		return err
-	}
-	byPR := map[int]int64{}
-	for _, t := range tickets {
-		if t.PR != 0 {
-			byPR[t.PR] = t.ID
-		}
-	}
 	sort.Slice(pulls, func(i, j int) bool { return pulls[i].Number > pulls[j].Number })
-	return ok(w, map[string]any{"repo": p.Repo, "pulls": pulls, "issues": issues, "ticketsByPr": byPR})
+	return ok(w, map[string]any{"repo": p.Repo, "pulls": pulls})
 }
 
 func (s *Server) merge(w http.ResponseWriter, r *http.Request) error {

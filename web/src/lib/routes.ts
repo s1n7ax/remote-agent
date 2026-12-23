@@ -5,15 +5,16 @@ import type { Status } from './types';
 
 export type Route =
   | { name: 'board'; projectId: number }
+  | { name: 'backlog'; projectId: number }
   /** An empty tab means the ticket's default tab (see defaultTab), picked once the ticket has loaded. */
   | { name: 'ticket'; projectId: number; ticketId: number; tab: string }
-  | { name: 'github'; projectId: number }
   | { name: 'schedules'; projectId: number }
   | { name: 'manager'; projectId: number; conversationId?: number }
-  /** No tab means the first one (Accounts). */
-  | { name: 'settings'; tab?: string }
-  /** skill names a skill, or AGENTS.md, Subagents or Commands as ~instructions, ~agents, ~commands (no skill name starts with ~). */
-  | { name: 'skills'; skill?: string; file?: string }
+  /**
+   * No tab means the first one (Accounts). skill and file belong to the Skills tab: skill names a skill, or
+   * AGENTS.md, Subagents or Commands as ~instructions, ~agents, ~commands (no skill name starts with ~).
+   */
+  | { name: 'settings'; tab?: string; skill?: string; file?: string }
   | { name: 'home' };
 
 /** Parses a location hash into a route. */
@@ -23,14 +24,22 @@ export function parse(hash: string): Route {
   if (a === 'p' && b && /^\d+$/.test(b)) {
     const projectId = +b;
     if (c === 't' && d && /^\d+$/.test(d)) return { name: 'ticket', projectId, ticketId: +d, tab: e ?? '' };
-    if (c === 'github') return { name: 'github', projectId };
+    if (c === 'backlog') return { name: 'backlog', projectId };
     if (c === 'schedules') return { name: 'schedules', projectId };
     if (c === 'manager') return { name: 'manager', projectId, conversationId: d && /^\d+$/.test(d) ? +d : undefined };
+    // Any other page, such as the GitHub tab of older versions, is the board.
     return { name: 'board', projectId };
   }
+  // Skills was a page of its own: #/skills/… opens the same thing in Settings.
+  if (a === 'skills') return skillsRoute(parts.slice(1));
+  if (a === 'settings' && b === 'skills') return skillsRoute(parts.slice(2));
   if (a === 'settings') return b ? { name: 'settings', tab: b } : { name: 'settings' };
-  if (a === 'skills') return { name: 'skills', skill: b, file: parts.slice(2).join('/') || undefined };
   return { name: 'home' };
+}
+
+/** The Skills tab of Settings, at the skill and file the rest of a link names. */
+function skillsRoute([skill, ...file]: string[]): Route {
+  return { name: 'settings', tab: 'skills', skill, file: file.join('/') || undefined };
 }
 
 /** Builds a hash link for a route. */
@@ -40,16 +49,14 @@ export function href(r: Route): string {
       return `#/p/${r.projectId}/board`;
     case 'ticket':
       return `#/p/${r.projectId}/t/${r.ticketId}${r.tab ? '/' + r.tab : ''}`;
-    case 'github':
-      return `#/p/${r.projectId}/github`;
+    case 'backlog':
+      return `#/p/${r.projectId}/backlog`;
     case 'schedules':
       return `#/p/${r.projectId}/schedules`;
     case 'manager':
       return r.conversationId ? `#/p/${r.projectId}/manager/${r.conversationId}` : `#/p/${r.projectId}/manager`;
     case 'settings':
-      return r.tab ? `#/settings/${r.tab}` : '#/settings';
-    case 'skills':
-      return r.skill ? `#/skills/${encodeURIComponent(r.skill)}${r.file ? '/' + r.file.split('/').map(encodeURIComponent).join('/') : ''}` : '#/skills';
+      return ['#/settings', r.tab, r.skill && encodeURIComponent(r.skill), r.file?.split('/').map(encodeURIComponent).join('/')].filter(Boolean).join('/');
     case 'home':
       return '#/';
   }

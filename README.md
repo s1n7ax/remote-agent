@@ -14,7 +14,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
 
 ## Features
 
-- **Projects and kanban:** add a GitHub repository as a project, or start one from nothing with New project, which creates the repository for you. Each project has a board (backlog → needs input → ready → working → waiting → in review → done). Issues, PRs and CI sit in one view, with a merge button. When you rename a repository on GitHub, its project takes the new name by itself.
+- **Projects and kanban:** add a GitHub repository as a project, or start one from nothing with New project, which creates the repository for you. Tickets not started yet wait on the project's Backlog tab; the rest are on its board (needs input → ready → working → waiting → in review → done). A ticket's PR tab shows its pull request and CI, with a merge button. When you rename a repository on GitHub, its project takes the new name by itself.
 - **Async `/ship`:**
   - Answers to a question round save as you go; the round finishes, and the ticket advances, when you tap Submit.
   - Up to 5 agents run in parallel by default; change it in Settings.
@@ -34,9 +34,9 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Taken from one GitHub repo you set in Settings (the Agent config repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).
   - It has the usual agent config layout ([ADR 0013](docs/adr/0013-agent-config-repo-uses-the-usual-layout.md)): `AGENTS.md` (personal instructions), `skills/<name>/`, `agents/` (subagents) and `commands/`; every Claude Code and pi run gets all four.
   - The repo needs only what you want to change: the built-in skills and subagents fill in whatever it doesn't have, so a repo holding only `AGENTS.md` works; a repo skill replaces the built-in one of its name as a whole folder ([ADR 0016](docs/adr/0016-built-in-skills-fill-in-the-agent-config-repo.md)).
-  - Change them through tickets and PRs on that repo; the Skills tab shows the version runs use, read-only, with each skill and subagent marked as from your repo or built-in.
+  - Change them through tickets and PRs on that repo; the Skills tab of Settings shows the version runs use, read-only, with each skill and subagent marked as from your repo or built-in.
   - Without an Agent config repo, runs use the built-in [`skills/`](skills/) and [`agents/`](agents/).
-  - Import third-party skills (e.g. Anthropic's `frontend-design`) by pasting a git URL on the Skills tab; every run gets them next to your own skills, each held at one commit until you press Update, with a link to GitHub's compare view when upstream moves on ([ADR 0014](docs/adr/0014-imported-skills-are-pinned-and-kept-in-the-app.md)).
+  - Import third-party skills (e.g. Anthropic's `frontend-design`) by pasting a git URL on the Skills tab of Settings; every run gets them next to your own skills, each held at one commit until you press Update, with a link to GitHub's compare view when upstream moves on ([ADR 0014](docs/adr/0014-imported-skills-are-pinned-and-kept-in-the-app.md)).
   - Run with/without benchmarks via `claude plugin eval`.
 - **MCP servers:**
   - Configured in the NixOS module, including Playwright.

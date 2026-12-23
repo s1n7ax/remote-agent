@@ -45,23 +45,6 @@ func (g *GitHub) CreateIssue(ctx context.Context, repo, title, body string) (int
 	return is.Number, err
 }
 
-// ListIssues implements orchestrator.GitHub.
-func (g *GitHub) ListIssues(ctx context.Context, repo string) ([]orchestrator.Issue, error) {
-	is, err := g.C.ListIssues(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]orchestrator.Issue, 0, len(is))
-	for _, i := range is {
-		labels := make([]string, 0, len(i.Labels))
-		for _, l := range i.Labels {
-			labels = append(labels, l.Name)
-		}
-		out = append(out, orchestrator.Issue{Number: i.Number, Title: i.Title, URL: i.HTMLURL, Labels: labels, Author: i.User.Login})
-	}
-	return out, nil
-}
-
 // UpdateIssueBody implements orchestrator.GitHub.
 func (g *GitHub) UpdateIssueBody(ctx context.Context, repo string, number int, body string) error {
 	_, err := g.C.UpdateIssue(ctx, repo, number, github.IssueUpdate{Body: &body})

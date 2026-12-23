@@ -13,7 +13,7 @@ agents/              # subagents (optional)
 commands/            # slash commands (optional)
 ```
 
-Anything else at the root (a README, `settings.json`, hooks, MCP config) is ignored. At every run start the app fetches the latest commit of the repo's default branch and uses it when it has `skills/<name>/SKILL.md` for every stage skill. Otherwise runs keep the last working commit (a bad merge), or use these built-in skills (no working commit yet, or a repo still in the old layout with skill folders at the root), and the Skills tab and the run's log show a warning. Without an Agent config repo, runs use the built-in skills: this directory and `../agents/`, installed with the app. They ship no `AGENTS.md` and no commands.
+Anything else at the root (a README, `settings.json`, hooks, MCP config) is ignored. At every run start the app fetches the latest commit of the repo's default branch and uses it when it has `skills/<name>/SKILL.md` for every stage skill. Otherwise runs keep the last working commit (a bad merge), or use these built-in skills (no working commit yet, or a repo still in the old layout with skill folders at the root), and the Skills tab of Settings and the run's log show a warning. Without an Agent config repo, runs use the built-in skills: this directory and `../agents/`, installed with the app. They ship no `AGENTS.md` and no commands.
 
 Each run gets the version's parts, read-only, where its agent looks for them:
 
@@ -26,7 +26,7 @@ Each run gets the version's parts, read-only, where its agent looks for them:
 
 A part the version lacks is simply not there. The project's own `AGENTS.md`/`CLAUDE.md` still load on top of the personal instructions, and the run's system prompt says the app's rules (no GitHub credential, never merge, questions only on the card) win when `AGENTS.md` clashes with them.
 
-The **Skills** tab shows what runs get: `AGENTS.md`, Subagents, Commands and every skill under `skills/`, read-only. Change them through a ticket or PR on the Agent config repo; every run that starts after the merge gets it. Benchmarks cover the skills only.
+The **Skills** tab of Settings shows what runs get: `AGENTS.md`, Subagents, Commands and every skill under `skills/`, read-only. Change them through a ticket or PR on the Agent config repo; every run that starts after the merge gets it. Benchmarks cover the skills only.
 
 ## The skills
 
@@ -112,7 +112,7 @@ Read the delta table (`CASE  WITH  W/OUT  Δ`):
 | `Δ ≈ 0.00`, both arms low           | The skill is not landing, or the graders test something it never asked for. Read the failing grader before deciding. |
 | `skill-fired` fails                 | The case measured nothing. Fix the description and rerun.                                         |
 
-In the app, the Skills tab's benchmark shows this table per skill; removing a skill is a PR deleting its directory. The stage skills (`ship`, `requirement`, `implement`, `verify`, `questions`) have no ablation suites: they are followed on instruction, so the end-to-end flow is their test.
+In the app, the benchmark on the Skills tab of Settings shows this table per skill; removing a skill is a PR deleting its directory. The stage skills (`ship`, `requirement`, `implement`, `verify`, `questions`) have no ablation suites: they are followed on instruction, so the end-to-end flow is their test.
 
 Last measured on the source config (2026-09-16, claude-sonnet-5, 3 runs per arm): `todo-comments` +0.69, `error-handling` +0.42, `git-commit` +0.35 — all kept.
 

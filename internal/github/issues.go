@@ -30,9 +30,6 @@ type Issue struct {
 	Comments  int       `json:"comments"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-
-	// PullRequest is set when the "issue" is a pull request.
-	PullRequest *struct{} `json:"pull_request,omitempty"`
 }
 
 // IssueUpdate changes an issue; nil fields are left alone.
@@ -92,26 +89,6 @@ func (c *Client) GetIssue(ctx context.Context, repo string, number int) (Issue, 
 		return Issue{}, fmt.Errorf("get issue %s#%d: %w", repo, number, err)
 	}
 	return is, nil
-}
-
-// ListIssues returns the open issues of repo, newest first, excluding pull
-// requests.
-func (c *Client) ListIssues(ctx context.Context, repo string) ([]Issue, error) {
-	p, err := repoPath(repo)
-	if err != nil {
-		return nil, err
-	}
-	all, err := listAll[Issue](ctx, c, p+"/issues?state=open&per_page=100")
-	if err != nil {
-		return nil, fmt.Errorf("list issues of %s: %w", repo, err)
-	}
-	out := all[:0]
-	for _, is := range all {
-		if is.PullRequest == nil {
-			out = append(out, is)
-		}
-	}
-	return out, nil
 }
 
 // CommentIssue adds a comment to an issue or pull request.

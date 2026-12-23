@@ -110,8 +110,6 @@ func newFakeGH(t *testing.T) *fakeGH {
 		case parts[2] == "issues" && r.Method == http.MethodPost:
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"number": 7}`)
-		case parts[2] == "issues":
-			_, _ = io.WriteString(w, `[]`)
 		case r.Method == http.MethodPatch && (strings.HasPrefix(parts[2], "issues/") || strings.HasPrefix(parts[2], "pulls/")):
 			_, _ = io.WriteString(w, `{"number": 7, "state": "closed"}`)
 		default:
@@ -339,9 +337,6 @@ func TestTokensRouteByOwner(t *testing.T) {
 		}
 		if n, err := tk.CreateIssue(ctx, repo, "t", "b"); err != nil || n != 7 {
 			t.Fatalf("%s: create issue = %d, %v", repo, n, err)
-		}
-		if _, err := tk.ListIssues(ctx, repo); err != nil {
-			t.Fatalf("%s: list issues: %v", repo, err)
 		}
 		if err := tk.SetIssueState(ctx, repo, 7, "closed", "not_planned"); err != nil {
 			t.Fatalf("%s: close issue: %v", repo, err)

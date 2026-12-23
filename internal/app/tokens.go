@@ -508,12 +508,6 @@ func (t *Tokens) CreateIssue(ctx context.Context, repo, title, body string) (n i
 	return
 }
 
-// ListIssues implements orchestrator.GitHub.
-func (t *Tokens) ListIssues(ctx context.Context, repo string) (is []orchestrator.Issue, err error) {
-	err = t.Do(ctx, repo, func(g *GitHub) (err error) { is, err = g.ListIssues(ctx, repo); return })
-	return
-}
-
 // UpdateIssueBody implements orchestrator.GitHub.
 func (t *Tokens) UpdateIssueBody(ctx context.Context, repo string, number int, body string) error {
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.UpdateIssueBody(ctx, repo, number, body) })
