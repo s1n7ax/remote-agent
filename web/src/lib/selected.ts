@@ -96,23 +96,32 @@ function measureField(el: Field, start: number, end: number): Box[] {
   return boxes;
 }
 
-/** The part of the window where the content of `el` can show: inside every box that scrolls or cuts it. */
-export function visibleArea(el: Element): Box {
+/**
+ * Where the content of `el` can show in the window: inside every box that
+ * scrolls or cuts it, and not under the bars that stay in place on top of it.
+ */
+export function visibility(el: Element): { area: Box; bars: Box[] } {
   const area = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: window.innerHeight };
-  const cut = (r: Box) => {
-    area.left = Math.max(area.left, r.left);
-    area.top = Math.max(area.top, r.top);
-    area.right = Math.min(area.right, r.right);
-    area.bottom = Math.min(area.bottom, r.bottom);
-  };
-  for (let at: Element | null = el; at && at !== document.body && at !== document.documentElement; at = at.parentElement) {
-    const style = getComputedStyle(at);
-    if (style.display !== 'inline' && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) cut(at.getBoundingClientRect());
-    // Nothing outside a dialog cuts it, and the app's bar is behind it.
-    if (at instanceof HTMLDialogElement) return area;
+  const bars: Box[] = [];
+  for (let at: Element | null = el; at && at !== document.documentElement; at = at.parentElement) {
+    if (at !== document.body) {
+      const style = getComputedStyle(at);
+      if (style.display !== 'inline' && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
+        const r = at.getBoundingClientRect();
+        area.left = Math.max(area.left, r.left);
+        area.top = Math.max(area.top, r.top);
+        area.right = Math.min(area.right, r.right);
+        area.bottom = Math.min(area.bottom, r.bottom);
+      }
+    }
+    // A sticky bar never leaves its parent, so only a parent around `el` can hold one that covers it.
+    for (const child of at.children) {
+      if (child.contains(el) || getComputedStyle(child).position !== 'sticky') continue;
+      // A bar whose own text is selected too shows that text.
+      if (!window.getSelection()?.containsNode(child, true)) bars.push(child.getBoundingClientRect());
+    }
+    // Nothing outside a dialog cuts or covers it.
+    if (at instanceof HTMLDialogElement) break;
   }
-  // The app's bar stays on top of the page as it scrolls.
-  const bar = document.querySelector('.topbar');
-  if (bar && !bar.contains(el)) area.top = Math.max(area.top, bar.getBoundingClientRect().bottom);
-  return area;
+  return { area, bars };
 }

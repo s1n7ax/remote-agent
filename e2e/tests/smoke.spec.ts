@@ -1071,6 +1071,21 @@ test.describe('on a computer, Read aloud shows next to the selected text', () =>
     await expect(stop(page)).toHaveCount(0);
   });
 
+  test('is hidden while the text is behind a bar that stays on top of the page', async ({ page }) => {
+    const word = page.locator('.md p').nth(20);
+    await word.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const at = await phrase(word, 'more');
+    await page.mouse.dblclick(at.left + 5, middle(at));
+    await expect(read(page)).toBeVisible();
+    // The ticket's tabs are pinned just below the app's bar.
+    const tabs = await box(page.getByRole('navigation', { name: 'Ticket sections' }));
+    expect(tabs.top).toBeGreaterThan(0);
+    await page.evaluate((by) => scrollBy(0, by), middle(at) - middle(tabs));
+    await expect(read(page)).toBeHidden();
+    await page.evaluate((by) => scrollBy(0, -by), tabs.bottom - tabs.top);
+    await expect(read(page)).toBeVisible();
+  });
+
   test('stays inside the window at every edge', async ({ page }) => {
     await page.evaluate(() => {
       document.querySelector('.md')!.innerHTML = [

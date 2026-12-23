@@ -21,14 +21,19 @@ export interface Spot {
 /** Space between the text and the control, and between the control and the window's edges. */
 const GAP = 8;
 
-/** The box around the parts of `rects` inside `area`, or null when none of them shows. */
-export function visibleBox(rects: Box[], area: Box): Box | null {
+/** The box around the parts of `rects` inside `area` and not under `bars`, or null when none of them shows. */
+export function visibleBox(rects: Box[], area: Box, bars: Box[] = []): Box | null {
   let out: Box | null = null;
   for (const r of rects) {
     const left = Math.max(r.left, area.left);
-    const top = Math.max(r.top, area.top);
     const right = Math.min(r.right, area.right);
-    const bottom = Math.min(r.bottom, area.bottom);
+    let top = Math.max(r.top, area.top);
+    let bottom = Math.min(r.bottom, area.bottom);
+    for (const bar of bars) {
+      if (bar.left > left || bar.right < right || bar.bottom <= top || bar.top >= bottom) continue;
+      if (bar.top <= top) top = bar.bottom;
+      else if (bar.bottom >= bottom) bottom = bar.top;
+    }
     if (right <= left || bottom <= top) continue;
     out = out
       ? { left: Math.min(out.left, left), top: Math.min(out.top, top), right: Math.max(out.right, right), bottom: Math.max(out.bottom, bottom) }

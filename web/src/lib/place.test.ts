@@ -56,4 +56,22 @@ describe('visibleBox', () => {
     expect(visibleBox([{ left: 300, top: 20, right: 500, bottom: 52 }], area)).toBeNull();
     expect(visibleBox([], area)).toBeNull();
   });
+
+  it('leaves out what is under a pinned bar', () => {
+    const tabs = { left: 0, top: 52, right: 1280, bottom: 97 };
+    const foot = { left: 0, top: 740, right: 1280, bottom: 800 };
+    const line = (top: number) => [{ left: 300, top, right: 500, bottom: top + 20 }];
+    expect(visibleBox(line(64), area, [tabs, foot])).toBeNull();
+    expect(visibleBox(line(760), area, [tabs, foot])).toBeNull();
+    expect(visibleBox(line(90), area, [tabs, foot])).toEqual({ left: 300, top: 97, right: 500, bottom: 110 });
+    expect(visibleBox(line(730), area, [tabs, foot])).toEqual({ left: 300, top: 730, right: 500, bottom: 740 });
+  });
+
+  it('keeps text beside or above a bar that has not reached the top yet', () => {
+    const bar = { left: 0, top: 300, right: 400, bottom: 345 };
+    const above = { left: 100, top: 200, right: 300, bottom: 220 };
+    const beside = { left: 500, top: 310, right: 600, bottom: 330 };
+    expect(visibleBox([above], area, [bar])).toEqual(above);
+    expect(visibleBox([beside], area, [bar])).toEqual(beside);
+  });
 });

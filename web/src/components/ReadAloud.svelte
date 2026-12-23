@@ -8,7 +8,7 @@
   import { app } from '../lib/app.svelte';
   import { DESKTOP_QUERY } from '../lib/enterToSend';
   import { clampSpot, placeBeside, visibleBox, type Spot } from '../lib/place';
-  import { currentSelection, visibleArea } from '../lib/selected';
+  import { currentSelection, visibility } from '../lib/selected';
   import { Reader, type Outcome } from '../lib/speech';
   import Icon from './Icon.svelte';
 
@@ -62,7 +62,8 @@
     }
     const { now, rects, x } = at;
     const cover = modal();
-    const shown = cover && !cover.contains(now.within) ? null : visibleBox(rects, visibleArea(now.within));
+    const { area, bars } = visibility(now.within);
+    const shown = cover && !cover.contains(now.within) ? null : visibleBox(rects, area, bars);
     const box = shown ?? (anyway ? rects[now.backward ? 0 : rects.length - 1] : null);
     if (!speaking) width = control.offsetWidth;
     const size = { width: Math.max(width, control.offsetWidth), height: control.offsetHeight };
