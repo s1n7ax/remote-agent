@@ -65,6 +65,12 @@ type WorkflowJob struct {
 	URL        string `json:"url"`
 }
 
+// markPrefix starts the hidden marks by which the app finds its own comments on
+// GitHub again, to edit them instead of posting a second one. It keeps the
+// app's old name: comments from before the rename carry it, and after a
+// rollback the old version still finds the new ones (ADR 0020).
+const markPrefix = "<!-- remote-agent:"
+
 // GitHub is the part of the GitHub client the orchestrator uses. Agents never
 // see it; they reach it only through the app MCP tools.
 type GitHub interface {

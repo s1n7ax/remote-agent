@@ -78,7 +78,7 @@ func newNewProjectEnv(t *testing.T) *newProjectEnv {
 func (e *newProjectEnv) do(method, path, body string) *httptest.ResponseRecorder {
 	e.t.Helper()
 	r := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-	r.Header.Set("X-Requested-With", "remote-agent")
+	r.Header.Set("X-Requested-With", "sprintmind")
 	r.Header.Set("Authorization", "Bearer tok")
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

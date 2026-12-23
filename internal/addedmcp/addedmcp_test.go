@@ -83,10 +83,10 @@ func TestNamesAreRefused(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
 	for name, want := range map[string]string{
-		"remote-agent": "the app's own MCP server",
-		"playwright":   "set in the server config",
-		"Bad Name":     "lowercase letters",
-		"":             "lowercase letters",
+		"sprintmind": "the app's own MCP server",
+		"playwright": "set in the server config",
+		"Bad Name":   "lowercase letters",
+		"":           "lowercase letters",
 	} {
 		_, err := m.Add(ctx, Input{Name: name, Kind: domain.MCPRemote, URL: "https://x.example/mcp"})
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {

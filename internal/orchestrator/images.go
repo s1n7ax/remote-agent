@@ -236,7 +236,7 @@ func issueBody(t domain.Ticket, images int) string {
 	case images > 1:
 		fmt.Fprintf(&b, "_%d images attached on the board._\n\n", images)
 	}
-	fmt.Fprintf(&b, "_Tracked by remote-agent (ticket %d)._", t.ID)
+	fmt.Fprintf(&b, "_Tracked by Sprintmind (ticket %d)._", t.ID)
 	return b.String()
 }
 

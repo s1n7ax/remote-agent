@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -32,6 +33,25 @@ func requirementTree() domain.QuestionTree {
 	}
 }
 
+// A commit made in a run is signed with the app's name.
+func TestAgentCommitsAreSignedByTheApp(t *testing.T) {
+	h := newHarness(t)
+	h.newTicket(domain.Ticket{Stage: domain.StageBuild})
+	r := h.nextRun()
+	cmd := exec.Command("git", "-C", r.Info.Workdir, "commit", "-q", "--allow-empty", "-m", "feat: x")
+	cmd.Env = os.Environ()
+	for k, v := range r.Spec.Env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v: %s", err, out)
+	}
+	const me = "Sprintmind <sprintmind@localhost>"
+	if got := mustGit(t, r.Info.Workdir, "log", "-1", "--format=%an <%ae>, %cn <%ce>"); got != me+", "+me {
+		t.Fatalf("author, committer = %s", got)
+	}
+}
+
 // 1. explore → questions → needs_input → answers → ready(design) → design run.
 func TestExploreQuestionsAnsweredAdvanceToDesign(t *testing.T) {
 	h := newHarness(t)
@@ -44,8 +64,8 @@ func TestExploreQuestionsAnsweredAdvanceToDesign(t *testing.T) {
 	}
 
 	r := h.nextRun()
-	if r.Info.Stage != domain.StageExplore || r.Spec.Env["REMOTE_AGENT_STAGE"] != "explore" {
-		t.Fatalf("first run stage = %s / %s", r.Info.Stage, r.Spec.Env["REMOTE_AGENT_STAGE"])
+	if r.Info.Stage != domain.StageExplore || r.Spec.Env["SPRINTMIND_STAGE"] != "explore" {
+		t.Fatalf("first run stage = %s / %s", r.Info.Stage, r.Spec.Env["SPRINTMIND_STAGE"])
 	}
 	if !strings.Contains(r.Spec.Prompt, "## Idea") || !strings.Contains(r.Spec.Prompt, "Add dark mode") {
 		t.Fatalf("explore prompt lacks the idea:\n%s", r.Spec.Prompt)
@@ -284,8 +304,8 @@ func TestStop(t *testing.T) {
 	if st := h.run(r.ID()).Status; st != domain.RunStopped {
 		t.Fatalf("run status = %s", st)
 	}
-	if toks := h.revokedTokens(); len(toks) != 1 || toks[0] != r.Spec.Env["REMOTE_AGENT_MCP_TOKEN"] {
-		t.Fatalf("revoked = %v, want the run's token %q", toks, r.Spec.Env["REMOTE_AGENT_MCP_TOKEN"])
+	if toks := h.revokedTokens(); len(toks) != 1 || toks[0] != r.Spec.Env["SPRINTMIND_MCP_TOKEN"] {
+		t.Fatalf("revoked = %v, want the run's token %q", toks, r.Spec.Env["SPRINTMIND_MCP_TOKEN"])
 	}
 	if err := h.o.Stop(h.ctx, tk.ID); !errors.Is(err, ErrNotActive) {
 		t.Fatalf("second stop: err = %v", err)

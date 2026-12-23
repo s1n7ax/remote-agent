@@ -79,8 +79,8 @@ const efforts: Partial<Record<AgentKind, string[]>> = {
 const projects: Project[] = [
   {
     id: 1,
-    name: 'remote-agent',
-    repo: 's1n7ax/remote-agent',
+    name: 'sprintmind',
+    repo: 's1n7ax/sprintmind',
     defaultBranch: 'main',
     agent: 'claude',
     model: 'opus',
@@ -126,7 +126,7 @@ const githubTokens: GitHubToken[] = [
     id: 1,
     label: 's1n7ax',
     owner: 's1n7ax',
-    repos: ['s1n7ax/remote-agent', 's1n7ax/nixos-config', 's1n7ax/dotfiles'],
+    repos: ['s1n7ax/sprintmind', 's1n7ax/nixos-config', 's1n7ax/dotfiles'],
     expiresAt: ahead(60 * 24 * 5),
     broken: false,
     checkedAt: ago(60),
@@ -230,7 +230,7 @@ const tickets: Ticket[] = [
   ticket({
     id: 120,
     title: 'daily',
-    idea: 'CI watch found that the GitHub Actions workflow **daily** (`.github/workflows/daily.yml`) failed on the default branch.\n\n- Run: https://github.com/s1n7ax/remote-agent/actions/runs/9001 (failure, started by schedule)\n- Failing jobs (1):\n  - flake-update (failure)\n\nFind the cause and fix it, so the workflow passes again.',
+    idea: 'CI watch found that the GitHub Actions workflow **daily** (`.github/workflows/daily.yml`) failed on the default branch.\n\n- Run: https://github.com/s1n7ax/sprintmind/actions/runs/9001 (failure, started by schedule)\n- Failing jobs (1):\n  - flake-update (failure)\n\nFind the cause and fix it, so the workflow passes again.',
     status: 'ready',
     stage: 'design',
     issue: 52,
@@ -622,7 +622,7 @@ const pulls: PullRequest[] = [
   {
     number: 53,
     title: 'build(deps): bump vite from 8.3.7 to 8.3.8',
-    url: 'https://github.com/s1n7ax/remote-agent/pull/53',
+    url: 'https://github.com/s1n7ax/sprintmind/pull/53',
     state: 'open',
     merged: false,
     draft: false,
@@ -635,7 +635,7 @@ const pulls: PullRequest[] = [
   {
     number: 52,
     title: 'Show CI check names on cards',
-    url: 'https://github.com/s1n7ax/remote-agent/pull/52',
+    url: 'https://github.com/s1n7ax/sprintmind/pull/52',
     state: 'open',
     merged: false,
     draft: false,
@@ -653,7 +653,7 @@ const pulls: PullRequest[] = [
   {
     number: 49,
     title: 'Fix flaky SSE reconnect test',
-    url: 'https://github.com/s1n7ax/remote-agent/pull/49',
+    url: 'https://github.com/s1n7ax/sprintmind/pull/49',
     state: 'open',
     merged: false,
     draft: true,
@@ -731,7 +731,7 @@ function touch(t: Ticket) {
 
 const liveLines: [EventKind, string][] = [
   ['tool_call', 'Bash go test ./internal/github/...'],
-  ['tool_result', 'ok  github.com/s1n7ax/remote-agent/internal/github 0.41s'],
+  ['tool_result', 'ok  github.com/s1n7ax/sprintmind/internal/github 0.41s'],
   ['thinking', 'Tests pass. Next: run the race detector before pushing.'],
   ['tool_call', 'Bash go test -race ./...'],
   ['tool_result', 'ok  (14 packages)'],
@@ -1594,14 +1594,14 @@ const convEvents: Record<number, RunEvent[]> = {
   ],
   504: [
     { id: 9301, runId: 955, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(3 * 1440 + 1) },
-    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(3 * 1440 + 1) },
-    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(3 * 1440 + 1) },
-    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(3 * 1440 + 1) },
+    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/sprintmind/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(3 * 1440 + 1) },
+    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/sprintmind/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(3 * 1440 + 1) },
+    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/sprintmind/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(3 * 1440 + 1) },
     {
       id: 9305,
       runId: 955,
       kind: 'text',
-      text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/remote-agent/projects/2/work/19\n  workflow_dispatch:\n```',
+      text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/sprintmind/projects/2/work/19\n  workflow_dispatch:\n```',
       createdAt: ago(3 * 1440),
     },
   ],
@@ -1767,7 +1767,7 @@ function managerDesktop(state: 'error' | 'draft'): string {
     1440,
     900,
     `<rect width="1440" height="900" fill="#f4f6fb"/><rect width="1440" height="76" fill="#1f2a44"/>` +
-      `<text x="40" y="50" font-size="30" font-weight="bold" fill="#fff">remote-agent</text>` +
+      `<text x="40" y="50" font-size="30" font-weight="bold" fill="#fff">Sprintmind</text>` +
       `<text x="1120" y="50" font-size="28" fill="#aab4cc">Board</text><text x="1240" y="50" font-size="28" font-weight="bold" fill="#fff">Manager</text>` +
       `<text x="60" y="160" font-size="48" font-weight="bold" fill="#1b2235">Manager</text>` +
       `<rect x="760" y="200" width="620" height="90" rx="24" fill="#2f5bd3"/><text x="790" y="256" font-size="30" fill="#fff">Make a ticket to fix the flaky e2e test</text>` +
@@ -1791,7 +1791,7 @@ function managerPhone(state: 'error' | 'draft' | 'sideways'): string {
     `<rect x="${x}" y="${y}" width="284" height="76" rx="18" fill="#2f5bd3"/><text x="${x + 18}" y="${y + 32}" font-size="18" fill="#fff">Make a ticket to fix</text><text x="${x + 18}" y="${y + 58}" font-size="18" fill="#fff">the flaky e2e test</text>`;
   const top =
     `<rect width="${w}" height="${h}" fill="#f4f6fb"/><rect width="${w}" height="52" fill="#1f2a44"/>` +
-    `<text x="16" y="34" font-size="20" font-weight="bold" fill="#fff">remote-agent</text>`;
+    `<text x="16" y="34" font-size="20" font-weight="bold" fill="#fff">Sprintmind</text>`;
   if (wide) return svgUrl(w, h, top + bubble(540, 66) + card(16, 120, 500));
   const reply =
     state === 'error'

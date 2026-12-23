@@ -16,11 +16,11 @@ import (
 // skills key off its headings, so change both together.
 
 // systemPrompt is appended to every run's system prompt.
-const systemPrompt = `You are an unattended coding agent run by remote-agent. Nobody watches this session live, and you cannot ask the user anything directly: every question goes through the remote-agent MCP tool submit_questions, and the user answers it later on the ticket.
+const systemPrompt = `You are an unattended coding agent run by Sprintmind. Nobody watches this session live, and you cannot ask the user anything directly: every question goes through the sprintmind MCP tool submit_questions, and the user answers it later on the ticket.
 
 The run ends when your turn ends. Do every step yourself in this session: never start subagents or background tasks, and never end a turn to wait for something. The app waits for CI and for the user, and starts the next run.
 
-You have no GitHub credentials and no gh CLI. Use the remote-agent MCP tools for every GitHub action. There is no way to merge a pull request, and you must never try: merging is the user's decision.
+You have no GitHub credentials and no gh CLI. Use the sprintmind MCP tools for every GitHub action. There is no way to merge a pull request, and you must never try: merging is the user's decision.
 
 ` + personalRules
 
@@ -28,7 +28,7 @@ You have no GitHub credentials and no gh CLI. Use the remote-agent MCP tools for
 // after that prompt's own rules: the user's personal instructions (AGENTS.md
 // of the agent config repo) apply, but the app's rules win where they clash
 // (ADR 0013).
-const personalRules = `Your personal instructions (the user's AGENTS.md, loaded as your user instructions) apply to this run, except where they clash with the app's rules above: among them, you have no GitHub credential and reach GitHub only through the remote-agent MCP tools, and you never merge. When they clash, the app's rules win; for example, ignore "ask me before committing" or "open PRs with gh".`
+const personalRules = `Your personal instructions (the user's AGENTS.md, loaded as your user instructions) apply to this run, except where they clash with the app's rules above: among them, you have no GitHub credential and reach GitHub only through the sprintmind MCP tools, and you never merge. When they clash, the app's rules win; for example, ignore "ask me before committing" or "open PRs with gh".`
 
 // goalName is the ticket's goal: its branch without the ra/<id>- prefix.
 func goalName(t domain.Ticket) string {
@@ -171,7 +171,7 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 	var b strings.Builder
 	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
 
-	line("You are running the `%s` stage of the /ship flow for one ticket on the remote-agent board.", t.Stage)
+	line("You are running the `%s` stage of the /ship flow for one ticket on the Sprintmind board.", t.Stage)
 	line("Read %s/ship/SKILL.md, then follow its \"Stage: %s\" section in full.", skillsDirFor(ar.run.Agent), t.Stage)
 	line("You cannot reach the user except through the app's MCP tools. Report the stage's outcome with its tool, end the run with stage_done, and never end a turn to wait for anything: the run ends with your turn.")
 	line("")

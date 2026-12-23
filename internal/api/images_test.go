@@ -39,7 +39,7 @@ func TestImageUploadEndpoints(t *testing.T) {
 	do := func(method, path string, body []byte, ctype string) (int, map[string]any) {
 		t.Helper()
 		r := httptest.NewRequest(method, path, bytes.NewReader(body))
-		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("X-Requested-With", "sprintmind")
 		r.Header.Set("Authorization", "Bearer tok")
 		if ctype != "" {
 			r.Header.Set("Content-Type", ctype)

@@ -432,9 +432,8 @@ func (o *Orchestrator) ToolSubmitProof(ctx context.Context, runID int64, verdict
 	ar.mu.Unlock()
 	t, err := o.st.Ticket(ctx, ar.ticket.ID)
 	if err == nil && t.PR != 0 {
-		const marker = "<!-- remote-agent:proof -->"
 		link := fmt.Sprintf("%s/#/p/%d/t/%d/proof", o.cfg.PublicURL, t.ProjectID, t.ID)
-		if err := o.gh.UpsertComment(ctx, ar.project.Repo, t.PR, marker, proofComment(marker, verdict, report, link)); err != nil {
+		if err := o.gh.UpsertComment(ctx, ar.project.Repo, t.PR, proofMarker, proofComment(verdict, report, link)); err != nil {
 			o.log.Warn("post proof on PR", "err", err)
 		}
 	}
@@ -482,7 +481,7 @@ func (o *Orchestrator) pushBranch(ctx context.Context, ar *activeRun, branch str
 	if err := o.gh.Fetch(ctx, ar.project.Repo, repo); err != nil {
 		return "", fmt.Errorf("fetch %s: %w", ar.project.Repo, err)
 	}
-	staged := "refs/remote-agent/import/" + branch
+	staged := "refs/remote-agent/import/" + branch // the old name, like every private ref (ADR 0020)
 	if err := o.importBranch(ctx, ar.project.ID, ar.workdir, branch, staged); err != nil {
 		return "", err
 	}

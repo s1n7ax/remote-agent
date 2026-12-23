@@ -63,7 +63,7 @@ func (m *Manager) StartSignIn(ctx context.Context, name, origin string) (string,
 	redirect := RedirectURL(origin)
 
 	// An unauthenticated request shows where the server's sign-in lives.
-	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"remote-agent","version":"1"}}}`
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sprintmind","version":"1"}}}`
 	probe, err := http.NewRequestWithContext(ctx, http.MethodPost, a.Server.URL, bytes.NewBufferString(body))
 	if err != nil {
 		return "", invalid("bad URL: %v", err)
@@ -108,7 +108,7 @@ func (m *Manager) StartSignIn(ctx context.Context, name, origin string) (string,
 		}
 	} else {
 		cfg.DynamicClientRegistrationConfig = &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
-			RedirectURIs: []string{redirect}, ClientName: "remote-agent", TokenEndpointAuthMethod: "none",
+			RedirectURIs: []string{redirect}, ClientName: "Sprintmind", TokenEndpointAuthMethod: "none",
 			GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"},
 		}}
 	}

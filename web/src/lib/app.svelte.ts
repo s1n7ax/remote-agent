@@ -24,9 +24,14 @@ class App {
   error = $state<string | null>(null);
   /** The server wants this browser to sign in with the login token. */
   needsLogin = $state(false);
+  /** Where the login token is on the server, for the sign-in screen. */
+  loginTokenFile = $state('');
 
   constructor() {
-    onUnauthorized(() => (this.needsLogin = true));
+    onUnauthorized((e) => {
+      this.needsLogin = true;
+      this.loginTokenFile = e.loginTokenFile ?? '';
+    });
   }
 
   async login(token: string): Promise<void> {

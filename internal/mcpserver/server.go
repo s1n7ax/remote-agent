@@ -18,6 +18,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // Version is reported to MCP clients.
@@ -118,7 +120,7 @@ func (s *Server) newMCPServer(run Run) *mcp.Server {
 	if run.Manager {
 		text = managerInstructions
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "remote-agent", Version: Version}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: domain.AppMCPServer, Version: Version}, &mcp.ServerOptions{
 		Instructions: text,
 	})
 	t := &tools{host: s.host, run: run}
@@ -130,12 +132,12 @@ func (s *Server) newMCPServer(run Run) *mcp.Server {
 	return srv
 }
 
-const instructions = `Tools of the remote-agent app for this run. The app owns GitHub: you have no
+const instructions = `Tools of the Sprintmind app for this run. The app owns GitHub: you have no
 GitHub credential, so push, open/update the pull request, read CI and comment only
 through these tools. Nobody but the user can merge. The user is not watching live:
 ask them things with submit_questions and finish your stage with stage_done.`
 
-const managerInstructions = `Tools of the remote-agent app for the project's Manager: the board, every
+const managerInstructions = `Tools of the Sprintmind app for the project's Manager: the board, every
 ticket with its files and its runs' logs, search, and the project's pull requests
 and CI, all read-only. In a conversation, propose_ticket shows the user a ticket draft when they
 asked for a ticket; it creates nothing: only the user's tap on Create does. No tool

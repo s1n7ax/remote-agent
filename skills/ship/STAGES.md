@@ -27,7 +27,7 @@ The orchestrator prepares the run's world before it sends the first message:
 Every run gets one message built from this template. Lines in `[…]` are included only when they apply; `<…>` are variables (see the table below). Keep the wording; the skills key off the headings.
 
 ```markdown
-You are running the `<stage>` stage of the /ship flow for one ticket on the remote-agent board.
+You are running the `<stage>` stage of the /ship flow for one ticket on the Sprintmind board.
 Read <skillsDir>/ship/SKILL.md, then follow its "Stage: <stage>" section in full.
 You cannot reach the user except through the app's MCP tools. Report the stage's outcome with its tool, end the run with stage_done, and never end a turn to wait for anything: the run ends with your turn.
 
@@ -203,7 +203,7 @@ The skills rely on these; they go beyond the tool list in `docs/architecture.md`
 ## Example — the first message of a design run
 
 ```markdown
-You are running the `design` stage of the /ship flow for one ticket on the remote-agent board.
+You are running the `design` stage of the /ship flow for one ticket on the Sprintmind board.
 Read ~/.claude/skills/ship/SKILL.md, then follow its "Stage: design" section in full.
 You cannot reach the user except through the app's MCP tools. End the run with stage_done.
 
@@ -211,12 +211,12 @@ You cannot reach the user except through the app's MCP tools. End the run with s
 
 - ticket: 42 — Export a board
 - stage: design
-- project: s1n7ax/remote-agent
+- project: s1n7ax/sprintmind
 - base branch: main
 - goal: board-export
 - goal branch: ra/42-board-export
 - goal directory: .ship/board-export/
-- issue: #17 https://github.com/s1n7ax/remote-agent/issues/17
+- issue: #17 https://github.com/s1n7ax/sprintmind/issues/17
 - pull request: none
 - next round: 2
 - prototypes: yes, 2–3

@@ -139,7 +139,7 @@ func TestManagerGetsAddedServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
-	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__local-docs", "mcp__remote-agent", "mcp__sentry", "mcp__tracker"}
+	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__local-docs", "mcp__sentry", "mcp__sprintmind", "mcp__tracker"}
 	if !slices.Equal(r.Spec.AllowedTools, want) {
 		t.Fatalf("allowed tools = %q, want %q", r.Spec.AllowedTools, want)
 	}

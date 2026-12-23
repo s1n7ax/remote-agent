@@ -88,10 +88,13 @@ func ResolveProofImages(report string, artifacts []domain.Artifact) string {
 	})
 }
 
+// proofMarker marks the PR comment that carries the latest proof.
+const proofMarker = markPrefix + "proof -->"
+
 // proofComment is the PR comment for a proof: the report as text, every
 // image replaced by its file name, and a link to the ticket's Proof tab.
 // Nothing in it points at the app or the checkout as an image.
-func proofComment(marker, verdict, report, proofURL string) string {
+func proofComment(verdict, report, proofURL string) string {
 	text := mapImages(report, func(r imageRef) string {
 		name := path.Base(r.url)
 		if name == "." || name == "/" || strings.HasPrefix(r.url, "data:") {
@@ -99,5 +102,5 @@ func proofComment(marker, verdict, report, proofURL string) string {
 		}
 		return "_screenshot: " + name + "_"
 	})
-	return fmt.Sprintf("%s\n## Verification: %s\n\n%s\n\n[View screenshots in remote-agent (tailnet only)](%s)", marker, verdict, text, proofURL)
+	return fmt.Sprintf("%s\n## Verification: %s\n\n%s\n\n[View screenshots in Sprintmind (tailnet only)](%s)", proofMarker, verdict, text, proofURL)
 }

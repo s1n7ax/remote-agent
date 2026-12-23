@@ -1,6 +1,6 @@
 // Command fakegithub is an in-memory stand-in for GitHub used by the e2e
 // smoke test. It serves smart-HTTP git (via git http-backend) under /git/,
-// the REST and GraphQL calls remote-agent makes under /api/, and a control
+// the REST and GraphQL calls Sprintmind makes under /api/, and a control
 // API under /_control/ for the test to set CI results and inspect state.
 package main
 
@@ -412,7 +412,7 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		n := rp.next
 		rp.next++
 		is := &issue{Number: n, Title: str("title"), Body: str("body"), State: "open", HTMLURL: url("issues", n),
-			User: user{"remote-agent"}, Labels: []any{}, CreatedAt: now, UpdatedAt: now}
+			User: user{"sprintmind"}, Labels: []any{}, CreatedAt: now, UpdatedAt: now}
 		rp.Issues[n] = is
 		writeJSON(w, http.StatusCreated, is)
 	case len(rest) == 1 && rest[0] == "issues" && r.Method == http.MethodGet:
@@ -449,7 +449,7 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		n := num(1)
 		if r.Method == http.MethodPost {
 			s.commentID++
-			c := &comment{ID: s.commentID, Body: str("body"), HTMLURL: url("issues", n), User: user{"remote-agent"},
+			c := &comment{ID: s.commentID, Body: str("body"), HTMLURL: url("issues", n), User: user{"sprintmind"},
 				CreatedAt: now, UpdatedAt: now, Issue: n}
 			rp.Comments = append(rp.Comments, c)
 			writeJSON(w, http.StatusCreated, c)
@@ -485,7 +485,7 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		draft, _ := body["draft"].(bool)
 		yes := true
 		p := &pull{Number: n, NodeID: fmt.Sprintf("PR_%d", n), Title: str("title"), Body: str("body"), State: "open",
-			Draft: draft, HTMLURL: url("pull", n), User: user{"remote-agent"}, Head: ref{head, sha},
+			Draft: draft, HTMLURL: url("pull", n), User: user{"sprintmind"}, Head: ref{head, sha},
 			Base: ref{str("base"), s.headSHA(name, str("base"))}, Mergeable: &yes, MergeableState: "clean",
 			CreatedAt: now, UpdatedAt: now}
 		rp.Pulls[n] = p

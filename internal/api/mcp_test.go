@@ -27,7 +27,7 @@ func TestMCPServersAPI(t *testing.T) {
 	do := func(method, path, body string, signedIn bool) (int, string) {
 		t.Helper()
 		r := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("X-Requested-With", "sprintmind")
 		if signedIn {
 			r.Header.Set("Authorization", "Bearer tok")
 		}
@@ -52,7 +52,7 @@ func TestMCPServersAPI(t *testing.T) {
 	if code != http.StatusOK || strings.Contains(body, "secret") || !strings.Contains(body, `"configured":[{"name":"playwright"`) {
 		t.Fatalf("list = %d %s", code, body)
 	}
-	for _, name := range []string{"remote-agent", "playwright"} {
+	for _, name := range []string{"sprintmind", "playwright"} {
 		code, body = do("POST", "/api/mcp/servers", `{"name":"`+name+`","kind":"remote","url":"https://x.example/mcp"}`, true)
 		if code != http.StatusBadRequest || !strings.Contains(body, "pick another name") {
 			t.Fatalf("add %s = %d %s", name, code, body)

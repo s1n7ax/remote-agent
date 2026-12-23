@@ -1,6 +1,6 @@
 ---
 name: ship
-description: The stage guide for the remote-agent board's /ship flow. Each ticket moves through explore → design → build → (CI, run by the app) → fix → verify, and every stage is a separate agent run started by the app; this skill says exactly what each run does, which app MCP tools report its outcome, and that it never waits on anything. Also covers scheduled job runs. Only use when a stage run's prompt sends you here; never trigger on your own.
+description: The stage guide for the Sprintmind board's /ship flow. Each ticket moves through explore → design → build → (CI, run by the app) → fix → verify, and every stage is a separate agent run started by the app; this skill says exactly what each run does, which app MCP tools report its outcome, and that it never waits on anything. Also covers scheduled job runs. Only use when a stage run's prompt sends you here; never trigger on your own.
 disable-model-invocation: true
 ---
 

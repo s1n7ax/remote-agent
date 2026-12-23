@@ -63,7 +63,7 @@ func TestManagerListByLastMessage(t *testing.T) {
 	}
 
 	r := httptest.NewRequest("GET", fmt.Sprintf("/api/projects/%d/manager", p.ID), nil)
-	r.Header.Set("X-Requested-With", "remote-agent")
+	r.Header.Set("X-Requested-With", "sprintmind")
 	r.Header.Set("Authorization", "Bearer tok")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -120,7 +120,7 @@ func TestCreateFromDraftTakesTheTappedButton(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest("POST", fmt.Sprintf("/api/manager/%d/drafts/%d/create", c.ID, d.ID), strings.NewReader(body))
-		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("X-Requested-With", "sprintmind")
 		r.Header.Set("Authorization", "Bearer tok")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)

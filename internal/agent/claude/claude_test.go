@@ -263,9 +263,9 @@ func TestContextCancelStops(t *testing.T) {
 // skip permission checks: with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set, the CLI
 // would force the default mode and post a notice if it did.
 func TestArgsWithAllowedTools(t *testing.T) {
-	args := Args(agent.Spec{Model: "opus", AllowedTools: []string{"Bash", "Read", "mcp__remote-agent"}})
+	args := Args(agent.Spec{Model: "opus", AllowedTools: []string{"Bash", "Read", "mcp__sprintmind"}})
 	want := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--allowedTools", "Bash,Read,mcp__remote-agent", "--disallowedTools", "Agent,Task", "--model", "opus"}
+		"--allowedTools", "Bash,Read,mcp__sprintmind", "--disallowedTools", "Agent,Task", "--model", "opus"}
 	if !slices.Equal(args, want) {
 		t.Errorf("args = %q", args)
 	}

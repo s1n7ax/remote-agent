@@ -1,4 +1,4 @@
-// Typed client for the remote-agent HTTP API (docs/architecture.md).
+// Typed client for the Sprintmind HTTP API (docs/architecture.md).
 
 import type {
   CIWorkflow,
@@ -51,6 +51,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Where the login token is on the server, when the request was refused for want of a sign-in. */
+    readonly loginTokenFile?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -63,7 +65,7 @@ export type Transport = (method: string, path: string, body?: unknown) => Promis
 export const fetchTransport: Transport = async (method, path, body) => {
   const headers: Record<string, string> = {};
   // The server rejects state-changing /api requests without this header (CSRF guard).
-  if (method !== 'GET' && method !== 'HEAD') headers['X-Requested-With'] = 'remote-agent';
+  if (method !== 'GET' && method !== 'HEAD') headers['X-Requested-With'] = 'sprintmind';
   // FormData sets its own multipart Content-Type with the boundary.
   const form = body instanceof FormData;
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
@@ -75,13 +77,15 @@ export const fetchTransport: Transport = async (method, path, body) => {
   });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
+    let loginTokenFile: string | undefined;
     try {
-      const j = (await res.json()) as { error?: string };
+      const j = (await res.json()) as { error?: string; loginTokenFile?: string };
       if (j.error) msg = j.error;
+      loginTokenFile = j.loginTokenFile;
     } catch {
       // body is not JSON; keep the status line
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, loginTokenFile);
   }
   if (res.status === 204) return undefined;
   const text = await res.text();
@@ -89,10 +93,10 @@ export const fetchTransport: Transport = async (method, path, body) => {
 };
 
 let transport: Transport = fetchTransport;
-let unauthorized: () => void = () => {};
+let unauthorized: (e: ApiError) => void = () => {};
 
 /** Registers what happens when the server asks the browser to sign in. */
-export function onUnauthorized(f: () => void): void {
+export function onUnauthorized(f: (e: ApiError) => void): void {
   unauthorized = f;
 }
 
@@ -105,7 +109,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     return (await rawCall(method, path, body)) as T;
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401 && path !== '/api/login') unauthorized();
+    if (e instanceof ApiError && e.status === 401 && path !== '/api/login') unauthorized(e);
     throw e;
   }
 }

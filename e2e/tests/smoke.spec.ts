@@ -6,7 +6,7 @@ import { expect, test, type APIRequestContext, type Locator } from '@playwright/
 
 const GH = 'http://127.0.0.1:17800';
 const token = 'e2e-login-token'; // written by start.sh
-const headers = { 'X-Requested-With': 'remote-agent', Authorization: `Bearer ${token}` };
+const headers = { 'X-Requested-With': 'sprintmind', Authorization: `Bearer ${token}` };
 
 async function ticket(request: APIRequestContext, id: number) {
   return (await (await request.get(`/api/tickets/${id}`, { headers })).json()).ticket;
@@ -24,7 +24,7 @@ async function github(request: APIRequestContext) {
 
 test('the API refuses calls without the login token', async ({ request }) => {
   expect((await request.get('/api/state')).status()).toBe(401);
-  const merge = await request.post('/api/projects/1/pulls/1/merge', { headers: { 'X-Requested-With': 'remote-agent' } });
+  const merge = await request.post('/api/projects/1/pulls/1/merge', { headers: { 'X-Requested-With': 'sprintmind' } });
   expect(merge.status()).toBe(401);
   expect((await request.get('/healthz')).status()).toBe(200);
 });
@@ -77,7 +77,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   const mcpList = await (await request.get('/api/mcp/servers', { headers })).text();
   expect(mcpList).toContain('e2e-docs');
   expect(mcpList).not.toContain('e2e-mcp-secret');
-  const mcpRefused = await request.post('/api/mcp/servers', { headers, data: { name: 'remote-agent', kind: 'remote', url: 'http://127.0.0.1:9/mcp' } });
+  const mcpRefused = await request.post('/api/mcp/servers', { headers, data: { name: 'sprintmind', kind: 'remote', url: 'http://127.0.0.1:9/mcp' } });
   expect(mcpRefused.status()).toBe(400);
   await page.getByPlaceholder('Max — personal').fill('Unsaved label');
   await settingsTabs.getByRole('link', { name: 'Runs' }).click();

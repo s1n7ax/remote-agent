@@ -43,7 +43,7 @@ func TestWontDoInReviewThenReopen(t *testing.T) {
 		t.Fatalf("issue state = %q", st)
 	}
 	cs := h.gh.commentsOn(50)
-	if len(cs) != 1 || cs[0].Marker != wontDoMarker || !strings.Contains(cs[0].Body, "superseded by #9") {
+	if len(cs) != 1 || cs[0].Marker != wontDoMarker || cs[0].Body != wontDoMarker+"\nClosed as won't do on Sprintmind: superseded by #9" {
 		t.Fatalf("issue comments = %+v", cs)
 	}
 

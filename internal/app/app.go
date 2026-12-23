@@ -1,4 +1,4 @@
-// Package app wires remote-agent's parts together and serves them.
+// Package app wires Sprintmind's parts together and serves them.
 package app
 
 import (
@@ -36,6 +36,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return err
 	}
+	// The file keeps the app's old name, on new servers too (ADR 0020).
 	st, err := store.Open(cfg.Path("remote-agent.db"))
 	if err != nil {
 		return err
@@ -209,7 +210,7 @@ func loadAuth(ctx context.Context, st *store.Store, tokenFile string) (*api.Auth
 			return nil, err
 		}
 	}
-	return &api.Auth{Token: tok, Secret: []byte(secret)}, nil
+	return &api.Auth{Token: tok, Secret: []byte(secret), TokenFile: tokenFile}, nil
 }
 
 func randomHex(n int) string {

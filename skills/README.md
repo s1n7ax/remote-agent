@@ -1,6 +1,6 @@
 # Skills
 
-The built-in skills every remote-agent run gets when no Agent config repo is set, with the built-in subagents in [`../agents/`](../agents/). They are copied from the owner's NixOS config and refactored for the board's asynchronous flow: the user is never in the session, questions go to the ticket's card as one branching tree, and every `/ship` stage is a separate run started by the app.
+The built-in skills every Sprintmind run gets when no Agent config repo is set, with the built-in subagents in [`../agents/`](../agents/). They are copied from the owner's NixOS config and refactored for the board's asynchronous flow: the user is never in the session, questions go to the ticket's card as one branching tree, and every `/ship` stage is a separate run started by the app.
 
 ## Where runs get them
 

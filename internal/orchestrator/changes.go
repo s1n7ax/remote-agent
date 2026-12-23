@@ -108,7 +108,7 @@ func (o *Orchestrator) postChangeRequest(ctx context.Context, t domain.Ticket, c
 // how many images stayed on the board.
 func changeRequestComment(cr domain.ChangeRequest) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Changes requested on remote-agent** (change request %d)\n\n%s\n", cr.N, quote(cr.Note))
+	fmt.Fprintf(&b, "**Changes requested on Sprintmind** (change request %d)\n\n%s\n", cr.N, quote(cr.Note))
 	switch n := len(cr.Images); {
 	case n == 1:
 		b.WriteString("\n_1 image attached on the board._\n")

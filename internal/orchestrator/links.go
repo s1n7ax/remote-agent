@@ -19,7 +19,7 @@ type NewLink struct {
 }
 
 // linkMarker marks the issue comment that lists a ticket's links.
-const linkMarker = "<!-- remote-agent:links -->"
+const linkMarker = markPrefix + "links -->"
 
 // Links returns a ticket's links, as seen from it.
 func (o *Orchestrator) Links(ctx context.Context, id int64) ([]domain.TicketLink, error) {
@@ -275,7 +275,7 @@ var linkVerb = map[domain.LinkKind]string{
 // linkComment is the issue comment listing a ticket's links.
 func linkComment(links []domain.TicketLink) string {
 	var b strings.Builder
-	b.WriteString(linkMarker + "\n**Linked tickets** (kept up to date by remote-agent)\n\n")
+	b.WriteString(linkMarker + "\n**Linked tickets** (kept up to date by Sprintmind)\n\n")
 	if len(links) == 0 {
 		b.WriteString("No linked tickets.\n")
 		return b.String()

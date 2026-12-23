@@ -29,9 +29,6 @@ func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
 
-// AppServer is the name of the app's own MCP server.
-const AppServer = "remote-agent"
-
 // Manager keeps the added MCP servers, signs in to them, and relays runs'
 // calls. It is safe for concurrent use.
 type Manager struct {
@@ -138,7 +135,7 @@ var reservedHeaders = []string{"host", "content-length", "content-type", "accept
 // server-config server's.
 func (m *Manager) checkName(name string) error {
 	switch {
-	case name == AppServer:
+	case name == domain.AppMCPServer:
 		return invalid("%q is the app's own MCP server; pick another name", name)
 	case m.Configured[name].Name != "":
 		return invalid("%q is an MCP server set in the server config (NixOS module); pick another name", name)

@@ -21,7 +21,7 @@ func (c *mcpClient) call(ctx context.Context, call *MCPCall) (*mcp.CallToolResul
 		if c.url == "" {
 			return nil, errors.New("fake: " + EnvMCPURL + " is not set")
 		}
-		client := mcp.NewClient(&mcp.Implementation{Name: "remote-agent-fake", Version: "1"}, nil)
+		client := mcp.NewClient(&mcp.Implementation{Name: "sprintmind-fake", Version: "1"}, nil)
 		transport := &mcp.StreamableClientTransport{
 			Endpoint:             c.url,
 			HTTPClient:           &http.Client{Transport: bearer{token: c.token, base: http.DefaultTransport}},

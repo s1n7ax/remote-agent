@@ -41,7 +41,9 @@ const SettingRepo = "skills_repo"
 const settingState = "skills_repo_state"
 
 // goodRef pins the last working commit in the clone, so a force push on
-// GitHub cannot let git collect it while runs still use it.
+// GitHub cannot let git collect it while runs still use it. Like the refs that
+// pin imports, it keeps the app's old name, which clones on disk already have
+// (ADR 0020).
 const goodRef = "refs/remote-agent/good"
 
 // fetchTimeout bounds one fetch, so a hung GitHub holds a run start for

@@ -24,7 +24,7 @@ Locate the relevant goal documentation under `.ship/<goal>/`:
 - Requirement: `.ship/<goal>/requirement/requirement.md`
 - Decisions: `.ship/<goal>/decisions/decisions.md` (absent when nothing needed recording)
 
-Determine the applicable goal from the target, changed files, branch context, or the brief (in a remote-agent run the brief names it). If multiple goals are plausible, stop and report the ambiguity rather than guessing; you cannot reach the user, and the run that dispatched you decides whether it becomes a question.
+Determine the applicable goal from the target, changed files, branch context, or the brief (in a Sprintmind run the brief names it). If multiple goals are plausible, stop and report the ambiguity rather than guessing; you cannot reach the user, and the run that dispatched you decides whether it becomes a question.
 
 Read both documents before making changes. If the requirement is missing, or either document is ambiguous, identify the limitation and avoid assuming undocumented requirements or architectural decisions.
 

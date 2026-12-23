@@ -1,4 +1,4 @@
-// Package store persists remote-agent's state in SQLite.
+// Package store persists Sprintmind's state in SQLite.
 package store
 
 import (

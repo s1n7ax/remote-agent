@@ -40,14 +40,14 @@ func TestResolveProofImages(t *testing.T) {
 
 func TestProofComment(t *testing.T) {
 	report := "# V\n\n| ![screenshot](.ship/g/verify/1-before.png) | ![screenshot](/api/artifacts/a1) |\n\n<img src=\"x/y.png\">\n\nSee [the log](log.txt)."
-	got := proofComment("<!-- m -->", "PASS", report, "https://app/#/p/1/t/2/proof")
+	got := proofComment("PASS", report, "https://app/#/p/1/t/2/proof")
 	for _, bad := range []string{"![", "<img", ".ship/", "/api/artifacts/"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("comment contains %q:\n%s", bad, got)
 		}
 	}
-	for _, want := range []string{"<!-- m -->\n## Verification: PASS", "_screenshot: 1-before.png_", "_screenshot: a1_", "_screenshot: y.png_",
-		"[the log](log.txt)", "[View screenshots in remote-agent (tailnet only)](https://app/#/p/1/t/2/proof)"} {
+	for _, want := range []string{proofMarker + "\n## Verification: PASS", "_screenshot: 1-before.png_", "_screenshot: a1_", "_screenshot: y.png_",
+		"[the log](log.txt)", "[View screenshots in Sprintmind (tailnet only)](https://app/#/p/1/t/2/proof)"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("comment lacks %q:\n%s", want, got)
 		}

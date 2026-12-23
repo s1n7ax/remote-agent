@@ -113,7 +113,7 @@
 <header class="topbar">
   <button class="switcher" type="button" onclick={() => (switching = true)} aria-haspopup="dialog">
     <span class="mark" aria-hidden="true"></span>
-    <span class="pname">{fallback?.name ?? 'remote-agent'}</span>
+    <span class="pname">{fallback?.name ?? 'Sprintmind'}</span>
     <Icon name="chevron" size={16} />
     <span class="elsewhere" title="Waiting on you in other projects"><WaitingCounts counts={elsewhere} compact /></span>
   </button>
