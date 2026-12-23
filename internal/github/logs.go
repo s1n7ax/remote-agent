@@ -17,6 +17,9 @@ const MaxLogLines = 200
 // the end).
 const maxLogBytes = 32 << 20
 
+// maxRedirects bounds how many redirects within the API a job log takes.
+const maxRedirects = 10
+
 // errorLine matches lines that typically mark where a job failed.
 var errorLine = regexp.MustCompile(`##\[error\]|(?i)\b(error|fail(ed|ure)?|panic)\b[:!]?|^\s*--- FAIL|Process completed with exit code [1-9]`)
 
@@ -58,7 +61,8 @@ func (c *Client) FailedLogs(ctx context.Context, repo string, checkRunID int64) 
 }
 
 // jobLog downloads a job log. GitHub answers with a redirect to signed blob
-// storage, which is fetched without the token.
+// storage, which is fetched without the token. For a renamed repository, it
+// first redirects to the API again, which wants the token.
 func (c *Client) jobLog(ctx context.Context, path string) (string, error) {
 	target, err := c.resolve(path)
 	if err != nil {
@@ -68,9 +72,17 @@ func (c *Client) jobLog(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	noFollow := *c.httpClient()
-	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := send(&noFollow, req)
+	api := *c.httpClient()
+	api.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if _, err := c.resolve(next.URL.String()); err != nil {
+			return http.ErrUseLastResponse // not the API: blob storage
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}
+	resp, err := send(&api, req)
 	if err != nil {
 		return "", err
 	}

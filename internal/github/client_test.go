@@ -423,6 +423,75 @@ func TestFailedLogsFollowsRedirectWithoutToken(t *testing.T) {
 	}
 }
 
+// GitHub redirects a renamed repository's old name to /repositories/<id>:
+// reads with a 301 and writes with a 307, which keeps their method and body.
+// Every call under the old name still works, and the log of a failed job
+// still leaves the token behind on its way to blob storage.
+func TestRenamedRepository(t *testing.T) {
+	f, c := newFake(t)
+	serve := func(method, path string, h http.HandlerFunc) {
+		code := http.StatusTemporaryRedirect
+		if method == http.MethodGet {
+			code = http.StatusMovedPermanently
+		}
+		f.on(method+" /repos/o/old"+path, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, f.srv.URL+"/repositories/1"+path+"?"+r.URL.RawQuery, code)
+		})
+		f.on(method+" /repositories/1"+path, h)
+	}
+	serve("GET", "", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"full_name": "o/new", "default_branch": "main"})
+	})
+	serve("GET", "/issues/7/comments", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, []map[string]any{{"id": 9, "body": "before <!-- mark -->"}})
+	})
+	serve("PATCH", "/issues/comments/9", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"id": 9, "body": decode(t, r)["body"]})
+	})
+	serve("PUT", "/pulls/7/merge", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"merged": decode(t, r)["sha"] == "abc", "sha": "def"})
+	})
+	blob := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a := r.Header.Get("Authorization"); a != "" {
+			t.Errorf("token leaked to blob storage: %q", a)
+		}
+		_, _ = io.WriteString(w, "##[error] it broke")
+	}))
+	defer blob.Close()
+	serve("GET", "/actions/jobs/42/logs", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, blob.URL+"/log.txt", http.StatusFound)
+	})
+
+	if r, err := c.GetRepo(ctx, "o/old"); err != nil || r.FullName != "o/new" {
+		t.Errorf("GetRepo = %+v, %v", r, err)
+	}
+	if cm, err := c.UpsertComment(ctx, "o/old", 7, "<!-- mark -->", "after <!-- mark -->"); err != nil || cm.ID != 9 || cm.Body != "after <!-- mark -->" {
+		t.Errorf("UpsertComment = %+v, %v", cm, err)
+	}
+	if m, err := c.MergePull(ctx, "o/old", 7, MergeSquash, "abc"); err != nil || !m.Merged {
+		t.Errorf("MergePull = %+v, %v", m, err)
+	}
+	if got, err := c.FailedLogs(ctx, "o/old", 42); err != nil || got != "##[error] it broke" {
+		t.Errorf("FailedLogs = %q, %v", got, err)
+	}
+}
+
+// Redirects that never leave the API end in an error.
+func TestFailedLogsStopsRedirectLoop(t *testing.T) {
+	f, c := newFake(t)
+	n := 0
+	f.on("GET /repos/o/r/actions/jobs/42/logs", func(w http.ResponseWriter, r *http.Request) {
+		n++
+		http.Redirect(w, r, f.srv.URL+r.URL.Path, http.StatusMovedPermanently)
+	})
+	if got, err := c.FailedLogs(ctx, "o/r", 42); err == nil {
+		t.Errorf("FailedLogs = %q, want an error", got)
+	}
+	if n != maxRedirects {
+		t.Errorf("asked %d times, want %d", n, maxRedirects)
+	}
+}
+
 func TestFailedLogsFallsBackToCheckOutput(t *testing.T) {
 	f, c := newFake(t)
 	f.json("GET /repos/o/r/check-runs/77", map[string]any{
