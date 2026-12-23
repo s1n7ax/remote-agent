@@ -1130,7 +1130,9 @@ test.describe('on a computer, Read aloud shows next to the selected text', () =>
     await settle(page);
     expect((await box(read(page))).top).toBeCloseTo(before.top, 0);
 
-    // Stop takes the exact place of Read aloud, through scrolling, clearing and another screen.
+    // Stop takes the exact place of Read aloud, through scrolling, clearing and another screen,
+    // also when the text has moved without a scroll, as in a sheet that is still sliding open.
+    await word.evaluate((el) => Object.assign(el.style, { position: 'relative', top: '10px' }));
     await page.mouse.move(before.right - 6, middle(before));
     await page.mouse.down();
     await page.mouse.up();
@@ -1145,8 +1147,8 @@ test.describe('on a computer, Read aloud shows next to the selected text', () =>
     await same();
     await page.evaluate(() => getSelection()!.removeAllRanges());
     await same();
-    await page.evaluate(() => (location.hash = '#/skills'));
-    await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible();
+    await page.evaluate(() => (location.hash = '#/settings/skills'));
+    await expect(page.getByRole('heading', { name: 'Skills', exact: true })).toBeVisible();
     await same();
     // The cursor has not moved: one more click stops it.
     await page.mouse.down();

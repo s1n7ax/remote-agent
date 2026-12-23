@@ -99,13 +99,14 @@
     });
   }
 
-  /** Reports what was done; a new reading fixes the control next to its text. */
-  async function report(o: Outcome): Promise<void> {
+  /** Reports what was done; a new reading fixes the control next to its text, or where it was clicked. */
+  async function report(o: Outcome, clicked = false): Promise<void> {
     if (o === 'unsupported') app.notify("This browser can't read aloud", 'error');
     if (o !== 'read') return;
     await tick();
     rehost();
-    place(true);
+    // The text may have moved without a scroll: Stop still belongs under the cursor.
+    if (!clicked || !spot) place(true);
   }
 
   function onkeydown(e: KeyboardEvent): void {
@@ -134,7 +135,7 @@
     const text = pressed ?? selection();
     pressed = null;
     if (reader.speaking) reader.stop();
-    else void report(reader.read(text));
+    else void report(reader.read(text), true);
   }
 
   onMount(() => {
