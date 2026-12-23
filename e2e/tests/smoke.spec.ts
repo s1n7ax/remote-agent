@@ -553,6 +553,10 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
 
   // The board has seven columns, none for the backlog, and not this ticket.
   const pill = page.getByRole('navigation', { name: 'Main' }).last();
+  const openBacklog = async () => {
+    await pill.getByRole('button', { name: /^More/ }).click();
+    await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Backlog' }).click();
+  };
   await pill.getByRole('link', { name: 'Board' }).click();
   await expect(page.locator('.col h2')).toHaveText(['Needs input', 'Ready', 'Working', 'Waiting', 'In review', 'Done', 'Failed']);
   await expect(page.locator('.col').getByText('Loading…')).toHaveCount(0);
@@ -563,7 +567,7 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
   await expect(sheet).toBeHidden();
 
   // Its back link leads to the Backlog tab. Started elsewhere, it leaves that tab without a reload.
-  await pill.getByRole('link', { name: 'Backlog' }).click();
+  await openBacklog();
   await card.click();
   const id = Number(/\/t\/(\d+)/.exec(page.url())![1]);
   await page.locator('a.back').click();
@@ -582,7 +586,7 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
   await expect.poll(async () => (await ticket(request, stopped.id)).status).toBe('backlog');
   const cat = page.getByRole('link', { name: /Feed the cat/ });
   await expect(cat).toHaveCount(0);
-  await pill.getByRole('link', { name: 'Backlog' }).click();
+  await openBacklog();
   await expect(cat).toBeVisible();
   await expect(card).toHaveCount(0);
 
@@ -1023,7 +1027,7 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
         return r.left >= 0 && r.right <= innerWidth && t.left >= r.left && t.right <= r.right && t.top >= r.top && t.bottom <= r.bottom;
       }),
     );
-    expect(items, `pill at ${width}px`).toEqual([true, true, true, true]);
+    expect(items, `pill at ${width}px`).toEqual([true, true, true]);
     // Each wide block stays inside its card and scrolls sideways to the end of its line.
     // (The greeting's Idea holds a short code block, which is left out.)
     for (const screen of [`/#/p/${project.id}/t/${created.id}/questions`, `/#/p/${project.id}/t/${greeting}/requirement`]) {
@@ -1051,20 +1055,16 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
     expect(side!.width).toBeCloseTo(box!.width, 0);
   }
 
-  // Bigger text, and a pill of three tabs and the dots, with readable labels.
+  // Bigger text, and a pill of two tabs and the dots, with big labels.
   await page.goto(`/#/p/${project.id}/board`);
   const px = (sel: string) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(await px('body')).toBeGreaterThanOrEqual(16);
   const pill = page.getByRole('navigation', { name: 'Main' }).last();
-  await expect(pill.locator(':scope > *')).toHaveCount(4);
+  await expect(pill.locator(':scope > *')).toHaveText(['Board', 'Manager', '']);
   expect(await px('.bottomnav a')).toBeGreaterThanOrEqual(13);
 
-  // Board, Backlog and Manager: one tap, the active one marked.
+  // Board and Manager: one tap, the active one marked.
   await expect(pill.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
-  await pill.getByRole('link', { name: 'Backlog' }).click();
-  await expect(page).toHaveURL(/\/backlog$/);
-  await expect(pill.getByRole('link', { name: 'Backlog' })).toHaveAttribute('aria-current', 'page');
-  await expect(pill.locator('[aria-current]')).toHaveCount(1);
   await pill.getByRole('link', { name: 'Manager' }).click();
   await expect(page).toHaveURL(/\/manager/);
   await expect(pill.getByRole('link', { name: 'Manager' })).toHaveAttribute('aria-current', 'page');
@@ -1073,11 +1073,12 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
 
   // The other tabs: two taps, through More, which then shows where you are.
   for (const [label, url] of [
+    ['Backlog', /\/backlog$/],
     ['Jobs', /\/schedules/],
     ['Settings', /#\/settings/],
   ] as const) {
     await pill.getByRole('button', { name: /^More/ }).click();
-    await expect(page.getByRole('dialog', { name: 'More' }).getByRole('listitem')).toHaveText(['Jobs', 'Settings']);
+    await expect(page.getByRole('dialog', { name: 'More' }).getByRole('listitem')).toHaveText(['Backlog', 'Jobs', 'Settings']);
     await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: label }).click();
     await expect(page).toHaveURL(url);
     await expect(page.getByRole('dialog', { name: 'More' })).toBeHidden();
@@ -1087,6 +1088,6 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
   // Desktop: tabs in the top bar, no bottom bar, 15px text.
   await page.setViewportSize({ width: 1200, height: 800 });
   await expect(page.locator('nav.bottomnav')).toBeHidden();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Board', 'Backlog', 'Manager', 'Jobs', 'Settings']);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Board', 'Manager', 'Backlog', 'Jobs', 'Settings']);
   expect(await px('body')).toBe(15);
 });

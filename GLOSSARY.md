@@ -60,7 +60,7 @@ Where a ticket stands: backlog, needs input, ready, working, waiting, in review,
 _Avoid_: column, state
 
 **Backlog**:
-A project's tickets that nothing works on until the user starts them or their start time comes: new ones not started yet, and ones the user stopped or reopened. They are on their own tab, next to the board.
+A project's tickets that nothing works on until the user starts them or their start time comes: new ones not started yet, and ones the user stopped or reopened. They are on their own tab, not on the board.
 _Avoid_: backlog column, icebox, to-do list
 
 **Waiting on you**:

@@ -94,17 +94,16 @@
     fallback
       ? [
           { name: 'board', label: 'Board', icon: 'board', link: href({ name: 'board', projectId: fallback.id }), on: route.name === 'board' || route.name === 'ticket' },
-          { name: 'backlog', label: 'Backlog', icon: 'backlog', link: href({ name: 'backlog', projectId: fallback.id }), on: route.name === 'backlog' },
           { name: 'manager', label: 'Manager', icon: 'chat', link: href({ name: 'manager', projectId: fallback.id }), on: route.name === 'manager' },
+          { name: 'backlog', label: 'Backlog', icon: 'backlog', link: href({ name: 'backlog', projectId: fallback.id }), on: route.name === 'backlog' },
           { name: 'schedules', label: 'Jobs', icon: 'clock', link: href({ name: 'schedules', projectId: fallback.id }), on: route.name === 'schedules' },
           { name: 'settings', label: 'Settings', icon: 'settings', link: href({ name: 'settings' }), on: route.name === 'settings' },
         ]
       : [],
   ) as NavItem[];
-  // Phones: a floating pill with these tabs; the rest sit behind the dots.
-  const PRIMARY = ['board', 'backlog', 'manager'];
-  const primary = $derived(nav.filter((n) => PRIMARY.includes(n.name)));
-  const secondary = $derived(nav.filter((n) => !PRIMARY.includes(n.name)));
+  // Phones: a floating pill with Board and Manager; the rest sit behind the dots.
+  const primary = $derived(nav.filter((n) => n.name === 'board' || n.name === 'manager'));
+  const secondary = $derived(nav.filter((n) => n.name !== 'board' && n.name !== 'manager'));
   let more = $state(false);
 
   // Waiting on you in every project but the one on screen: its board shows its own.
@@ -286,7 +285,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 8px;
     height: 48px;
+    padding: 0 20px;
     margin: 0;
     border: 0;
     border-radius: 999px;
@@ -294,17 +295,9 @@
     color: var(--ink-2);
     text-decoration: none;
     font: inherit;
-    font-size: 0.78rem; /* ~14px on phones */
-    line-height: 1.15;
+    font-size: 0.9rem; /* ~16px on phones */
     font-weight: 500;
     cursor: pointer;
-  }
-  /* The icon above its label: three tabs and the dots fit a 360px screen. */
-  .bottomnav a {
-    flex-direction: column;
-    gap: 2px;
-    min-width: 76px;
-    padding: 0 12px;
   }
   .bottomnav .dots {
     width: 48px;
