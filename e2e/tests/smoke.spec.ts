@@ -597,7 +597,6 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
   await request.delete(`/api/projects/${project.id}`, { headers });
 });
 
-// Runs after the tests above, which add the e2e/demo project.
 // A rename on GitHub, which sends the old name on to the new one: tickets
 // carry on, and the project takes the new name on the page that is open.
 test('a project follows its repository to a new name', async ({ page, request }) => {
@@ -629,6 +628,7 @@ test('a project follows its repository to a new name', async ({ page, request })
   expect((await request.delete(`/api/projects/${project.id}`, { headers })).ok()).toBeTruthy();
 });
 
+// Runs after the tests above, which add the e2e/demo project.
 test('images go on a ticket and stay on the board', async ({ page, request }) => {
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
   const project = projects.find((p) => p.repo === 'e2e/demo')!;
