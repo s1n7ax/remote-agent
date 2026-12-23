@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/agent/proc"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/agent/proc"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // Runner starts fake sessions.

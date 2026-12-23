@@ -1,4 +1,4 @@
-// Package app wires remote-agent's parts together and serves them.
+// Package app wires Sprintmind's parts together and serves them.
 package app
 
 import (
@@ -14,21 +14,21 @@ import (
 	"slices"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/addedmcp"
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/agent/claude"
-	"github.com/s1n7ax/remote-agent/internal/agent/fake"
-	"github.com/s1n7ax/remote-agent/internal/agent/pi"
-	"github.com/s1n7ax/remote-agent/internal/api"
-	"github.com/s1n7ax/remote-agent/internal/chatgpt"
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/mcpserver"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/sandbox"
-	"github.com/s1n7ax/remote-agent/internal/skills"
-	"github.com/s1n7ax/remote-agent/internal/store"
-	"github.com/s1n7ax/remote-agent/internal/sysstat"
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/agent/claude"
+	"github.com/s1n7ax/sprintmind/internal/agent/fake"
+	"github.com/s1n7ax/sprintmind/internal/agent/pi"
+	"github.com/s1n7ax/sprintmind/internal/api"
+	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/mcpserver"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/sandbox"
+	"github.com/s1n7ax/sprintmind/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/sysstat"
 )
 
 // Serve runs the app until ctx ends.
@@ -36,6 +36,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return err
 	}
+	// The file keeps the app's old name, on new servers too (ADR 0020).
 	st, err := store.Open(cfg.Path("remote-agent.db"))
 	if err != nil {
 		return err
@@ -44,7 +45,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 
 	subject := cfg.PublicURL
 	if subject == "" {
-		subject = "https://github.com/s1n7ax/remote-agent"
+		subject = "https://github.com/s1n7ax/sprintmind"
 	}
 	notifier, err := NewNotifier(ctx, st, subject, log)
 	if err != nil {
@@ -209,7 +210,7 @@ func loadAuth(ctx context.Context, st *store.Store, tokenFile string) (*api.Auth
 			return nil, err
 		}
 	}
-	return &api.Auth{Token: tok, Secret: []byte(secret)}, nil
+	return &api.Auth{Token: tok, Secret: []byte(secret), TokenFile: tokenFile}, nil
 }
 
 func randomHex(n int) string {

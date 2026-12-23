@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/skills"
 )
 
 // agentConfig writes an agent config snapshot: the ship skill, plus

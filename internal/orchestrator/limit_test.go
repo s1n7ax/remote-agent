@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // The parallel-run limit set in Settings applies at once, without a

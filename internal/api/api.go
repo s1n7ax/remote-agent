@@ -1,4 +1,4 @@
-// Package api serves remote-agent's HTTP JSON API, the live event stream and
+// Package api serves Sprintmind's HTTP JSON API, the live event stream and
 // the embedded SPA.
 package api
 
@@ -12,13 +12,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/addedmcp"
-	"github.com/s1n7ax/remote-agent/internal/chatgpt"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/skills"
-	"github.com/s1n7ax/remote-agent/internal/store"
-	"github.com/s1n7ax/remote-agent/internal/sysstat"
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
+	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/sysstat"
 )
 
 // Push is the push-notification side the API needs.
@@ -196,13 +196,21 @@ func securityHeaders(next http.Handler) http.Handler {
 		// State-changing requests must come from the app itself: a page on
 		// another origin cannot set this header without a CORS preflight,
 		// which this server never grants.
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && strings.HasPrefix(r.URL.Path, "/api/") &&
-			r.Header.Get("X-Requested-With") != "remote-agent" {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && strings.HasPrefix(r.URL.Path, "/api/") && !fromApp(r) {
 			http.Error(w, `{"error":"missing X-Requested-With header"}`, http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// fromApp reports whether r says that the app's own page or a host script sent
+// it. Both the app's name and its old one count: a page that was open while the
+// app was updated from the old name still sends that one, and so does the old
+// version's auto-deploy script when it lets runs start again after the update.
+func fromApp(r *http.Request) bool {
+	from := r.Header.Get("X-Requested-With")
+	return from == "sprintmind" || from == "remote-agent"
 }
 
 // spa serves the frontend, falling back to index.html for client routes.

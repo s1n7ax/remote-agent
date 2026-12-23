@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // PathPrefix is where the MCP listener serves the added servers: one
@@ -70,7 +70,7 @@ func (m *Manager) Attach(ctx context.Context, token string, browser bool, logf f
 		if s.Server.Browser && !browser {
 			continue
 		}
-		if name == AppServer || m.Configured[name].Name != "" {
+		if name == domain.AppMCPServer || m.Configured[name].Name != "" {
 			// The server config gained this name after it was added.
 			logf(fmt.Sprintf("MCP server %s left out: a server of the server config has its name; remove it and add it again under another name", name))
 			continue

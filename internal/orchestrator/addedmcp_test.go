@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/addedmcp"
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // withAddedMCP gives the harness the real added-server manager over its
@@ -139,7 +139,7 @@ func TestManagerGetsAddedServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
-	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__local-docs", "mcp__remote-agent", "mcp__sentry", "mcp__tracker"}
+	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__local-docs", "mcp__sentry", "mcp__sprintmind", "mcp__tracker"}
 	if !slices.Equal(r.Spec.AllowedTools, want) {
 		t.Fatalf("allowed tools = %q, want %q", r.Spec.AllowedTools, want)
 	}

@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // TestMain doubles as a stdio MCP server for the local-server tests: with
@@ -83,10 +83,10 @@ func TestNamesAreRefused(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
 	for name, want := range map[string]string{
-		"remote-agent": "the app's own MCP server",
-		"playwright":   "set in the server config",
-		"Bad Name":     "lowercase letters",
-		"":             "lowercase letters",
+		"sprintmind": "the app's own MCP server",
+		"playwright": "set in the server config",
+		"Bad Name":   "lowercase letters",
+		"":           "lowercase letters",
 	} {
 		_, err := m.Add(ctx, Input{Name: name, Kind: domain.MCPRemote, URL: "https://x.example/mcp"})
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {

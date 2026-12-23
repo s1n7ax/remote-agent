@@ -1,4 +1,4 @@
-// Package config loads remote-agent's JSON config file.
+// Package config loads Sprintmind's JSON config file.
 package config
 
 import (
@@ -94,7 +94,7 @@ func (c *Config) defaults() {
 	def(&c.Listen, "127.0.0.1:7700")
 	def(&c.MCPListen, "127.0.0.1:7701")
 	def(&c.PreviewListen, "127.0.0.1:7702")
-	def(&c.DataDir, "/var/lib/remote-agent")
+	def(&c.DataDir, "/var/lib/sprintmind")
 	def(&c.LoginTokenFile, filepath.Join(c.DataDir, "login-token"))
 	def(&c.GitHubAPIURL, "https://api.github.com")
 	def(&c.GitHubGraphQLURL, "https://api.github.com/graphql")

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/agent/claude"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/agent/claude"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // A Manager reply starts at once with every run slot busy, works in its own
@@ -596,7 +596,7 @@ func wantManagerTools(t *testing.T, spec agent.Spec) {
 	if spec.Env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] != "1" {
 		t.Fatal("the Manager's commands may see its Claude token")
 	}
-	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__remote-agent"}
+	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__sprintmind"}
 	if !slices.Equal(spec.AllowedTools, want) {
 		t.Fatalf("allowed tools = %q, want %q", spec.AllowedTools, want)
 	}
@@ -629,8 +629,8 @@ func TestBoardCheckDeclaresItsTools(t *testing.T) {
 
 // MCP servers become tool prefixes the way Claude names them.
 func TestManagerToolsNameMCPServers(t *testing.T) {
-	got := managerTools(map[string]any{"remote-agent": nil, "my.docs server": nil})
-	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__my_docs_server", "mcp__remote-agent"}
+	got := managerTools(map[string]any{"sprintmind": nil, "my.docs server": nil})
+	want := []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__my_docs_server", "mcp__sprintmind"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %q, want %q", got, want)
 	}

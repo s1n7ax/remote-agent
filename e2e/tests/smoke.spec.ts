@@ -6,7 +6,7 @@ import { devices, expect, test, type APIRequestContext, type Locator, type Page 
 
 const GH = 'http://127.0.0.1:17800';
 const token = 'e2e-login-token'; // written by start.sh
-const headers = { 'X-Requested-With': 'remote-agent', Authorization: `Bearer ${token}` };
+const headers = { 'X-Requested-With': 'sprintmind', Authorization: `Bearer ${token}` };
 
 async function ticket(request: APIRequestContext, id: number) {
   return (await (await request.get(`/api/tickets/${id}`, { headers })).json()).ticket;
@@ -24,7 +24,7 @@ async function github(request: APIRequestContext) {
 
 test('the API refuses calls without the login token', async ({ request }) => {
   expect((await request.get('/api/state')).status()).toBe(401);
-  const merge = await request.post('/api/projects/1/pulls/1/merge', { headers: { 'X-Requested-With': 'remote-agent' } });
+  const merge = await request.post('/api/projects/1/pulls/1/merge', { headers: { 'X-Requested-With': 'sprintmind' } });
   expect(merge.status()).toBe(401);
   expect((await request.get('/healthz')).status()).toBe(200);
 });
@@ -77,7 +77,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   const mcpList = await (await request.get('/api/mcp/servers', { headers })).text();
   expect(mcpList).toContain('e2e-docs');
   expect(mcpList).not.toContain('e2e-mcp-secret');
-  const mcpRefused = await request.post('/api/mcp/servers', { headers, data: { name: 'remote-agent', kind: 'remote', url: 'http://127.0.0.1:9/mcp' } });
+  const mcpRefused = await request.post('/api/mcp/servers', { headers, data: { name: 'sprintmind', kind: 'remote', url: 'http://127.0.0.1:9/mcp' } });
   expect(mcpRefused.status()).toBe(400);
   await page.getByPlaceholder('Max — personal').fill('Unsaved label');
   await settingsTabs.getByRole('link', { name: 'Runs' }).click();
@@ -595,6 +595,37 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
   await expect(page.locator('.col')).toHaveCount(7);
   await expect(pill.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
   await request.delete(`/api/projects/${project.id}`, { headers });
+});
+
+// A rename on GitHub, which sends the old name on to the new one: tickets
+// carry on, and the project takes the new name on the page that is open.
+test('a project follows its repository to a new name', async ({ page, request }) => {
+  const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await expect(page.getByRole('banner').getByRole('button', { name: /^other/ })).toBeVisible();
+  await page.goto('/#/settings/project');
+  await expect(page.getByText('e2e/other · the project open now')).toBeVisible();
+  await page.getByLabel('Run time limit (minutes)').fill('77'); // not saved
+
+  expect((await request.post(`${GH}/_control/rename`, { data: { repo: 'e2e/other', name: 'renamed' } })).ok()).toBeTruthy();
+  const repo = async () => (await (await request.get(`${GH}/_control/state`)).json())['e2e/renamed'];
+  const add = async (idea: string) => await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea, agent: 'fake' } })).json();
+  const early = await add('Made before the app noticed');
+  expect((await repo()).issues[early.issue].title).toBe('Made before the app noticed');
+
+  // The app looks every 5 minutes, and at once when the CI watch changed.
+  expect((await request.patch(`/api/projects/${project.id}`, { headers, data: { ciWatch: false } })).ok()).toBeTruthy();
+  await expect(page.getByRole('banner').getByRole('button', { name: /^renamed/ })).toBeVisible();
+  await expect(page.locator('main h2').first()).toHaveText('renamed');
+  await expect(page.getByText('e2e/renamed · the project open now')).toBeVisible();
+  await expect(page.getByLabel('Run time limit (minutes)')).toHaveValue('77');
+
+  await page.goto(`/#/p/${project.id}/t/${early.id}`);
+  await expect(page.getByRole('link', { name: `issue #${early.issue}` })).toHaveAttribute('href', `https://github.com/e2e/renamed/issues/${early.issue}`);
+  const late = await add('Made after it');
+  expect((await repo()).issues[late.issue].title).toBe('Made after it');
+  expect((await request.delete(`/api/projects/${project.id}`, { headers })).ok()).toBeTruthy();
 });
 
 // Runs after the tests above, which add the e2e/demo project.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/addedmcp"
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
 )
 
 // Agents share the host network, so they can reach the API like the user
@@ -26,6 +26,9 @@ type Auth struct {
 	Token string
 	// Secret signs session cookies.
 	Secret []byte
+	// TokenFile is where Token is kept on the server. It is no secret: every
+	// refused request names it, so the sign-in screen can say where to look.
+	TokenFile string
 }
 
 // session is the cookie value. It is bound to the login token, so replacing
@@ -69,7 +72,7 @@ func public(r *http.Request) bool {
 func (a *Auth) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !public(r) && !a.ok(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in with the login token"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in with the login token", "loginTokenFile": a.TokenFile})
 			return
 		}
 		next.ServeHTTP(w, r)

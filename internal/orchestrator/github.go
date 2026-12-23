@@ -56,10 +56,20 @@ type WorkflowJob struct {
 	URL        string `json:"url"`
 }
 
+// markPrefix starts the hidden marks by which the app finds its own comments on
+// GitHub again, to edit them instead of posting a second one. It keeps the
+// app's old name: comments from before the rename carry it, and after a
+// rollback the old version still finds the new ones (ADR 0020).
+const markPrefix = "<!-- remote-agent:"
+
 // GitHub is the part of the GitHub client the orchestrator uses. Agents never
 // see it; they reach it only through the app MCP tools.
 type GitHub interface {
 	DefaultBranch(ctx context.Context, repo string) (string, error)
+	// RepoName returns the name the owner of repo has given it meanwhile, or
+	// repo itself. A repository that moved to another owner keeps its old
+	// name: a token belongs to one owner (ADR 0009).
+	RepoName(ctx context.Context, repo string) (string, error)
 	CreateIssue(ctx context.Context, repo, title, body string) (int, error)
 	UpdateIssueBody(ctx context.Context, repo string, number int, body string) error
 	// SetIssueState opens or closes an issue; state is open | closed and

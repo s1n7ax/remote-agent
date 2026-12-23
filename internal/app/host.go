@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/github"
-	"github.com/s1n7ax/remote-agent/internal/mcpserver"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/mcpserver"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // Host carries MCP tool calls to the orchestrator, keyed by run id.

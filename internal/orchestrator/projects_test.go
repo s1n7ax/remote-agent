@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // writes is every change the fake GitHub has seen, to prove none happened.
@@ -18,6 +18,104 @@ func (g *fakeGitHub) writes() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return fmt.Sprint(g.next, g.issues, g.issueState, len(g.pulls), g.bodies, g.comments, g.merges, g.markReady, g.pushes)
+}
+
+// rename gives the harness's repository a new name on GitHub.
+func (h *harness) rename(to string) {
+	h.gh.mu.Lock()
+	defer h.gh.mu.Unlock()
+	h.gh.renamed[h.project.Repo] = to
+}
+
+// setFailName makes the next RepoName calls fail with err (nil: succeed).
+func (g *fakeGitHub) setFailName(err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.failName = err
+}
+
+// A project takes the new name of its repository also with CI watch off:
+// open pages are told, and runs from then on use it.
+func TestProjectFollowsARenamedRepository(t *testing.T) {
+	h := newHarness(t)
+	if h.project.CIWatch || h.project.Repo != "acme/demo" || h.project.Name != "demo" {
+		t.Fatalf("the harness's project: %+v", h.project)
+	}
+	events, unsub := h.o.Bus().Subscribe()
+	defer unsub()
+	check := func(want string) {
+		t.Helper()
+		if err := h.o.watchDue(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		p, err := h.st.Project(h.ctx, h.project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Repo != "acme/"+want || p.Name != want {
+			t.Fatalf("project = %s (%s), want %s", p.Name, p.Repo, want)
+		}
+	}
+	check("demo")
+	select {
+	case m := <-events:
+		t.Fatalf("nothing changed, and the pages were told %+v", m)
+	default:
+	}
+
+	// A check that fails changes nothing; the next one follows.
+	h.rename("acme/sprint")
+	h.gh.setFailName(errors.New("github: 502 bad gateway"))
+	check("demo")
+	h.gh.setFailName(nil)
+	check("sprint")
+	select {
+	case m := <-events:
+		if m.Type != "board" || m.ProjectID != h.project.ID {
+			t.Fatalf("message = %+v", m)
+		}
+	default:
+		t.Fatal("the open pages were not told")
+	}
+
+	h.newTicket(domain.Ticket{})
+	r := h.nextRun()
+	if !strings.Contains(r.Spec.Prompt, "- project: acme/sprint") {
+		t.Errorf("the run's prompt lacks the new name:\n%s", r.Spec.Prompt)
+	}
+	h.gh.mu.Lock()
+	defer h.gh.mu.Unlock()
+	if n := len(h.gh.fetches); n == 0 || h.gh.fetches[n-1] != "acme/sprint" {
+		t.Errorf("cloned or fetched %v, want the new name last", h.gh.fetches)
+	}
+}
+
+// The loop itself checks a project with CI watch off.
+func TestWatchLoopFollowsARenamedRepository(t *testing.T) {
+	h := newHarness(t, func(_ *harness, o *Options) { o.CIWatchEvery = 10 * time.Millisecond })
+	h.rename("acme/sprint")
+	eventually(t, "the project to take the new name", func() bool {
+		p, err := h.st.Project(h.ctx, h.project.ID)
+		return err == nil && p.Repo == "acme/sprint"
+	})
+}
+
+// A new name that another project has already is not taken.
+func TestRenamedRepositoryOfAnotherProject(t *testing.T) {
+	h := newHarness(t)
+	other, err := h.st.CreateProject(h.ctx, domain.Project{Name: "sprint", Repo: "acme/sprint", DefaultBranch: "main", Agent: domain.AgentClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rename("acme/sprint")
+	if err := h.o.watchDue(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []domain.Project{h.project, other} {
+		if p, err := h.st.Project(h.ctx, want.ID); err != nil || p.Repo != want.Repo || p.Name != want.Name {
+			t.Errorf("project = %+v, %v; want %s", p, err, want.Repo)
+		}
+	}
 }
 
 // Deleting a project with a working run stops the run, then removes the

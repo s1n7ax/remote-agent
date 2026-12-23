@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/push"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/push"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // Notifier sends Web Push notifications to every subscribed browser, for the
@@ -94,7 +94,7 @@ func (n *Notifier) SetPrefs(ctx context.Context, prefs map[string]bool) error {
 
 // Test implements api.Push.
 func (n *Notifier) Test(ctx context.Context) error {
-	sent, err := n.send(ctx, push.Payload{Title: "remote-agent", Body: "Notifications work.", URL: "/", Tag: "test"})
+	sent, err := n.send(ctx, push.Payload{Title: "Sprintmind", Body: "Notifications work.", URL: "/", Tag: "test"})
 	if err == nil && sent == 0 {
 		err = errors.New("no browser is subscribed")
 	}

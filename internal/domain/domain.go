@@ -1,4 +1,4 @@
-// Package domain holds the types shared by every part of remote-agent. It does
+// Package domain holds the types shared by every part of Sprintmind. It does
 // no I/O.
 package domain
 
@@ -739,6 +739,10 @@ type NewDraftLink struct {
 	Ticket int64    `json:"ticket,omitempty"`
 	Draft  int64    `json:"draft,omitempty"`
 }
+
+// AppMCPServer is the name of the app's own MCP server, which agents see in
+// every tool call (mcp__sprintmind__<tool>). No other server may take it.
+const AppMCPServer = "sprintmind"
 
 // MCPKind is how the app reaches an added MCP server.
 type MCPKind string

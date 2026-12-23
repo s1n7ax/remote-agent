@@ -17,12 +17,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/chatgpt"
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/sandbox"
-	"github.com/s1n7ax/remote-agent/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/sandbox"
+	"github.com/s1n7ax/sprintmind/internal/skills"
 )
 
 // activeRun is the orchestrator's view of one running agent.
@@ -609,7 +609,7 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		}
 		servers[name] = entry
 	}
-	servers["remote-agent"] = app
+	servers[domain.AppMCPServer] = app
 	mcpJSON, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
 	if err != nil {
 		return agent.Spec{}, err
@@ -632,15 +632,15 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		return agent.Spec{}, err
 	}
 
-	env["REMOTE_AGENT_MCP_URL"] = mcpURL
-	env["REMOTE_AGENT_MCP_TOKEN"] = ar.token
-	env["REMOTE_AGENT_STAGE"] = string(ar.ticket.Stage)
-	env["REMOTE_AGENT_TICKET"] = fmt.Sprint(ar.ticket.ID)
+	env["SPRINTMIND_MCP_URL"] = mcpURL
+	env["SPRINTMIND_MCP_TOKEN"] = ar.token
+	env["SPRINTMIND_STAGE"] = string(ar.ticket.Stage)
+	env["SPRINTMIND_TICKET"] = fmt.Sprint(ar.ticket.ID)
 	env["PATH"] = o.cfg.SandboxPATH
-	env["GIT_AUTHOR_NAME"] = "remote-agent"
-	env["GIT_AUTHOR_EMAIL"] = "remote-agent@localhost"
-	env["GIT_COMMITTER_NAME"] = "remote-agent"
-	env["GIT_COMMITTER_EMAIL"] = "remote-agent@localhost"
+	env["GIT_AUTHOR_NAME"] = "Sprintmind"
+	env["GIT_AUTHOR_EMAIL"] = "sprintmind@localhost"
+	env["GIT_COMMITTER_NAME"] = "Sprintmind"
+	env["GIT_COMMITTER_EMAIL"] = "sprintmind@localhost"
 	if o.cfg.FakeAgents {
 		for _, k := range []string{"FAKE_AGENT_SCRIPT", "FAKE_AGENT_SCRIPT_DIR"} {
 			if v := os.Getenv(k); v != "" {

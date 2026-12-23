@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/addedmcp"
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
 )
 
 // --- MCP servers added in Settings (ADR 0017) ---

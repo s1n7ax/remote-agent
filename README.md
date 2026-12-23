@@ -1,4 +1,4 @@
-# remote-agent
+# Sprintmind
 
 A lightweight, self-hosted, mobile-first board for coding agents. You file an idea as a ticket. Agents (Claude Code on your Pro/Max subscriptions, or Pi on your ChatGPT plan or through OpenRouter) work it through the `/ship` flow:
 
@@ -14,7 +14,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
 
 ## Features
 
-- **Projects and kanban:** add a GitHub repository as a project, or start one from nothing with New project, which creates the repository for you. Tickets not started yet wait on the project's Backlog tab; the rest are on its board (needs input → ready → working → waiting → in review → done). A ticket's PR tab shows its pull request and CI, with a merge button.
+- **Projects and kanban:** add a GitHub repository as a project, or start one from nothing with New project, which creates the repository for you. Tickets not started yet wait on the project's Backlog tab; the rest are on its board (needs input → ready → working → waiting → in review → done). A ticket's PR tab shows its pull request and CI, with a merge button. When you rename a repository on GitHub, its project takes the new name by itself.
 - **Async `/ship`:**
   - Answers to a question round save as you go; the round finishes, and the ticket advances, when you tap Submit.
   - Up to 5 agents run in parallel by default; change it in Settings.
@@ -56,7 +56,7 @@ NixOS on a 2 GB DigitalOcean droplet, from a prebuilt image, with idle-safe auto
 nix develop
 go test ./...
 (cd web && npm ci && npm run build)
-go run ./cmd/remote-agent serve --config dev.json
+go run ./cmd/sprintmind serve --config dev.json
 ```
 
 Read these too:

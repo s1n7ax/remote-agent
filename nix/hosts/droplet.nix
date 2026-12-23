@@ -1,6 +1,10 @@
-# Example host: a 2 GB DigitalOcean droplet running remote-agent, reachable
+# Example host: a 2 GB DigitalOcean droplet running Sprintmind, reachable
 # only over Tailscale. Build its image with `nix build .#do-image`; see
 # docs/deploy.md.
+#
+# It was set up when the app was still called remote-agent. Its host name, data
+# folder and secrets folder keep that name on purpose (docs/adr/0020-*.md); a
+# new server changes them before its first start (docs/deploy.md).
 {
   config,
   lib,
@@ -27,6 +31,8 @@
 
   config = {
     system.stateVersion = "26.11";
+    # The old name on purpose (ADR 0020): Tailscale makes the web address from
+    # it, and to every device a new address is a different app.
     networking.hostName = "remote-agent";
 
     droplet.sshKeys = [
@@ -35,10 +41,15 @@
 
     nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "claude-code";
 
-    services.remote-agent = {
+    services.sprintmind = {
       enable = true;
+      # The old name on purpose (ADR 0020): the server's data is in this folder,
+      # and nothing moves it.
+      dataDir = "/var/lib/remote-agent";
       maxParallelRuns = 3;
-      # Put the secrets here after first boot (see docs/deploy.md).
+      # Put the secrets here after first boot (see docs/deploy.md). The folder
+      # has the old name on purpose (ADR 0020): it was filled by hand, and the
+      # app does not start when a file named here is missing.
       # GitHub tokens are added in the app; this old token file is imported
       # once. Set it to null once the token shows up in Settings.
       githubTokenFile = "/var/lib/secrets/remote-agent/github-token";
@@ -50,10 +61,19 @@
       # tailscale.authKeyFile = "/var/lib/secrets/tailscale-authkey";
       autoDeploy = {
         enable = true;
-        flake = "github:s1n7ax/remote-agent#droplet";
+        flake = "github:s1n7ax/sprintmind#droplet";
         interval = "10min";
       };
     };
+
+    # The ids of the app's user from before the rename, when its name was
+    # remote-agent. With them, the user's files keep their owner (ADR 0020).
+    users.users.sprintmind.uid = 997;
+    users.groups.sprintmind.gid = 997;
+
+    # Only the deploy that brings the new name needs this: it still runs in the
+    # old unit when the new unit's timer fires for the first time.
+    systemd.services.sprintmind-auto-deploy.after = [ "remote-agent-auto-deploy.service" ];
 
     # 2 GB RAM: compressed swap absorbs agent peaks and nixos-rebuild builds.
     zramSwap = {

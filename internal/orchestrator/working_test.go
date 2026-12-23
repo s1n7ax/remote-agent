@@ -3,8 +3,8 @@ package orchestrator
 import (
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // The working list holds every started ticket and job run of every project,

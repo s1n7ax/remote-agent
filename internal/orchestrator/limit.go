@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // SettingMaxParallel is the settings key of the parallel-run limit set in

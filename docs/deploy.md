@@ -1,4 +1,4 @@
-# Deploying remote-agent on a DigitalOcean droplet
+# Deploying Sprintmind on a DigitalOcean droplet
 
 The flake ships an example host, `nixosConfigurations.droplet`
 (`nix/hosts/droplet.nix`), and a DigitalOcean custom image of it,
@@ -15,10 +15,43 @@ Fork the repo or copy `nix/hosts/droplet.nix` into your own flake and set:
 
 - `droplet.sshKeys` — extra root SSH keys (keys picked when creating the
   droplet are fetched from DigitalOcean's metadata anyway).
-- `services.remote-agent.autoDeploy.flake` — the flake auto-deploy follows,
-  e.g. `github:<you>/remote-agent#droplet`.
-- `services.remote-agent.publicURL` / `previewURL` once you know the
+- `services.sprintmind.autoDeploy.flake` — the flake auto-deploy follows,
+  e.g. `github:<you>/sprintmind#droplet`.
+- `services.sprintmind.publicURL` / `previewURL` once you know the
   tailnet name (`https://remote-agent.<tailnet>.ts.net`, `:8443`).
+
+### Why the example host says `remote-agent`
+
+The app was called remote-agent before. The example host is a server from that
+time, so its host name, its data folder and its secrets folder keep the old
+name: its web address and its data depend on them
+([ADR 0020](adr/0020-the-old-name-stays-where-stored-data-depends-on-it.md)).
+The commands in this guide use the same names.
+
+A new server has nothing to keep. Change this in `nix/hosts/droplet.nix`
+before its first start, and use your own names in the commands below:
+
+- `networking.hostName` — e.g. `"sprintmind"`. Tailscale makes the web address
+  from it, so choose it now: later, a new address is a new app to every device.
+- `services.sprintmind.dataDir` — remove it, and the data goes to
+  `/var/lib/sprintmind`.
+- `services.sprintmind.openrouterKeyFile` — your own secrets folder, e.g.
+  `/var/lib/secrets/sprintmind/openrouter-key`.
+- `services.sprintmind.githubTokenFile` — remove it. You add GitHub tokens in
+  the app, and the service does not start while a file named here is missing.
+- `users.users.sprintmind.uid`, `users.groups.sprintmind.gid` and
+  `systemd.services.sprintmind-auto-deploy.after` — remove them. They only
+  carry the old server over to the new name.
+
+### A server from before the rename
+
+Its options are called `services.sprintmind` now. A configuration that still
+sets `services.remote-agent` stops the update before it changes anything, and
+the message says what to write. Set `services.sprintmind.dataDir` to
+`"/var/lib/remote-agent"`, which holds the server's data. Give the user
+`sprintmind` the ids of the user `remote-agent` (`id remote-agent`), like the
+example host does; without them, systemd changes the owner of every file in the
+data folder at the first start.
 
 ## 2. Build the image
 
@@ -38,7 +71,7 @@ Or with `doctl` (the file must be reachable by URL, e.g. a public object in
 Spaces):
 
 ```sh
-doctl compute image create remote-agent-nixos \
+doctl compute image create sprintmind-nixos \
   --region fra1 \
   --image-url https://<bucket>.fra1.digitaloceanspaces.com/nixos-image-digital-ocean.qcow2.gz \
   --image-distribution Unknown
@@ -51,7 +84,7 @@ A Basic 2 GB / 1 vCPU droplet from the custom image, in the image's region,
 with your SSH key selected:
 
 ```sh
-doctl compute droplet create remote-agent \
+doctl compute droplet create sprintmind \
   --region fra1 --size s-1vcpu-2gb \
   --image <custom-image-id> --ssh-keys <key-fingerprint>
 ```
@@ -68,11 +101,11 @@ tailscale up            # prints a login URL
 
 For unattended joins, create an auth key in the Tailscale admin console, put
 it in a root-only file and set
-`services.remote-agent.tailscale.authKeyFile = "/var/lib/secrets/tailscale-authkey";`.
+`services.sprintmind.tailscale.authKeyFile = "/var/lib/secrets/tailscale-authkey";`.
 
 Enable **HTTPS certificates** in the tailnet's DNS settings (needed for
 `tailscale serve --https` and for Web Push). The
-`remote-agent-tailscale-serve` unit waits until Tailscale is up and then runs
+`sprintmind-tailscale-serve` unit waits until Tailscale is up and then runs
 
 ```sh
 tailscale serve --bg --https=443  http://127.0.0.1:7700
@@ -91,8 +124,8 @@ credential (`LoadCredential`), so it stays root-only:
 ```sh
 install -d -m 0700 /var/lib/secrets/remote-agent
 install -m 0400 /dev/stdin /var/lib/secrets/remote-agent/openrouter-key # OpenRouter key (Pi runs), then Ctrl-D
-systemctl restart remote-agent
-systemctl status remote-agent
+systemctl restart sprintmind
+systemctl status sprintmind
 ```
 
 Set `openrouterKeyFile = null` if you do not use Pi on OpenRouter. Claude
@@ -121,12 +154,12 @@ and **New project** creates a new repository under one of the tokens' owners
 - **No token for an owner.** Its projects stay on the board; their runs and
   GitHub actions fail with "no GitHub token reaches <owner> — add one in
   Settings".
-- **Redeploys.** Tokens are stored in the app's database under
-  `/var/lib/remote-agent`, which auto-deploy and `nixos-rebuild` keep. A
+- **Redeploys.** Tokens are stored in the app's database in the data folder
+  (`services.sprintmind.dataDir`), which auto-deploy and `nixos-rebuild` keep. A
   droplet rebuilt from a fresh image starts with an empty database: paste the
   tokens again.
 - **The old `githubTokenFile`.** A deployment that still sets
-  `services.remote-agent.githubTokenFile` keeps working: on start, the app
+  `services.sprintmind.githubTokenFile` keeps working: on start, the app
   imports that file's token into Settings (once). Once it shows up there, set
   the option to `null` (or remove it) and deploy, then delete the file. While
   the option is set, the service does not start without the file.
@@ -169,7 +202,7 @@ setting or replace the token file and restart the service.
 
 ## How updates flow
 
-`services.remote-agent.autoDeploy` adds the `remote-agent-auto-deploy` timer
+`services.sprintmind.autoDeploy` adds the `sprintmind-auto-deploy` timer
 (every `interval`, default 10 min). Each run:
 
 1. resolves the flake's latest revision (`nix flake metadata --json --refresh`)
@@ -181,7 +214,7 @@ setting or replace the token file and restart the service.
    `maxWaitHours` (default 6) it undrains and tries again next time.
 3. `nixos-rebuild switch --flake <locked url>#droplet` — the exact revision
    resolved in step 1.
-4. `remote-agent healthcheck` up to `healthRetries` times (6 s apart). On
+4. `sprintmind healthcheck` up to `healthRetries` times (6 s apart). On
    failure: `nixos-rebuild switch --rollback`, the revision is remembered as
    failed, and the app is checked again. Once the rollback succeeded, the
    failed version is deleted, so it never takes one of the places below.
@@ -201,9 +234,9 @@ running agents finish, rolls back by itself if the new version is
 unhealthy, and keeps only the last few versions on the disk.
 
 ```sh
-journalctl -u remote-agent-auto-deploy     # what it did and why
-systemctl start remote-agent-auto-deploy   # deploy now
-rm /var/lib/remote-agent-deploy/failed-rev # retry a revision that failed
+journalctl -u sprintmind-auto-deploy       # what it did and why
+systemctl start sprintmind-auto-deploy     # deploy now
+rm /var/lib/sprintmind-deploy/failed-rev   # retry a revision that failed
 nix-env -p /nix/var/nix/profiles/system --list-generations  # the app versions kept
 ```
 
@@ -211,5 +244,5 @@ nix-env -p /nix/var/nix/profiles/system --list-generations  # the app versions k
 
 `nix/package.nix` holds `vendorHash` (Go modules) and `npmDepsHash`
 (`web/package-lock.json`). After changing dependencies, set the hash to
-`lib.fakeHash`, run `nix build .#remote-agent 2>&1 | grep got:` and paste the
+`lib.fakeHash`, run `nix build .#sprintmind 2>&1 | grep got:` and paste the
 `got:` value back.

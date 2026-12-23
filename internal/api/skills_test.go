@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/skills"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // noGitHub is a skills remote no token reaches.
@@ -51,7 +51,7 @@ func TestSkillsAPIIsReadOnly(t *testing.T) {
 	do := func(method, path, body string) (int, string) {
 		t.Helper()
 		r := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("X-Requested-With", "sprintmind")
 		r.Header.Set("Authorization", "Bearer tok")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -136,7 +136,7 @@ func TestSkillImportsAPI(t *testing.T) {
 	do := func(method, path, body string) (int, string) {
 		t.Helper()
 		r := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("X-Requested-With", "sprintmind")
 		r.Header.Set("Authorization", "Bearer tok")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

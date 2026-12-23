@@ -107,7 +107,7 @@ func (c *Client) CommentIssue(ctx context.Context, repo string, number int, body
 
 // UpsertComment keeps one app-owned comment per marker on an issue or pull
 // request: it edits the first comment whose body contains marker, or creates
-// one. marker (e.g. "<!-- remote-agent:summary -->") is appended to body when
+// one. marker (e.g. "<!-- app:summary -->") is appended to body when
 // body does not already contain it, so later calls find the comment.
 func (c *Client) UpsertComment(ctx context.Context, repo string, number int, marker, body string) (Comment, error) {
 	if marker == "" {

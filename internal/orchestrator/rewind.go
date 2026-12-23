@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // RewindRound reopens a submitted round so the user can change its answers
@@ -285,5 +285,5 @@ func (o *Orchestrator) withdrawRounds(ctx context.Context, t domain.Ticket, n in
 
 // roundMarker marks a round's summary comment on the issue.
 func roundMarker(n int) string {
-	return fmt.Sprintf("<!-- remote-agent:round:%d -->", n)
+	return fmt.Sprintf(markPrefix+"round:%d -->", n)
 }

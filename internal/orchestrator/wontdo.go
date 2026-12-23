@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // wontDoMarker marks the issue comment that carries a won't-do reason, so a
 // second won't do edits it instead of adding another.
-const wontDoMarker = "<!-- remote-agent:wont-do -->"
+const wontDoMarker = markPrefix + "wont-do -->"
 
 // WontDo closes a ticket as won't do: it moves to done with its stage kept,
 // its open round is cancelled, an active run is stopped, its clone and
@@ -107,7 +107,7 @@ func (o *Orchestrator) closeOnGitHub(ctx context.Context, t domain.Ticket, reaso
 	}
 	if t.Issue != 0 {
 		if reason != "" {
-			body := wontDoMarker + "\nClosed as won't do on remote-agent: " + reason
+			body := wontDoMarker + "\nClosed as won't do on Sprintmind: " + reason
 			if err := o.gh.UpsertComment(ctx, p.Repo, t.Issue, wontDoMarker, body); err != nil {
 				o.log.Warn("won't do: post reason", "ticket", t.ID, "err", err)
 				problems = append(problems, fmt.Sprintf("could not post the reason on issue #%d: %v", t.Issue, err))

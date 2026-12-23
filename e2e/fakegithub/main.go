@@ -1,6 +1,6 @@
 // Command fakegithub is an in-memory stand-in for GitHub used by the e2e
 // smoke test. It serves smart-HTTP git (via git http-backend) under /git/,
-// the REST and GraphQL calls remote-agent makes under /api/, and a control
+// the REST and GraphQL calls Sprintmind makes under /api/, and a control
 // API under /_control/ for the test to set CI results and inspect state.
 package main
 
@@ -98,6 +98,8 @@ type server struct {
 	// logins maps a token to the account it acts for (GET /user) when that
 	// is not its owner: an organization's token belongs to a person.
 	logins map[string]string
+	// renamed maps a repository's old name to its new one.
+	renamed map[string]string
 }
 
 func main() {
@@ -115,11 +117,12 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &server{
-		root:   *root,
-		base:   "http://" + *listen,
-		repos:  map[string]*repo{},
-		owners: map[string]string{},
-		logins: map[string]string{},
+		root:    *root,
+		base:    "http://" + *listen,
+		repos:   map[string]*repo{},
+		owners:  map[string]string{},
+		logins:  map[string]string{},
+		renamed: map[string]string{},
 		git: &cgi.Handler{
 			Path: gitBin, Args: []string{"http-backend"}, Root: "/git",
 			Env: []string{"GIT_PROJECT_ROOT=" + *root, "GIT_HTTP_EXPORT_ALL=1"},
@@ -147,6 +150,7 @@ func main() {
 	mux.HandleFunc("/api/", s.api)
 	mux.HandleFunc("GET /_control/state", s.state)
 	mux.HandleFunc("POST /_control/ci", s.setCI)
+	mux.HandleFunc("POST /_control/rename", s.rename)
 	log.Printf("fakegithub on %s", s.base)
 	log.Fatal(http.ListenAndServe(*listen, mux))
 }
@@ -236,6 +240,48 @@ func (s *server) setCI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rp)
 }
 
+// rename gives a repository a new name under the same owner.
+func (s *server) rename(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Repo, Name string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rp := s.repos[in.Repo]
+	if rp == nil {
+		notFound(w)
+		return
+	}
+	name := strings.Split(in.Repo, "/")[0] + "/" + in.Name
+	if err := os.Rename(filepath.Join(s.root, in.Repo+".git"), filepath.Join(s.root, name+".git")); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	delete(s.repos, in.Repo)
+	rp.Name, s.repos[name], s.renamed[in.Repo] = name, rp, name
+	writeJSON(w, http.StatusOK, rp)
+}
+
+// redirected sends a call under a repository's old name to the new one, like
+// GitHub, with a status that keeps the method of a write. It reports whether
+// it answered r. The caller holds s.mu.
+func (s *server) redirected(w http.ResponseWriter, r *http.Request, token, name string) bool {
+	to := s.renamed[name]
+	if to == "" {
+		return false
+	}
+	if s.reaches(w, token, to) {
+		code := http.StatusMovedPermanently
+		if r.Method != http.MethodGet {
+			code = http.StatusTemporaryRedirect
+		}
+		http.Redirect(w, r, strings.Replace(r.URL.String(), "/"+name, "/"+to, 1), code)
+	}
+	return true
+}
+
 // reaches says whether token may use repo name, answering like GitHub
 // when not: 401 for a token it does not know, 404 for a repo out of reach.
 // The caller holds s.mu.
@@ -269,8 +315,9 @@ func (s *server) gitAuth(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	name := parts[0] + "/" + strings.TrimSuffix(parts[1], ".git")
 	s.mu.Lock()
-	ok := s.reaches(w, token, parts[0]+"/"+strings.TrimSuffix(parts[1], ".git"))
+	ok := !s.redirected(w, r, token, name) && s.reaches(w, token, name)
 	s.mu.Unlock()
 	if ok {
 		s.git.ServeHTTP(w, r)
@@ -378,6 +425,9 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := parts[0] + "/" + parts[1]
+	if s.redirected(w, r, token, name) {
+		return
+	}
 	rp := s.repos[name]
 	if rp == nil || !s.reaches(w, token, name) {
 		if rp == nil {
@@ -412,7 +462,7 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		n := rp.next
 		rp.next++
 		is := &issue{Number: n, Title: str("title"), Body: str("body"), State: "open", HTMLURL: url("issues", n),
-			User: user{"remote-agent"}, Labels: []any{}, CreatedAt: now, UpdatedAt: now}
+			User: user{"sprintmind"}, Labels: []any{}, CreatedAt: now, UpdatedAt: now}
 		rp.Issues[n] = is
 		writeJSON(w, http.StatusCreated, is)
 	case len(rest) == 2 && rest[0] == "issues" && rest[1] != "comments":
@@ -441,7 +491,7 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		n := num(1)
 		if r.Method == http.MethodPost {
 			s.commentID++
-			c := &comment{ID: s.commentID, Body: str("body"), HTMLURL: url("issues", n), User: user{"remote-agent"},
+			c := &comment{ID: s.commentID, Body: str("body"), HTMLURL: url("issues", n), User: user{"sprintmind"},
 				CreatedAt: now, UpdatedAt: now, Issue: n}
 			rp.Comments = append(rp.Comments, c)
 			writeJSON(w, http.StatusCreated, c)
@@ -477,7 +527,7 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		draft, _ := body["draft"].(bool)
 		yes := true
 		p := &pull{Number: n, NodeID: fmt.Sprintf("PR_%d", n), Title: str("title"), Body: str("body"), State: "open",
-			Draft: draft, HTMLURL: url("pull", n), User: user{"remote-agent"}, Head: ref{head, sha},
+			Draft: draft, HTMLURL: url("pull", n), User: user{"sprintmind"}, Head: ref{head, sha},
 			Base: ref{str("base"), s.headSHA(name, str("base"))}, Mergeable: &yes, MergeableState: "clean",
 			CreatedAt: now, UpdatedAt: now}
 		rp.Pulls[n] = p

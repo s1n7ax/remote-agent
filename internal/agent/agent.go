@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // ErrStopped is the Done error of a session ended by Stop or by its context.
