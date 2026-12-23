@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/s1n7ax/sprintmind/internal/domain"
 )
@@ -76,6 +77,22 @@ func (s *Store) UpdateProject(ctx context.Context, p domain.Project) error {
 		return fmt.Errorf("update project: %w", err)
 	}
 	return nil
+}
+
+// RenameRepo moves a project from its repository's old name to its new one
+// ("owner/name" both) and returns it. The project's own name follows while it
+// still is the old repository's. It changes nothing when the project is no
+// longer at old, and fails when another project already has the new name.
+func (s *Store) RenameRepo(ctx context.Context, id int64, old, repo string) (domain.Project, error) {
+	_, oldName, _ := strings.Cut(old, "/")
+	_, name, _ := strings.Cut(repo, "/")
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE projects SET repo = ?, name = CASE WHEN name = ? THEN ? ELSE name END WHERE id = ? AND repo = ?`,
+		repo, oldName, name, id, old)
+	if err != nil {
+		return domain.Project{}, fmt.Errorf("rename the repository of project %d to %s: %w", id, repo, err)
+	}
+	return s.Project(ctx, id)
 }
 
 // lastProjectIDKey is the settings key holding the highest deleted project

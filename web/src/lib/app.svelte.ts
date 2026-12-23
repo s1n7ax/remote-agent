@@ -72,8 +72,10 @@ class App {
    * refetches the counts and the list when any board changes or a run
    * pauses, resumes or ends, takes each new load reading as it comes, and
    * refetches all three when the app comes back to the screen (events sent
-   * while a phone slept are lost). Only these are replaced, so forms derived
-   * from the rest of the state (Settings) keep what the user is typing.
+   * while a phone slept are lost). With them comes the name of each project
+   * and its repository, which follows a rename on GitHub. Only these are
+   * replaced, so forms derived from the rest of the state (Settings) keep
+   * what the user is typing.
    */
   watch(): void {
     if (this.#watching) return;
@@ -101,6 +103,10 @@ class App {
         this.state.waiting = st.waiting ?? {};
         this.state.working = st.working ?? [];
         this.state.system = st.system ?? NO_SAMPLE;
+        for (const { id, name, repo } of st.projects ?? []) {
+          const p = this.project(id);
+          if (p) Object.assign(p, { name, repo });
+        }
       }
     } catch {
       // The next change or load tries again; the counts stay as they were.

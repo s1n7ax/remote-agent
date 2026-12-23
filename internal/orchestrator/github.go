@@ -75,6 +75,10 @@ const markPrefix = "<!-- remote-agent:"
 // see it; they reach it only through the app MCP tools.
 type GitHub interface {
 	DefaultBranch(ctx context.Context, repo string) (string, error)
+	// RepoName returns the name the owner of repo has given it meanwhile, or
+	// repo itself. A repository that moved to another owner keeps its old
+	// name: a token belongs to one owner (ADR 0009).
+	RepoName(ctx context.Context, repo string) (string, error)
 	CreateIssue(ctx context.Context, repo, title, body string) (int, error)
 	ListIssues(ctx context.Context, repo string) ([]Issue, error)
 	UpdateIssueBody(ctx context.Context, repo string, number int, body string) error

@@ -15,10 +15,11 @@ import (
 // GitHub about every ciWatchEvery for the newest finished runs of the
 // project's watched workflows on the default branch, and opens a CI-failure
 // ticket when one failed. The app is reachable only over the tailnet (ADR
-// 0006), so it polls instead of taking webhooks.
+// 0006), so it polls instead of taking webhooks. The same pass lets every
+// project, also with CI watch off, follow a renamed repository.
 
 const (
-	// defaultCIWatchEvery is how often each project's workflows are checked.
+	// defaultCIWatchEvery is how often each project is checked.
 	defaultCIWatchEvery = 5 * time.Minute
 	// ciRunsPerCheck is how many of a workflow's newest finished runs one
 	// check reads, to look past cancelled and skipped runs.
@@ -133,7 +134,7 @@ func (o *Orchestrator) watchLoop(ctx context.Context) {
 	t := time.NewTicker(min(time.Minute, o.ciWatchEvery))
 	defer t.Stop()
 	for {
-		if err := o.watchCI(ctx); err != nil && ctx.Err() == nil {
+		if err := o.watchDue(ctx); err != nil && ctx.Err() == nil {
 			o.log.Warn("CI watch pass failed", "err", err)
 		}
 		select {
@@ -145,15 +146,16 @@ func (o *Orchestrator) watchLoop(ctx context.Context) {
 	}
 }
 
-// watchCI checks every project with CI watch on that is due.
-func (o *Orchestrator) watchCI(ctx context.Context) error {
+// watchDue checks every project that is due: whether its repository has a
+// new name and, with CI watch on, its workflows.
+func (o *Orchestrator) watchDue(ctx context.Context) error {
 	ps, err := o.st.Projects(ctx)
 	if err != nil {
 		return err
 	}
 	now := o.now()
 	for _, p := range ps {
-		if !p.CIWatch || o.isDeleting(p.ID) {
+		if o.isDeleting(p.ID) {
 			continue
 		}
 		o.mu.Lock()
@@ -163,7 +165,9 @@ func (o *Orchestrator) watchCI(ctx context.Context) error {
 		}
 		o.mu.Unlock()
 		if due {
-			o.watchProject(ctx, p)
+			if p = o.followRename(ctx, p); p.CIWatch {
+				o.watchProject(ctx, p)
+			}
 		}
 		if ctx.Err() != nil {
 			return nil

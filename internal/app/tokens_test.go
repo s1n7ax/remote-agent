@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -41,6 +42,10 @@ type fakeGH struct {
 	logins   map[string]string
 	creators map[string]bool
 	selected map[string]bool
+	// only limits a token to one repository of its owner, and renamed holds
+	// the new name of each renamed repository.
+	only    map[string]string
+	renamed map[string]string
 }
 
 func newFakeGH(t *testing.T) *fakeGH {
@@ -49,7 +54,8 @@ func newFakeGH(t *testing.T) *fakeGH {
 		t.Skip("git not installed")
 	}
 	f := &fakeGH{t: t, root: t.TempDir(), owners: map[string]string{}, repos: map[string][]string{}, expiry: map[string]string{},
-		logins: map[string]string{}, creators: map[string]bool{}, selected: map[string]bool{}}
+		logins: map[string]string{}, creators: map[string]bool{}, selected: map[string]bool{},
+		only: map[string]string{}, renamed: map[string]string{}}
 	gitBin, _ := exec.LookPath("git")
 	backend := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Root: "/git",
 		Env: []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1"}}
@@ -61,7 +67,7 @@ func newFakeGH(t *testing.T) *fakeGH {
 			}
 			repo := strings.Join(strings.SplitN(rest, "/", 3)[:2], "/")
 			repo = strings.TrimSuffix(repo, ".git")
-			if !f.allowed(w, tok, repo, "git") {
+			if !f.allowed(w, tok, repo, "git") || f.redirected(w, r, repo) {
 				return
 			}
 			backend.ServeHTTP(w, r)
@@ -86,14 +92,16 @@ func newFakeGH(t *testing.T) *fakeGH {
 		if path == "/user/repos" {
 			out := []map[string]any{}
 			for _, name := range f.repos[owner] {
-				out = append(out, map[string]any{"full_name": owner + "/" + name})
+				if o := f.only[tok]; o == "" || o == owner+"/"+name {
+					out = append(out, map[string]any{"full_name": owner + "/" + name})
+				}
 			}
 			f.record(tok, "list")
 			_ = json.NewEncoder(w).Encode(out)
 			return
 		}
 		parts := strings.SplitN(strings.TrimPrefix(path, "/repos/"), "/", 3)
-		if len(parts) < 2 || !f.allowed(w, tok, parts[0]+"/"+parts[1], r.Method+" "+path) {
+		if len(parts) < 2 || !f.allowed(w, tok, parts[0]+"/"+parts[1], r.Method+" "+path) || f.redirected(w, r, parts[0]+"/"+parts[1]) {
 			return
 		}
 		switch {
@@ -192,13 +200,60 @@ func (f *fakeGH) allowed(w http.ResponseWriter, tok, repo, what string) bool {
 		_, _ = io.WriteString(w, `{"message":"Bad credentials"}`)
 		return false
 	}
-	if !strings.EqualFold(ownerOf(repo), owner) {
+	f.mu.Lock()
+	if to := f.renamed[repo]; to != "" {
+		repo = to
+	}
+	only := f.only[tok]
+	f.mu.Unlock()
+	if !strings.EqualFold(ownerOf(repo), owner) || (only != "" && only != repo) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = io.WriteString(w, `{"message":"Not Found"}`)
 		return false
 	}
 	f.record(tok, what)
 	return true
+}
+
+// redirected answers for a renamed repository's old name like GitHub: with
+// its new address, and a status that keeps the method of a write.
+func (f *fakeGH) redirected(w http.ResponseWriter, r *http.Request, repo string) bool {
+	f.mu.Lock()
+	to := f.renamed[repo]
+	f.mu.Unlock()
+	if to == "" {
+		return false
+	}
+	code := http.StatusMovedPermanently
+	if r.Method != http.MethodGet {
+		code = http.StatusTemporaryRedirect
+	}
+	http.Redirect(w, r, strings.Replace(r.URL.String(), "/"+repo, "/"+to, 1), code)
+	return true
+}
+
+// rename gives the repository owner/old its new name, or moves it to another
+// owner.
+func (f *fakeGH) rename(old, to string) {
+	f.t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	owner, name, _ := strings.Cut(old, "/")
+	f.repos[owner] = slices.DeleteFunc(f.repos[owner], func(n string) bool { return n == name })
+	toOwner, toName, _ := strings.Cut(to, "/")
+	f.repos[toOwner] = append(f.repos[toOwner], toName)
+	f.renamed[old] = to
+	for tok, repo := range f.only {
+		if repo == old {
+			f.only[tok] = to
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(f.root, toOwner), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(f.root, old+".git"), filepath.Join(f.root, to+".git")); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // addRepo creates owner/name with one commit and makes token reach it.
@@ -319,6 +374,91 @@ func TestTokensRouteByOwner(t *testing.T) {
 				t.Errorf("%s: %q was not made with %s; calls: %s", repo, call, want, got)
 			}
 		}
+	}
+}
+
+// After a rename, every call goes to the token that reaches the repository,
+// under its old name and its new one, whether the tokens' lists were read
+// before the rename or after it. The first token of the owner never does.
+func TestTokensFollowARenamedRepository(t *testing.T) {
+	for _, reread := range []bool{false, true} {
+		t.Run(fmt.Sprintf("lists read after the rename: %v", reread), func(t *testing.T) {
+			f := newFakeGH(t)
+			f.addRepo("narrow-tok", "me", "notes")
+			f.addRepo("wide-tok", "me", "app")
+			f.only["narrow-tok"], f.only["wide-tok"] = "me/notes", "me/app"
+			tk, _ := newTokens(t, f)
+			ctx := context.Background()
+			for _, s := range []string{"narrow-tok", "wide-tok"} {
+				if _, err := tk.Add(ctx, s, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name, err := tk.RepoName(ctx, "me/app"); err != nil || name != "me/app" {
+				t.Fatalf("name before the rename = %q, %v", name, err)
+			}
+			f.rename("me/app", "me/sprint")
+			if reread {
+				tk.RefreshAll(ctx)
+			}
+
+			// A run that started before the rename uses the old name until
+			// it ends; the project moves on in between.
+			calls := func(repo string) {
+				t.Helper()
+				if n, err := tk.CreateIssue(ctx, repo, "t", "b"); err != nil || n != 7 {
+					t.Errorf("%s: create issue = %d, %v", repo, n, err)
+				}
+				dir := filepath.Join(t.TempDir(), "clone")
+				if err := tk.Clone(ctx, repo, dir); err != nil {
+					t.Fatalf("%s: clone: %v", repo, err)
+				}
+				branch := strings.ReplaceAll(repo, "/", "-") + fmt.Sprint(time.Now().UnixNano())
+				git(t, dir, "checkout", "-q", "-b", branch)
+				git(t, dir, "commit", "-q", "--allow-empty", "-m", "x")
+				if err := tk.Push(ctx, repo, dir, branch); err != nil {
+					t.Errorf("%s: push: %v", repo, err)
+				}
+			}
+			calls("me/app")
+			if name, err := tk.RepoName(ctx, "me/app"); err != nil || name != "me/sprint" {
+				t.Fatalf("name after the rename = %q, %v", name, err)
+			}
+			calls("me/app")
+			calls("me/sprint")
+			if name, err := tk.RepoName(ctx, "me/sprint"); err != nil || name != "me/sprint" {
+				t.Errorf("name of the new name = %q, %v", name, err)
+			}
+			all, err := tk.List(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(all[0].Repos, []string{"me/notes"}) || !slices.Equal(all[1].Repos, []string{"me/sprint"}) {
+				t.Errorf("the tokens list %v and %v", all[0].Repos, all[1].Repos)
+			}
+		})
+	}
+}
+
+// A repository that moved to another owner keeps its name on the board: a
+// token belongs to one owner.
+func TestTokensRepositoryMovedToAnotherOwner(t *testing.T) {
+	f := newFakeGH(t)
+	f.addRepo("tok", "me", "app")
+	tk, _ := newTokens(t, f)
+	ctx := context.Background()
+	if _, err := tk.Add(ctx, "", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	f.rename("me/app", "them/app")
+	f.mu.Lock()
+	f.owners["tok"] = "them" // a public repository: any token reads it
+	f.mu.Unlock()
+	if name, err := tk.RepoName(ctx, "me/app"); err != nil || name != "me/app" {
+		t.Errorf("name = %q, %v; want the old one", name, err)
+	}
+	if all, err := tk.List(ctx); err != nil || !slices.Equal(all[0].Repos, []string{"me/app"}) {
+		t.Errorf("the token lists %+v, %v", all, err)
 	}
 }
 

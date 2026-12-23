@@ -515,6 +515,37 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
 });
 
 // Runs after the tests above, which add the e2e/demo project.
+// A rename on GitHub, which sends the old name on to the new one: tickets
+// carry on, and the project takes the new name on the page that is open.
+test('a project follows its repository to a new name', async ({ page, request }) => {
+  const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await expect(page.getByRole('banner').getByRole('button', { name: /^other/ })).toBeVisible();
+  await page.goto('/#/settings/project');
+  await expect(page.getByText('e2e/other · the project open now')).toBeVisible();
+  await page.getByLabel('Run time limit (minutes)').fill('77'); // not saved
+
+  expect((await request.post(`${GH}/_control/rename`, { data: { repo: 'e2e/other', name: 'renamed' } })).ok()).toBeTruthy();
+  const repo = async () => (await (await request.get(`${GH}/_control/state`)).json())['e2e/renamed'];
+  const add = async (idea: string) => await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea, agent: 'fake' } })).json();
+  const early = await add('Made before the app noticed');
+  expect((await repo()).issues[early.issue].title).toBe('Made before the app noticed');
+
+  // The app looks every 5 minutes, and at once when the CI watch changed.
+  expect((await request.patch(`/api/projects/${project.id}`, { headers, data: { ciWatch: false } })).ok()).toBeTruthy();
+  await expect(page.getByRole('banner').getByRole('button', { name: /^renamed/ })).toBeVisible();
+  await expect(page.locator('main h2').first()).toHaveText('renamed');
+  await expect(page.getByText('e2e/renamed · the project open now')).toBeVisible();
+  await expect(page.getByLabel('Run time limit (minutes)')).toHaveValue('77');
+
+  await page.goto(`/#/p/${project.id}/t/${early.id}`);
+  await expect(page.getByRole('link', { name: `issue #${early.issue}` })).toHaveAttribute('href', `https://github.com/e2e/renamed/issues/${early.issue}`);
+  const late = await add('Made after it');
+  expect((await repo()).issues[late.issue].title).toBe('Made after it');
+  expect((await request.delete(`/api/projects/${project.id}`, { headers })).ok()).toBeTruthy();
+});
+
 test('images go on a ticket and stay on the board', async ({ page, request }) => {
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
   const project = projects.find((p) => p.repo === 'e2e/demo')!;

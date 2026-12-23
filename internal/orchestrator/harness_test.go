@@ -120,7 +120,7 @@ type fakeGitHub struct {
 	markReady  []int
 	pushes     []string
 	pushDirs   []string
-	fetches    []string // repo of each Fetch
+	fetches    []string // repo of each Clone and Fetch
 
 	// GitHub Actions, for CI watch: workflows, each one's finished runs
 	// (newest first) and each run's jobs. failActions fails every call.
@@ -129,14 +129,31 @@ type fakeGitHub struct {
 	jobs        map[int64][]WorkflowJob
 	failActions error
 	actionCalls int
+
+	// renamed holds the new name of each renamed repository; failName is
+	// returned by RepoName when set.
+	renamed  map[string]string
+	failName error
 }
 
 func newFakeGitHub(origin string) *fakeGitHub {
 	return &fakeGitHub{origin: origin, next: 1, issues: map[int]string{}, issueState: map[int]string{}, pulls: map[int]*PullState{}, bodies: map[int]string{},
-		runs: map[int64][]WorkflowRun{}, jobs: map[int64][]WorkflowJob{}}
+		runs: map[int64][]WorkflowRun{}, jobs: map[int64][]WorkflowJob{}, renamed: map[string]string{}}
 }
 
 func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) { return "main", nil }
+
+func (g *fakeGitHub) RepoName(_ context.Context, repo string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.failName != nil {
+		return "", g.failName
+	}
+	if name, ok := g.renamed[repo]; ok {
+		return name, nil
+	}
+	return repo, nil
+}
 
 func (g *fakeGitHub) CreateIssue(_ context.Context, _, title, body string) (int, error) {
 	g.mu.Lock()
@@ -328,7 +345,10 @@ func (g *fakeGitHub) RunJobs(_ context.Context, _ string, id int64) ([]WorkflowJ
 	return append([]WorkflowJob(nil), g.jobs[id]...), nil
 }
 
-func (g *fakeGitHub) Clone(ctx context.Context, _ string, dir string) error {
+func (g *fakeGitHub) Clone(ctx context.Context, repo, dir string) error {
+	g.mu.Lock()
+	g.fetches = append(g.fetches, repo)
+	g.mu.Unlock()
 	return git(ctx, "clone", g.origin, dir)
 }
 

@@ -98,7 +98,7 @@ func TestCIWatchOffCreatesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.addRun(wfDaily, 5, runEvent, "failure", failedJob(1, "test"))
-	if err := h.o.watchCI(h.ctx); err != nil {
+	if err := h.o.watchDue(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(h.ciTickets()); n != 0 {
@@ -115,8 +115,8 @@ func TestCIWatchOpensOneTicketPerFailure(t *testing.T) {
 		failedJob(1, "test"), failedJob(2, "lint"),
 		WorkflowJob{ID: 3, Name: "build", Conclusion: "timed_out", URL: "https://github.test/job/build"},
 		WorkflowJob{ID: 4, Name: "docs", Conclusion: "success"})
-	// watchCI checks a project with CI watch on that is due.
-	if err := h.o.watchCI(h.ctx); err != nil {
+	// watchDue checks a project that is due.
+	if err := h.o.watchDue(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	ts := h.ciTickets()
@@ -367,11 +367,11 @@ func TestCIWatchDueAndChanged(t *testing.T) {
 	// nothing else reads this.
 	h.o.ciWatchEvery = time.Hour
 	h.addRun(wfDaily, 5, runEvent, "cancelled")
-	if err := h.o.watchCI(h.ctx); err != nil {
+	if err := h.o.watchDue(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	first := h.gh.actionCount()
-	if err := h.o.watchCI(h.ctx); err != nil {
+	if err := h.o.watchDue(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	second := h.gh.actionCount()
@@ -379,7 +379,7 @@ func TestCIWatchDueAndChanged(t *testing.T) {
 		t.Fatalf("calls %d then %d: a project is checked once per interval", first, second)
 	}
 	h.o.CIWatchChanged(h.project.ID)
-	if err := h.o.watchCI(h.ctx); err != nil {
+	if err := h.o.watchDue(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	third := h.gh.actionCount()

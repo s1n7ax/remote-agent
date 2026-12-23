@@ -70,8 +70,9 @@ type Options struct {
 	// DiskFreed is called after a cleanup deleted something, so the disk
 	// reading can be refreshed; may be nil.
 	DiskFreed func()
-	// CIWatchEvery is how often CI watch checks each project with it on
-	// (default 5 minutes); negative turns the CI watch loop off (tests).
+	// CIWatchEvery is how often each project is checked for a new name of
+	// its repository and, with CI watch on, for failed workflows (default 5
+	// minutes); negative turns the loop off (tests).
 	CIWatchEvery time.Duration
 }
 
@@ -160,7 +161,7 @@ type Orchestrator struct {
 	// on it, not on the request that asked.
 	runCtx context.Context
 	lastCI map[int64]time.Time
-	// lastWatch holds, by project id, when CI watch last checked it.
+	// lastWatch holds, by project id, when the CI watch loop last checked it.
 	lastWatch map[int64]time.Time
 	// piImages holds the pi models that can look at images.
 	piImages        map[string]bool

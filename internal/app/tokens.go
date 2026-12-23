@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -124,6 +125,15 @@ func (t *Tokens) Do(ctx context.Context, repo string, f func(*GitHub) error) err
 	cands, err := t.candidates(ctx, repo)
 	if err != nil {
 		return err
+	}
+	if len(cands) > 1 {
+		// No token lists repo: the one that reaches it may list it under a
+		// new name its owner gave it.
+		if listed, _ := reaches(cands[0], repo); !listed {
+			if name, err := t.RepoName(ctx, repo); err == nil && name != repo {
+				return t.Do(ctx, name, f)
+			}
+		}
 	}
 	if len(cands) == 0 && t.missRefresh() {
 		t.RefreshAll(ctx)
@@ -437,6 +447,51 @@ func (t *Tokens) Repos(ctx context.Context) ([]domain.GitHubRepoGroup, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Owner) < strings.ToLower(out[j].Owner) })
 	return out, nil
+}
+
+// RepoName implements orchestrator.GitHub. It asks with every token that may
+// reach repo until one does: once the lists were read after a rename, none
+// has the old name. In a list from before it, the new name takes the old
+// one's place, so the token that reaches the repository serves both names.
+func (t *Tokens) RepoName(ctx context.Context, repo string) (string, error) {
+	cands, err := t.candidates(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	err = &NoTokenError{Owner: ownerOf(repo)}
+	for _, tok := range cands {
+		var secret, name string
+		if secret, err = t.St.GitHubTokenSecret(ctx, tok.ID); err != nil {
+			continue
+		}
+		if name, err = t.client(secret).RepoName(ctx, repo); err == nil {
+			return name, t.relist(ctx, repo, name)
+		}
+	}
+	return "", err
+}
+
+// relist puts a repository's new name in the place of its old one in the
+// tokens' lists.
+func (t *Tokens) relist(ctx context.Context, old, name string) error {
+	if name == old {
+		return nil
+	}
+	toks, err := t.St.GitHubTokens(ctx)
+	if err != nil {
+		return err
+	}
+	for _, tok := range toks {
+		i := slices.IndexFunc(tok.Repos, func(r string) bool { return strings.EqualFold(r, old) })
+		if i < 0 {
+			continue
+		}
+		tok.Repos[i] = name
+		if err := t.St.UpdateGitHubToken(ctx, tok); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // The orchestrator.GitHub methods, each with the token of its repository.

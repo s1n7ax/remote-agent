@@ -140,6 +140,48 @@ func TestOpenAddsNewColumns(t *testing.T) {
 	}
 }
 
+// A project follows its repository to a new name, with its own name only
+// while that is the repository's; nothing else of it changes.
+func TestRenameRepo(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	add := func(name, repo string) domain.Project {
+		t.Helper()
+		p, err := s.CreateProject(ctx, domain.Project{Name: name, Repo: repo, DefaultBranch: "main", Agent: domain.AgentClaude, CIWatch: true, RunTimeoutMinutes: 90})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	check := func(what string, got domain.Project, err error, want domain.Project) {
+		t.Helper()
+		got.CreatedAt = want.CreatedAt
+		if err != nil || got != want {
+			t.Errorf("%s:\n got %+v, %v\nwant %+v", what, got, err, want)
+		}
+	}
+	same, own, taken := add("demo", "o/demo"), add("My board", "o/own"), add("taken", "o/taken")
+
+	got, err := s.RenameRepo(ctx, same.ID, "o/demo", "o/sprint")
+	same.Repo, same.Name = "o/sprint", "sprint"
+	check("a project named after its repository", got, err, same)
+
+	got, err = s.RenameRepo(ctx, own.ID, "o/own", "o/other")
+	own.Repo = "o/other"
+	check("a project with a name of its own", got, err, own)
+
+	got, err = s.RenameRepo(ctx, same.ID, "o/demo", "o/late")
+	check("a project that left the old name already", got, err, same)
+
+	if _, err = s.RenameRepo(ctx, same.ID, "o/sprint", "o/taken"); err == nil {
+		t.Error("two projects took the same repository")
+	}
+	for _, want := range []domain.Project{same, own, taken} {
+		got, err := s.Project(ctx, want.ID)
+		check("after all of it", got, err, want)
+	}
+}
+
 func TestLatestTicketEvents(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(":memory:")

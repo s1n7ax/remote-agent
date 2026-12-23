@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/s1n7ax/sprintmind/internal/github"
@@ -23,6 +24,19 @@ func (g *GitHub) DefaultBranch(ctx context.Context, repo string) (string, error)
 		return "", err
 	}
 	return r.DefaultBranch, nil
+}
+
+// RepoName implements orchestrator.GitHub: GitHub redirects a renamed
+// repository's old name, and its answer has the new one.
+func (g *GitHub) RepoName(ctx context.Context, repo string) (string, error) {
+	r, err := g.C.GetRepo(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(ownerOf(r.FullName), ownerOf(repo)) {
+		return repo, nil
+	}
+	return r.FullName, nil
 }
 
 // CreateIssue implements orchestrator.GitHub.
