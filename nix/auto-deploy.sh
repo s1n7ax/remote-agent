@@ -1,4 +1,4 @@
-# remote-agent auto-deploy: deploy the latest revision of a flake between
+# Sprintmind auto-deploy: deploy the latest revision of a flake between
 # agent runs, roll back if the health check fails, and keep only the running
 # app version and the RA_KEEP_VERSIONS before it.
 #
@@ -13,8 +13,8 @@
 # Overridable commands (for tests):
 #   RA_NIX, RA_NIX_ENV, RA_NIX_STORE, RA_NIXOS_REBUILD, RA_NIXOS_VERSION, RA_HEALTHCHECK
 #   RA_SYSTEM_PROFILE  (default /nix/var/nix/profiles/system)
-#   RA_STATE_DIR       remembers a revision that failed (default /var/lib/remote-agent-deploy)
-#   RA_TOKEN_FILE      the app's login token, sent as a bearer (default /var/lib/remote-agent/login-token)
+#   RA_STATE_DIR       remembers a revision that failed (default /var/lib/sprintmind-deploy)
+#   RA_TOKEN_FILE      the app's login token, sent as a bearer (default /var/lib/sprintmind/login-token)
 
 : "${RA_FLAKE:?RA_FLAKE must be set}"
 : "${RA_URL:=http://127.0.0.1:7700}"
@@ -30,8 +30,8 @@
 : "${RA_NIXOS_VERSION:=nixos-version}"
 : "${RA_HEALTHCHECK:=sprintmind healthcheck --url $RA_URL}"
 : "${RA_SYSTEM_PROFILE:=/nix/var/nix/profiles/system}"
-: "${RA_STATE_DIR:=/var/lib/remote-agent-deploy}"
-: "${RA_TOKEN_FILE:=/var/lib/remote-agent/login-token}"
+: "${RA_STATE_DIR:=/var/lib/sprintmind-deploy}"
+: "${RA_TOKEN_FILE:=/var/lib/sprintmind/login-token}"
 failed_file="$RA_STATE_DIR/failed-rev"
 
 log() { echo "auto-deploy: $*" >&2; }
@@ -64,7 +64,7 @@ drain() {
   local token
   token=$(tr -d '[:space:]' <"$RA_TOKEN_FILE") || return 1
   curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' \
-    -H 'X-Requested-With: remote-agent' -H "Authorization: Bearer $token" \
+    -H 'X-Requested-With: sprintmind' -H "Authorization: Bearer $token" \
     -d "{\"drain\":$1}" "$RA_URL/api/drain" >/dev/null
 }
 

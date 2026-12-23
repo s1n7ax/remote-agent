@@ -1,11 +1,11 @@
-# remote-agent: Go binary with the Svelte SPA (web/dist) embedded, plus the
+# Sprintmind: Go binary with the Svelte SPA (web/dist) embedded, plus the
 # built-in agent config (skills/ and agents/, ADR 0013) under
-# $out/share/remote-agent/agent-config.
+# $out/share/sprintmind/agent-config.
 #
 # Updating the fixed-output hashes after dependency changes:
 #
 #   1. set the hash below to `lib.fakeHash`
-#   2. nix build .#remote-agent 2>&1 | grep got:
+#   2. nix build .#sprintmind 2>&1 | grep got:
 #   3. paste the `got:` hash back here
 #
 # `vendorHash` covers go.mod/go.sum, `npmDepsHash` covers web/package-lock.json.
@@ -26,13 +26,13 @@ let
   vendorHash = "sha256-IRyIjIhNkSseSaiX9MaCPCvdQKd+uQ+WnT2bgeOvqxU=";
 
   # npm dependencies hash of web/package-lock.json.
-  npmDepsHash = "sha256-JzD+Mz03RFKec05E2yXxCti5jiucaUkx797Iv/QLJHM=";
+  npmDepsHash = "sha256-c6FrMVMl8fC82JHDwJFnn3/CFqo0inIozjICBGZKzMA=";
 
   hasWeb = has "web/package.json";
   hasSkills = has "skills";
 
   frontend = buildNpmPackage {
-    pname = "remote-agent-web";
+    pname = "sprintmind-web";
     inherit version nodejs npmDepsHash;
     src = lib.fileset.toSource {
       root = root + "/web";
@@ -54,7 +54,7 @@ let
   };
 in
 buildGoModule {
-  pname = "remote-agent";
+  pname = "sprintmind";
   inherit version vendorHash;
 
   src = lib.fileset.toSource {
@@ -95,16 +95,16 @@ buildGoModule {
   # Only skills/ and agents/: an AGENTS.md for working on this repository
   # must never become every run's personal instructions.
   postInstall = lib.optionalString hasSkills ''
-    mkdir -p $out/share/remote-agent/agent-config
-    cp -r skills $out/share/remote-agent/agent-config/skills
-    if [ -d agents ]; then cp -r agents $out/share/remote-agent/agent-config/agents; fi
+    mkdir -p $out/share/sprintmind/agent-config
+    cp -r skills $out/share/sprintmind/agent-config/skills
+    if [ -d agents ]; then cp -r agents $out/share/sprintmind/agent-config/agents; fi
   '';
 
   passthru = lib.optionalAttrs hasWeb { inherit frontend; };
 
   meta = {
     description = "Self-hosted, mobile-first board where coding agents work tickets 24/7";
-    homepage = "https://github.com/s1n7ax/remote-agent";
+    homepage = "https://github.com/s1n7ax/sprintmind";
     license = lib.licenses.gpl3Plus;
     mainProgram = "sprintmind";
     platforms = lib.platforms.linux;

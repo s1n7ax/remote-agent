@@ -1,5 +1,5 @@
 {
-  description = "remote-agent: a self-hosted, mobile-first board where coding agents work tickets 24/7";
+  description = "Sprintmind: a self-hosted, mobile-first board where coding agents work tickets 24/7";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -34,7 +34,7 @@
       # code reaches (GO-2026-6859, -7037, -7038, -7039, -7049, -7051, -7052),
       # and the pinned nixpkgs only ships Go 1.27.3. Remove this override, and
       # use pkgs.go and pkgs.buildGoModule again, once nixpkgs' go_1_27 is
-      # 1.27.5 or newer. Used by the dev shell and the remote-agent package
+      # 1.27.5 or newer. Used by the dev shell and the sprintmind package
       # (so also by the go check and the droplet).
       goFor =
         pkgs:
@@ -56,11 +56,11 @@
       packages = forAll (
         pkgs:
         rec {
-          remote-agent = pkgs.callPackage ./nix/package.nix {
+          sprintmind = pkgs.callPackage ./nix/package.nix {
             inherit version;
             buildGoModule = pkgs.buildGoModule.override { go = goFor pkgs; };
           };
-          default = remote-agent;
+          default = sprintmind;
         }
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # DigitalOcean custom image (qcow2.gz) of the example droplet host.
@@ -85,15 +85,15 @@
       checks = forAll (
         pkgs:
         let
-          remote-agent = self.packages.${pkgs.stdenv.hostPlatform.system}.remote-agent;
+          sprintmind = self.packages.${pkgs.stdenv.hostPlatform.system}.sprintmind;
         in
         {
-          inherit remote-agent;
+          inherit sprintmind;
           vm = import ./nix/tests/vm.nix { inherit self pkgs; };
 
           # go vet + go test with the same sources and modules as the package.
-          go = remote-agent.overrideAttrs (old: {
-            pname = "remote-agent-go-check";
+          go = sprintmind.overrideAttrs (old: {
+            pname = "sprintmind-go-check";
             doCheck = true;
             # The skills and orchestrator tests drive real git repositories.
             nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.git ];

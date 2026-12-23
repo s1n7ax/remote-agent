@@ -1,4 +1,4 @@
-# NixOS module for remote-agent. Imported by the flake as
+# NixOS module for Sprintmind. Imported by the flake as
 # nixosModules.default = import ./nix/module.nix self;
 self:
 {
@@ -8,7 +8,7 @@ self:
   ...
 }:
 let
-  cfg = config.services.remote-agent;
+  cfg = config.services.sprintmind;
   inherit (lib)
     literalMD
     mkEnableOption
@@ -31,12 +31,12 @@ let
     else
       pkgs.claude-code;
 
-  stateDir = "/var/lib/remote-agent";
-  credDir = "/run/credentials/remote-agent.service";
+  stateDir = cfg.dataDir;
+  credDir = "/run/credentials/sprintmind.service";
   appURL = "http://127.0.0.1:${toString cfg.port}";
 
   sandboxEnv = pkgs.buildEnv {
-    name = "remote-agent-sandbox-env";
+    name = "sprintmind-sandbox-env";
     paths = cfg.extraSandboxPackages;
     pathsToLink = [
       "/bin"
@@ -68,7 +68,7 @@ let
     mcpServers = lib.mapAttrs (_: s: {
       inherit (s) command args env;
     }) cfg.mcpServers;
-    skillsSeedDir = "${cfg.package}/share/remote-agent/agent-config";
+    skillsSeedDir = "${cfg.package}/share/sprintmind/agent-config";
   }
   // optionalAttrs (cfg.githubTokenFile != null) {
     githubTokenFile = "${credDir}/github-token";
@@ -80,10 +80,10 @@ let
   // optionalAttrs (cfg.previewURL != null) { inherit (cfg) previewURL; }
   // cfg.extraSettings;
 
-  configFile = pkgs.writeText "remote-agent-config.json" (builtins.toJSON appConfig);
+  configFile = pkgs.writeText "sprintmind-config.json" (builtins.toJSON appConfig);
 
   autoDeployScript = pkgs.writeShellApplication {
-    name = "remote-agent-auto-deploy";
+    name = "sprintmind-auto-deploy";
     runtimeInputs = [
       pkgs.curl
       pkgs.jq
@@ -94,7 +94,7 @@ let
   };
 
   tailscaleServeScript = pkgs.writeShellApplication {
-    name = "remote-agent-tailscale-serve";
+    name = "sprintmind-tailscale-serve";
     runtimeInputs = [
       config.services.tailscale.package
       pkgs.jq
@@ -141,14 +141,36 @@ let
     };
 in
 {
-  options.services.remote-agent = {
-    enable = mkEnableOption "remote-agent, a self-hosted board where coding agents work tickets";
+  # No alias for the old options: with one, a server set up before the rename
+  # would start on a new, empty data folder without a word.
+  imports = [
+    (lib.mkRemovedOptionModule [ "services" "remote-agent" ] ''
+      The app is called Sprintmind now: rename services.remote-agent to
+      services.sprintmind, and add
+        services.sprintmind.dataDir = "/var/lib/remote-agent";
+      so that the app finds the data of this server.'')
+  ];
+
+  options.services.sprintmind = {
+    enable = mkEnableOption "Sprintmind, a self-hosted board where coding agents work tickets";
 
     package = mkOption {
       type = types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.remote-agent;
-      defaultText = lib.literalExpression "remote-agent.packages.\${system}.remote-agent";
-      description = "The remote-agent package.";
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.sprintmind;
+      defaultText = lib.literalExpression "sprintmind.packages.\${system}.sprintmind";
+      description = "The Sprintmind package.";
+    };
+
+    dataDir = mkOption {
+      type = types.strMatching "/var/lib/[[:alnum:]_][[:alnum:]_.-]*";
+      default = "/var/lib/sprintmind";
+      example = "/var/lib/remote-agent";
+      description = ''
+        Folder that holds all of the app's data, directly under /var/lib.
+        systemd creates it. The app does not move data, so a server that was
+        set up when the app was still called remote-agent sets its old folder
+        here.
+      '';
     };
 
     port = portOption 7700 "Port of the web app and API. Always bound to 127.0.0.1.";
@@ -170,7 +192,7 @@ in
     githubTokenFile = mkOption {
       type = types.nullOr types.path;
       default = null;
-      example = "/var/lib/secrets/remote-agent/github-token";
+      example = "/var/lib/secrets/sprintmind/github-token";
       description = ''
         Optional file with a fine-grained GitHub token, from before GitHub
         tokens were added in the app (Settings). Its token is imported into
@@ -183,7 +205,7 @@ in
     openrouterKeyFile = mkOption {
       type = types.nullOr types.path;
       default = null;
-      example = "/var/lib/secrets/remote-agent/openrouter-key";
+      example = "/var/lib/secrets/sprintmind/openrouter-key";
       description = "File with the OpenRouter API key used by Pi runs (systemd credential).";
     };
 
@@ -292,7 +314,7 @@ in
       type = types.str;
       default = "1536M";
       description = ''
-        MemoryHigh of remote-agent.slice, which holds the app and all its agent
+        MemoryHigh of sprintmind.slice, which holds the app and all its agent
         runs. Above it the kernel throttles and reclaims (zram) instead of
         OOM-killing. The app process itself has no MemoryMax.
       '';
@@ -328,7 +350,7 @@ in
       enable = mkEnableOption "automatic deployment of new flake revisions between agent runs";
       flake = mkOption {
         type = types.str;
-        example = "github:s1n7ax/remote-agent#droplet";
+        example = "github:s1n7ax/sprintmind#droplet";
         description = "Flake reference with the nixosConfigurations attribute to deploy.";
       };
       interval = mkOption {
@@ -367,23 +389,23 @@ in
 
   config = mkIf cfg.enable (mkMerge [
     {
-      users.users.remote-agent = {
+      users.users.sprintmind = {
         isSystemUser = true;
-        group = "remote-agent";
+        group = "sprintmind";
         home = stateDir;
-        description = "remote-agent service";
+        description = "Sprintmind service";
       };
-      users.groups.remote-agent = { };
+      users.groups.sprintmind = { };
 
       environment.systemPackages = [ cfg.package ];
 
-      systemd.slices.remote-agent = {
-        description = "remote-agent app and its agent runs";
+      systemd.slices.sprintmind = {
+        description = "Sprintmind app and its agent runs";
         sliceConfig.MemoryHigh = cfg.memoryHigh;
       };
 
-      systemd.services.remote-agent = {
-        description = "remote-agent";
+      systemd.services.sprintmind = {
+        description = "Sprintmind";
         wantedBy = [ "multi-user.target" ];
         after = [ "network-online.target" ];
         wants = [ "network-online.target" ];
@@ -396,11 +418,11 @@ in
           SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
         };
         serviceConfig = {
-          Slice = "remote-agent.slice";
-          User = "remote-agent";
-          Group = "remote-agent";
+          Slice = "sprintmind.slice";
+          User = "sprintmind";
+          Group = "sprintmind";
           DynamicUser = false;
-          StateDirectory = "remote-agent";
+          StateDirectory = lib.removePrefix "/var/lib/" stateDir;
           StateDirectoryMode = "0750";
           WorkingDirectory = stateDir;
           LoadCredential =
@@ -457,8 +479,8 @@ in
     })
 
     (mkIf (cfg.tailscale.enable && cfg.tailscale.serve) {
-      systemd.services.remote-agent-tailscale-serve = {
-        description = "Publish remote-agent to the tailnet (tailscale serve)";
+      systemd.services.sprintmind-tailscale-serve = {
+        description = "Publish Sprintmind to the tailnet (tailscale serve)";
         wantedBy = [ "multi-user.target" ];
         after = [
           "tailscaled.service"
@@ -483,11 +505,11 @@ in
         "flakes"
       ];
 
-      systemd.services.remote-agent-auto-deploy = {
-        description = "Deploy the latest remote-agent flake revision between agent runs";
+      systemd.services.sprintmind-auto-deploy = {
+        description = "Deploy the latest Sprintmind flake revision between agent runs";
         after = [
           "network-online.target"
-          "remote-agent.service"
+          "sprintmind.service"
         ];
         wants = [ "network-online.target" ];
         # Never restart or stop this unit from the switch it performs.
@@ -505,7 +527,10 @@ in
           RA_MAX_WAIT_SECS = toString (cfg.autoDeploy.maxWaitHours * 3600);
           RA_HEALTH_RETRIES = toString cfg.autoDeploy.healthRetries;
           RA_KEEP_VERSIONS = toString cfg.autoDeploy.keepVersions;
-          RA_STATE_DIR = "/var/lib/remote-agent-deploy";
+          RA_STATE_DIR = "/var/lib/sprintmind-deploy";
+          # Where the app keeps its login token: without it, no deploy could
+          # ask the app to pause.
+          RA_TOKEN_FILE = appConfig.loginTokenFile or "${appConfig.dataDir}/login-token";
           # The running system's nixos-version knows its configurationRevision.
           RA_NIXOS_VERSION = "/run/current-system/sw/bin/nixos-version";
           HOME = "/root";
@@ -513,16 +538,16 @@ in
         serviceConfig = {
           Type = "oneshot";
           ExecStart = lib.getExe autoDeployScript;
-          StateDirectory = "remote-agent-deploy";
+          StateDirectory = "sprintmind-deploy";
         };
       };
 
-      systemd.timers.remote-agent-auto-deploy = {
+      systemd.timers.sprintmind-auto-deploy = {
         wantedBy = [ "timers.target" ];
         timerConfig = {
           OnBootSec = "5min";
           OnUnitInactiveSec = cfg.autoDeploy.interval;
-          Unit = "remote-agent-auto-deploy.service";
+          Unit = "sprintmind-auto-deploy.service";
         };
       };
     })
