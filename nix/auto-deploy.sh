@@ -28,7 +28,7 @@
 : "${RA_NIX_STORE:=nix-store}"
 : "${RA_NIXOS_REBUILD:=nixos-rebuild}"
 : "${RA_NIXOS_VERSION:=nixos-version}"
-: "${RA_HEALTHCHECK:=remote-agent healthcheck --url $RA_URL}"
+: "${RA_HEALTHCHECK:=sprintmind healthcheck --url $RA_URL}"
 : "${RA_SYSTEM_PROFILE:=/nix/var/nix/profiles/system}"
 : "${RA_STATE_DIR:=/var/lib/remote-agent-deploy}"
 : "${RA_TOKEN_FILE:=/var/lib/remote-agent/login-token}"

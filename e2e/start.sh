@@ -12,7 +12,7 @@ mkdir -p "$dir/repos" "$dir/data"
 if [ ! -f "$here/../web/dist/index.html" ]; then
   (cd "$here/../web" && npm ci --no-audit --no-fund && npm run build) >&2
 fi
-[ -x "$RA_BIN" ] || go build -o "$RA_BIN" "$here/../cmd/remote-agent"
+[ -x "$RA_BIN" ] || go build -o "$RA_BIN" "$here/../cmd/sprintmind"
 [ -x "$FAKEGH_BIN" ] || go build -o "$FAKEGH_BIN" "$here/fakegithub"
 echo fake-token > "$dir/gh-token"
 echo e2e-login-token > "$dir/login-token"

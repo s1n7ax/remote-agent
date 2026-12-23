@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/agent/claude"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/agent/claude"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // A Manager reply starts at once with every run slot busy, works in its own

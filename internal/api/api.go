@@ -12,13 +12,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/addedmcp"
-	"github.com/s1n7ax/remote-agent/internal/chatgpt"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/skills"
-	"github.com/s1n7ax/remote-agent/internal/store"
-	"github.com/s1n7ax/remote-agent/internal/sysstat"
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
+	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/sysstat"
 )
 
 // Push is the push-notification side the API needs.

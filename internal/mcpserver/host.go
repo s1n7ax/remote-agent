@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/github"
 )
 
 // Run is the agent run a bearer token belongs to.

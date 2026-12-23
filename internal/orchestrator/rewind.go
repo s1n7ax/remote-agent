@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // RewindRound reopens a submitted round so the user can change its answers

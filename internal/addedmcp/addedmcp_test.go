@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // TestMain doubles as a stdio MCP server for the local-server tests: with

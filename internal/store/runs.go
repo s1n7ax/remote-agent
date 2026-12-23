@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 const runCols = `id, ticket_id, stage, agent, model, effort, account_id, session_id, status, summary, error,

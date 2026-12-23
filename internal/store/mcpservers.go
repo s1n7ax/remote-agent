@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // mcpConfig is the part of an added MCP server Settings shows.

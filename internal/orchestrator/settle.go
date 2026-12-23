@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // maxFixRounds is how many CI/verify fix rounds a ticket gets before it fails.

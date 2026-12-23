@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 const ticketCols = `id, project_id, kind, title, idea, status, stage, agent, model, effort, prototypes,

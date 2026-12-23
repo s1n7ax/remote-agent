@@ -56,7 +56,7 @@ NixOS on a 2 GB DigitalOcean droplet, from a prebuilt image, with idle-safe auto
 nix develop
 go test ./...
 (cd web && npm ci && npm run build)
-go run ./cmd/remote-agent serve --config dev.json
+go run ./cmd/sprintmind serve --config dev.json
 ```
 
 Read these too:

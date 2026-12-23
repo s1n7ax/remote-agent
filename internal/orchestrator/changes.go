@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // ChangeRequestInput is what the user sends with Request changes.

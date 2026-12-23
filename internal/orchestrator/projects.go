@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // projectStopTimeout is how long a project delete waits for the project's

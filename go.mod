@@ -1,4 +1,4 @@
-module github.com/s1n7ax/remote-agent
+module github.com/s1n7ax/sprintmind
 
 go 1.27.3
 

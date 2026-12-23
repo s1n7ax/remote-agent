@@ -17,8 +17,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/questions"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/questions"
 )
 
 // The methods in this file back the app MCP tools. Each is scoped to one

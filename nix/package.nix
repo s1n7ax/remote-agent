@@ -78,7 +78,7 @@ buildGoModule {
     );
   };
 
-  subPackages = [ "cmd/remote-agent" ];
+  subPackages = [ "cmd/sprintmind" ];
   env.CGO_ENABLED = 0;
   ldflags = [
     "-s"
@@ -106,7 +106,7 @@ buildGoModule {
     description = "Self-hosted, mobile-first board where coding agents work tickets 24/7";
     homepage = "https://github.com/s1n7ax/remote-agent";
     license = lib.licenses.gpl3Plus;
-    mainProgram = "remote-agent";
+    mainProgram = "sprintmind";
     platforms = lib.platforms.linux;
   };
 }

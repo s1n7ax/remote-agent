@@ -158,7 +158,7 @@ pkgs.testers.runNixOSTest {
           server.wait_for_open_port(7700)
           code = server.succeed("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7700/healthz")
           assert code == "200", f"/healthz returned {code}"
-          server.succeed("remote-agent healthcheck --url http://127.0.0.1:7700")
+          server.succeed("sprintmind healthcheck --url http://127.0.0.1:7700")
           listeners = server.succeed("ss -ltnH '( sport = :7700 or sport = :7701 )' | awk '{print $4}'").split()
           print("listeners:", listeners)
           assert listeners and all(l.startswith("127.0.0.1:") for l in listeners), listeners

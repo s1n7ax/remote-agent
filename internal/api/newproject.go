@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // newProject is New project: it creates a GitHub repository and puts it on

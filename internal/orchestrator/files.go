@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // TicketFile is one file the board keeps for a ticket, as the Manager sees

@@ -1,8 +1,8 @@
-// Command remote-agent runs the self-hosted agent board.
+// Command sprintmind runs the self-hosted agent board.
 //
-//	remote-agent serve --config <file>
-//	remote-agent healthcheck --url <url> [--timeout 5s]
-//	remote-agent version
+//	sprintmind serve --config <file>
+//	sprintmind healthcheck --url <url> [--timeout 5s]
+//	sprintmind version
 package main
 
 import (
@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/app"
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/web"
+	"github.com/s1n7ax/sprintmind/internal/app"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/web"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -28,7 +28,7 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: remote-agent serve --config <file> | healthcheck --url <url> | version")
+		fmt.Fprintln(os.Stderr, "usage: sprintmind serve --config <file> | healthcheck --url <url> | version")
 		os.Exit(2)
 	}
 	var err error
@@ -43,14 +43,14 @@ func main() {
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "remote-agent:", err)
+		fmt.Fprintln(os.Stderr, "sprintmind:", err)
 		os.Exit(1)
 	}
 }
 
 func serve(args []string) error {
 	fl := flag.NewFlagSet("serve", flag.ContinueOnError)
-	path := fl.String("config", "/var/lib/remote-agent/config.json", "config file")
+	path := fl.String("config", "/var/lib/sprintmind/config.json", "config file")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // Project directory layout under <dataDir>/projects/<id>/:

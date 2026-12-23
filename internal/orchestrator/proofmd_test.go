@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 func TestLinkProofImages(t *testing.T) {

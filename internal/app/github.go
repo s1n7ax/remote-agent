@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/github"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
 )
 
 // GitHub adapts the REST client and the git helper to the orchestrator.

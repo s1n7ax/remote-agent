@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 const projectCols = `id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks, manager_check_hours, ci_watch, created_at`

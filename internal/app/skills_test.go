@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/skills"
 )
 
 // The skills repo is fetched with the token of its owner, never another; a

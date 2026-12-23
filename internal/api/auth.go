@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/addedmcp"
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
 )
 
 // Agents share the host network, so they can reach the API like the user

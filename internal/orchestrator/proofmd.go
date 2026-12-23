@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // artifactURLPrefix is how a proof report points at a stored artifact. The

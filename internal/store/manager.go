@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 const noticeCols = `project_id, key, title, body, tickets, conversation_id, check_run_id, created_at`

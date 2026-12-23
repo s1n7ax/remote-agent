@@ -14,7 +14,7 @@ remote-agent is one Go binary (`remote-agent`) with an embedded Svelte SPA and a
 
 | Package                 | Owns                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------- |
-| `cmd/remote-agent`      | flags, config file, wiring, `serve` and `healthcheck` subcommands                     |
+| `cmd/sprintmind`        | flags, config file, wiring, `serve` and `healthcheck` subcommands                     |
 | `internal/config`       | the JSON config file (see Config)                                                     |
 | `internal/store`        | SQLite schema, migrations, typed queries                                              |
 | `internal/domain`       | shared types: Ticket, Stage, Run, QuestionTree, … (no I/O)                            |

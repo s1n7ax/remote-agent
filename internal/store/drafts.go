@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // DraftTicketDeleted is a draft's error once the ticket created from it was

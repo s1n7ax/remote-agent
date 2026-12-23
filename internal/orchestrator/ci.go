@@ -3,7 +3,7 @@ package orchestrator
 import (
 	"context"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // pollCI checks the PR of every ticket waiting for CI or for review, and of

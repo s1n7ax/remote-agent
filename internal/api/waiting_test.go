@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // Waiting on you counts, per project, the tickets and jobs the board shows
