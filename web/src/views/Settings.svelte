@@ -4,6 +4,7 @@
   import DeleteProjectSheet from '../components/DeleteProjectSheet.svelte';
   import Icon from '../components/Icon.svelte';
   import McpServers from '../components/McpServers.svelte';
+  import Skills from './Skills.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, usd } from '../lib/format';
@@ -24,7 +25,8 @@
   } from '../lib/types';
 
   // project: the project open in the app; the Project tab manages only that one.
-  let { tab, project }: { tab?: string; project?: Project } = $props();
+  // skill and file: what the Skills tab shows.
+  let { tab, project, skill, file }: { tab?: string; project?: Project; skill?: string; file?: string } = $props();
 
   const s = $derived(app.state!);
   // Writable deriveds: follow the server state, overridable by local edits.
@@ -517,6 +519,8 @@
             {/if}
           </div>
         </form>
+      {:else if current === 'skills'}
+        <Skills {skill} {file} />
       {:else if current === 'project'}
         {#if project}
           {@const p = project}
@@ -668,6 +672,13 @@
   }
   .hint {
     display: none;
+  }
+  /* Phones: tight enough that the last tab shows at the edge of a 360px screen, so the row is seen to scroll. */
+  @media (max-width: 599px) {
+    .tabs a {
+      padding: 0 5px;
+      font-size: 0.86rem;
+    }
   }
   @media (min-width: 600px) {
     .tabs {

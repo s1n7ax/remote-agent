@@ -415,14 +415,6 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 			User: user{"remote-agent"}, Labels: []any{}, CreatedAt: now, UpdatedAt: now}
 		rp.Issues[n] = is
 		writeJSON(w, http.StatusCreated, is)
-	case len(rest) == 1 && rest[0] == "issues" && r.Method == http.MethodGet:
-		out := []*issue{}
-		for _, is := range rp.Issues {
-			if is.State == "open" {
-				out = append(out, is)
-			}
-		}
-		writeJSON(w, http.StatusOK, out)
 	case len(rest) == 2 && rest[0] == "issues" && rest[1] != "comments":
 		is := rp.Issues[num(1)]
 		if is == nil {

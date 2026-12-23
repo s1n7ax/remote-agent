@@ -28,15 +28,6 @@ type PullState struct {
 	Checks         []Check `json:"checks"`
 }
 
-// Issue is an open GitHub issue.
-type Issue struct {
-	Number int      `json:"number"`
-	Title  string   `json:"title"`
-	URL    string   `json:"url"`
-	Labels []string `json:"labels"`
-	Author string   `json:"author"`
-}
-
 // Workflow is one GitHub Actions workflow of a repository.
 type Workflow struct {
 	ID   int64  `json:"id"`
@@ -70,7 +61,6 @@ type WorkflowJob struct {
 type GitHub interface {
 	DefaultBranch(ctx context.Context, repo string) (string, error)
 	CreateIssue(ctx context.Context, repo, title, body string) (int, error)
-	ListIssues(ctx context.Context, repo string) ([]Issue, error)
 	UpdateIssueBody(ctx context.Context, repo string, number int, body string) error
 	// SetIssueState opens or closes an issue; state is open | closed and
 	// reason its state_reason (completed | not_planned | reopened, "" for

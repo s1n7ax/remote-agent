@@ -206,10 +206,14 @@
     copiedTimer = setTimeout(() => (copied = false), 1500);
   }
 
+  // The page that lists this ticket: where the back link and deleting it go.
+  const list = $derived(t?.status === 'backlog' ? 'backlog' : 'board');
+
   async function remove() {
     if (!confirm('Delete this ticket? Its run stops and its worktree is removed; the GitHub issue and branch stay.')) return;
+    const to = list;
     const ok = await app.attempt(() => api.deleteTicket(ticketId), 'Ticket deleted');
-    if (ok) router.go({ name: 'board', projectId: project.id });
+    if (ok) router.go({ name: to, projectId: project.id });
   }
 
   // A link without a tab opens the ticket's default tab, once its status is known.
@@ -314,7 +318,7 @@
       addImages(files);
     }}>
     <header class="head">
-      <a class="back" href={href({ name: 'board', projectId: project.id })}><Icon name="back" size={18} /> Board</a>
+      <a class="back" href={href({ name: list, projectId: project.id })}><Icon name="back" size={18} /> {list === 'backlog' ? 'Backlog' : 'Board'}</a>
       <h1>{t.title}</h1>
       <div class="row wrap status">
         <span class="pill"><span class="lamp"></span>{STATUS_LABEL[t.status]}</span>

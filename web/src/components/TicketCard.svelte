@@ -43,6 +43,7 @@
 <style>
   .card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* a long unbroken title wraps inside the card */
     gap: 8px;
     padding: 12px;
     background: var(--raised);
