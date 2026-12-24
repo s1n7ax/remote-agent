@@ -268,7 +268,7 @@ func TestRewindWhileRunStarts(t *testing.T) {
 	if _, err := h.o.RewindRound(h.ctx, tk.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if started, err := h.o.startRun(h.ctx, stale, "", false); err != nil || !started {
+	if started, err := h.o.startRun(h.ctx, stale, userMessage{}, false); err != nil || !started {
 		t.Fatalf("startRun = %v, %v", started, err)
 	}
 	r := <-h.runner.starts

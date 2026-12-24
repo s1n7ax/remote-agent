@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -92,8 +93,9 @@ type Session interface {
 	// Events streams the agent's events; closed after the Done event.
 	Events() <-chan Event
 	// Send delivers a user message mid-run; the session logs it as an
-	// EventUser line.
-	Send(ctx context.Context, text string) error
+	// EventUser line with data (nil for none). It returns ErrEnded once the
+	// run is over.
+	Send(ctx context.Context, text string, data json.RawMessage) error
 	// Interrupt stops the current turn; the agent stays alive awaiting input.
 	Interrupt(ctx context.Context) error
 	// Stop ends the agent process.
