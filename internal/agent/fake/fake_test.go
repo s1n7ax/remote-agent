@@ -146,7 +146,7 @@ func TestSendInterruptStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := s.Send(ctx, "hello", nil); err != nil {
+	if err := s.Send(ctx, agent.Message{Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	waitText(t, s, "got it")
@@ -154,7 +154,7 @@ func TestSendInterruptStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitKind(t, s, domain.EventSystem)
-	if err := s.Send(ctx, "continue", nil); err != nil {
+	if err := s.Send(ctx, agent.Message{Text: "continue"}); err != nil {
 		t.Fatal(err)
 	}
 	waitText(t, s, "after")
@@ -166,7 +166,7 @@ func TestSendInterruptStop(t *testing.T) {
 	if got := s.(*Session).Messages(); !slices.Equal(got, []string{"hello", "continue"}) {
 		t.Errorf("messages = %q", got)
 	}
-	if err := s.Send(ctx, "late", nil); !errors.Is(err, agent.ErrEnded) {
+	if err := s.Send(ctx, agent.Message{Text: "late"}); !errors.Is(err, agent.ErrEnded) {
 		t.Errorf("Send after end = %v", err)
 	}
 }

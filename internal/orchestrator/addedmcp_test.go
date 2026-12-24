@@ -134,7 +134,7 @@ func TestManagerGetsAddedServers(t *testing.T) {
 	if _, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "a"}, "token-a"); err != nil {
 		t.Fatal(err)
 	}
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "any new Sentry errors?", Agent: domain.AgentClaude})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "any new Sentry errors?"}, Agent: domain.AgentClaude})
 	if err != nil {
 		t.Fatal(err)
 	}

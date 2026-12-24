@@ -151,17 +151,14 @@ func (s *Server) askManager(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in struct {
-		Text string `json:"text"`
-		Key  string `json:"key"`
-	}
+	var in orchestrator.ManagerMessage
 	if err := decode(r, &in); err != nil {
 		return err
 	}
 	if strings.TrimSpace(in.Text) == "" {
 		return badRequest("empty message")
 	}
-	if err := s.Orch.Ask(r.Context(), id, in.Text, in.Key); err != nil {
+	if err := s.Orch.Ask(r.Context(), id, in); err != nil {
 		return err
 	}
 	return ok(w, map[string]bool{"sent": true})

@@ -17,7 +17,7 @@ import (
 // draftReply starts a conversation and returns its running reply.
 func draftReply(t *testing.T, h *harness) (domain.Ticket, *testRun) {
 	t.Helper()
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "make a ticket to fix the flaky e2e test"})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "make a ticket to fix the flaky e2e test"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	h.waitInactive(c.ID)
 
 	// A reply that cannot resume its session is told about the drafts.
-	if err := h.o.Ask(h.ctx, c.ID, "redo it", ""); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "redo it"}); err != nil {
 		t.Fatal(err)
 	}
 	r2 := h.nextRun()
@@ -193,7 +193,7 @@ func TestDraftRedoSplitAndFailure(t *testing.T) {
 	}
 
 	// The ticket itself cannot be created: the draft says why and stays.
-	other, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "another"})
+	other, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "another"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestDraftLoopsAndRedo(t *testing.T) {
 	h.waitInactive(c.ID)
 
 	// The replayed conversation tells the Manager the links.
-	if err := h.o.Ask(h.ctx, c.ID, "and now?", ""); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "and now?"}); err != nil {
 		t.Fatal(err)
 	}
 	r2 := h.nextRun()

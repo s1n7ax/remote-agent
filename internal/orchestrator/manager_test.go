@@ -31,7 +31,7 @@ func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 
 	// Asked from an API request, whose context ends when it returns.
 	reqCtx, cancel := context.WithCancel(h.ctx)
-	c, err := h.o.StartConversation(reqCtx, h.project.ID, NewConversation{Text: "what's on the board?"})
+	c, err := h.o.StartConversation(reqCtx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "what's on the board?"}})
 	cancel()
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 	}
 
 	// The next message continues the conversation with what was said.
-	if err := h.o.Ask(h.ctx, c.ID, "and which one is oldest?", ""); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "and which one is oldest?"}); err != nil {
 		t.Fatal(err)
 	}
 	r2 := h.nextRun()
@@ -127,7 +127,7 @@ func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 		}
 	}
 	// A message during the reply goes into it.
-	if err := h.o.Ask(h.ctx, c.ID, "also the newest", ""); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "also the newest"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := r2.Sess.sent; len(got) != 1 || got[0] != "also the newest" {
@@ -168,7 +168,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 	if _, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "a"}, "token-a"); err != nil {
 		t.Fatal(err)
 	}
-	first, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hello", Agent: domain.AgentClaude})
+	first, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hello"}, Agent: domain.AgentClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 	r.Sess.Finish(agent.Event{Summary: "hi"})
 	h.waitInactive(first.ID)
 
-	second, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "another topic", Agent: domain.AgentClaude})
+	second, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "another topic"}, Agent: domain.AgentClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 		t.Fatalf("conversations = %d, %v", len(cs), err)
 	}
 
-	if err := h.o.Ask(h.ctx, first.ID, "go on", ""); err != nil {
+	if err := h.o.Ask(h.ctx, first.ID, ManagerMessage{Text: "go on"}); err != nil {
 		t.Fatal(err)
 	}
 	r3 := h.nextRun()
@@ -215,7 +215,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 1 || cs[0].ID != second.ID {
 		t.Fatalf("conversations after delete = %+v", cs)
 	}
-	if err := h.o.Ask(h.ctx, first.ID, "still there?", ""); !errors.Is(err, store.ErrNotFound) {
+	if err := h.o.Ask(h.ctx, first.ID, ManagerMessage{Text: "still there?"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("ask a deleted conversation: err = %v", err)
 	}
 }
@@ -303,14 +303,14 @@ func TestDeleteAllConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idle, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hello"})
+	idle, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hello"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
 	r.Sess.Finish(agent.Event{})
 	h.waitInactive(idle.ID)
-	answering, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "still going"})
+	answering, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "still going"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestDeleteAllConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 	held, _, _ := h.st.Notice(h.ctx, h.project.ID, n.Key)
-	elsewhere, err := h.o.StartConversation(h.ctx, other.ID, NewConversation{Text: "other project"})
+	elsewhere, err := h.o.StartConversation(h.ctx, other.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "other project"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestManagerSaysWhenAccountsAreLimited(t *testing.T) {
 	if err := h.st.UpdateAccount(h.ctx, acc); err != nil {
 		t.Fatal(err)
 	}
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "status?", Agent: domain.AgentClaude})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "status?"}, Agent: domain.AgentClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func TestManagerSaysWhenAccountsAreLimited(t *testing.T) {
 	// Once an account is free the conversation continues.
 	acc.ExhaustedTill = nil
 	_ = h.st.UpdateAccount(h.ctx, acc)
-	if err := h.o.Ask(h.ctx, c.ID, "now?", ""); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "now?"}); err != nil {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
@@ -474,7 +474,7 @@ func TestBoardChecks(t *testing.T) {
 	h.waitInactive(r.Info.TicketID)
 
 	// The notice conversation takes a follow-up question with the notice in it.
-	if err := h.o.Ask(h.ctx, cs[0].ID, "why did it fail?", ""); err != nil {
+	if err := h.o.Ask(h.ctx, cs[0].ID, ManagerMessage{Text: "why did it fail?"}); err != nil {
 		t.Fatal(err)
 	}
 	fr := h.nextRun()
@@ -579,7 +579,7 @@ func TestManagerSearchLoweringChangesLength(t *testing.T) {
 func TestStartConversationWhileDraining(t *testing.T) {
 	h := newHarness(t)
 	h.o.Drain(true)
-	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hi"}); !errors.Is(err, ErrDraining) {
+	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hi"}}); !errors.Is(err, ErrDraining) {
 		t.Fatalf("err = %v, want ErrDraining", err)
 	}
 	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 0 {

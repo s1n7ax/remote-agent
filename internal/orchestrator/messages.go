@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/s1n7ax/sprintmind/internal/agent"
 	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
@@ -32,15 +33,31 @@ type userMessage struct {
 	key string
 	// conversation is the key of the conversation the message opens.
 	conversation string
+	// open is the ticket the user had on screen, for the Manager; its zero
+	// value means none.
+	open domain.Ticket
 }
 
-// logData is what the message's log line keeps to recognise a retry; nil
-// without a key.
+// openTicketLine tells the Manager which ticket "this ticket" is.
+const openTicketLine = "[The user has ticket #%d open in the app: %q]\n\n"
+
+// forAgent is m as the agent gets it.
+func (m userMessage) forAgent() agent.Message {
+	out := agent.Message{Text: m.text, Data: m.logData()}
+	if m.open.ID != 0 {
+		out.Context = fmt.Sprintf(openTicketLine, m.open.ID, m.open.Title)
+	}
+	return out
+}
+
+// logData is what the message's log line keeps, to recognise a retry and to
+// tell a later reply which ticket was open; nil when there is neither.
 func (m userMessage) logData() json.RawMessage {
-	if m.key == "" && m.conversation == "" {
+	d := domain.MessageData{Key: m.key, Conversation: m.conversation, Ticket: m.open.ID}
+	if d == (domain.MessageData{}) {
 		return nil
 	}
-	b, _ := json.Marshal(domain.MessageData{Key: m.key, Conversation: m.conversation}) // two strings always encode
+	b, _ := json.Marshal(d) // strings and a number always encode
 	return b
 }
 
@@ -105,7 +122,7 @@ func (ar *activeRun) send(ctx context.Context, m userMessage) error {
 	if sess == nil {
 		return fmt.Errorf("%w: the agent is still starting; try again in a moment", ErrNotDelivered)
 	}
-	if err := sess.Send(ctx, m.text, m.logData()); err != nil {
+	if err := sess.Send(ctx, m.forAgent()); err != nil {
 		return err
 	}
 	if m.key != "" {

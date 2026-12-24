@@ -30,7 +30,7 @@ func TestWorking(t *testing.T) {
 	lane := h.newTicket(domain.Ticket{Title: "New idea"})
 	h.nextRun()
 	queued := h.newTicket(domain.Ticket{Title: "Waits", Stage: domain.StageBuild})
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "what's on the board?"})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "what's on the board?"}})
 	if err != nil {
 		t.Fatal(err)
 	}

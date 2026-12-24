@@ -212,7 +212,7 @@ func (o *Orchestrator) ToolOpenFile(ctx context.Context, runID, ticketID int64, 
 	if err != nil {
 		return OpenedFile{}, err
 	}
-	t, err := o.boardTicket(ctx, ar, ticketID)
+	t, err := o.boardTicket(ctx, ar.project.ID, ticketID)
 	if err != nil {
 		return OpenedFile{}, err
 	}
