@@ -7,6 +7,7 @@
   import LinkEditor from '../components/LinkEditor.svelte';
   import LogTab from '../components/LogTab.svelte';
   import Markdown from '../components/Markdown.svelte';
+  import MarkdownField from '../components/MarkdownField.svelte';
   import MergeButton from '../components/MergeButton.svelte';
   import PrPanel from '../components/PrPanel.svelte';
   import ProofTab from '../components/ProofTab.svelte';
@@ -40,6 +41,9 @@
   let when = $state('');
   let closing = $state(false);
   let reason = $state('');
+  let editing = $state(false);
+  let editTitle = $state('');
+  let editIdea = $state('');
 
   async function load() {
     try {
@@ -103,7 +107,7 @@
   }
 
   const t = $derived(detail?.ticket);
-  // A queued ticket's wait reason stands in for its status note.
+  // A queued ticket's wait reason shows above its status note.
   const wait = $derived(t && waitNote(t, now.ms));
 
   // Adding images: the panel's button, or a paste or drop anywhere on the
@@ -144,6 +148,7 @@
   $effect(() => {
     void ticketId;
     open = false;
+    editing = false;
   });
 
   const summary = $derived(
@@ -268,6 +273,28 @@
     scheduling = false;
   }
 
+  function openEdit() {
+    if (!t) return;
+    editTitle = t.title;
+    editIdea = t.idea;
+    editing = true;
+  }
+
+  async function saveEdit() {
+    if (!editIdea.trim()) return;
+    busy = true;
+    const res = await app.attempt(() => api.patchTicket(ticketId, { title: editTitle.trim(), idea: editIdea.trim() }), 'Title and idea saved');
+    busy = false;
+    if (res) {
+      if (detail) detail.ticket = res;
+      editing = false;
+      return;
+    }
+    // A refusal (a run started meanwhile) hides the editor once the page knows.
+    await load();
+    if (!detail?.editable) editing = false;
+  }
+
   function openWontDo() {
     reason = '';
     closing = true;
@@ -319,7 +346,12 @@
     }}>
     <header class="head">
       <a class="back" href={href({ name: list, projectId: project.id })}><Icon name="back" size={18} /> {list === 'backlog' ? 'Backlog' : 'Board'}</a>
-      <h1>{t.title}</h1>
+      <div class="title">
+        <h1>{t.title}</h1>
+        {#if detail.editable}
+          <button class="btn ghost" type="button" disabled={busy} onclick={openEdit}><Icon name="pencil" size={16} /> Edit</button>
+        {/if}
+      </div>
       <div class="row wrap status">
         <span class="pill"><span class="lamp"></span>{STATUS_LABEL[t.status]}</span>
         {#if t.origin === 'ci_watch'}<span class="badge ci" title={CI_BADGE_TITLE}>CI</span>{/if}
@@ -343,8 +375,8 @@
       {#if detail.fromConversation}
         <p class="note"><a href={href({ name: 'manager', projectId: project.id, conversationId: detail.fromConversation })}>From a Manager conversation</a></p>
       {/if}
-      {#if wait}<p class="note">{wait}</p>
-      {:else if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
+      {#if wait}<p class="note">{wait}</p>{/if}
+      {#if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
     </header>
 
     <div class="controls">
@@ -487,6 +519,20 @@
     {/snippet}
   </Sheet>
 
+  <Sheet bind:open={editing} title="Edit title and idea">
+    <p class="small muted">You can change these until the first run starts. The GitHub issue is updated too.</p>
+    <label class="field">Title <input type="text" bind:value={editTitle} placeholder="Left empty, it is taken from the idea's first line" /></label>
+    <div class="field">
+      Idea
+      <MarkdownField bind:value={editIdea} label="Idea" rows={8} />
+    </div>
+    {#if !editIdea.trim()}<p class="small warn">The idea cannot be empty.</p>{/if}
+    {#snippet footer()}
+      <button class="btn" type="button" onclick={() => (editing = false)}>Cancel</button>
+      <button class="btn primary grow" type="button" disabled={busy || !editIdea.trim()} onclick={saveEdit}>Save</button>
+    {/snippet}
+  </Sheet>
+
   <Sheet bind:open={closing} title="Close as won't do">
     <p class="small">
       The ticket moves to Done, marked won't do. Its GitHub issue closes as not planned{t?.pr ? `, PR #${t.pr} closes without merging` : ''} and open
@@ -505,6 +551,26 @@
   .head {
     display: grid;
     gap: 8px;
+  }
+  .title {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .title h1 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .title .btn {
+    flex: none;
+  }
+  .field {
+    display: grid;
+    gap: 6px;
+    font-size: 0.86rem;
+    color: var(--ink-2);
+    font-weight: 500;
   }
   .back {
     display: inline-flex;
@@ -540,6 +606,7 @@
   .note {
     font-size: 0.9rem;
     color: var(--ink-2);
+    overflow-wrap: anywhere; /* an error's long URL wraps instead of widening the page */
   }
   .note.bad {
     color: var(--bad);

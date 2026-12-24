@@ -51,6 +51,12 @@ func (g *GitHub) UpdateIssueBody(ctx context.Context, repo string, number int, b
 	return err
 }
 
+// UpdateIssue implements orchestrator.GitHub.
+func (g *GitHub) UpdateIssue(ctx context.Context, repo string, number int, title, body string) error {
+	_, err := g.C.UpdateIssue(ctx, repo, number, github.IssueUpdate{Title: &title, Body: &body})
+	return err
+}
+
 // SetIssueState implements orchestrator.GitHub.
 func (g *GitHub) SetIssueState(ctx context.Context, repo string, number int, state, reason string) error {
 	u := github.IssueUpdate{State: &state}

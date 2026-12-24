@@ -135,3 +135,5 @@ func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+func (issuesOnly) UpdateIssue(context.Context, string, int, string, string) error { return nil }

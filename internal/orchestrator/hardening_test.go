@@ -294,8 +294,10 @@ func TestPatchTicketRacingOpenPR(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					for !stop.Load() {
-						title := fmt.Sprintf("patched %d", patches.Add(1))
-						if _, err := h.o.PatchTicket(h.ctx, tk.ID, TicketPatch{Title: &title}); err != nil {
+						// The title is locked once a run started; effort is
+						// another field the user may patch meanwhile.
+						effort := fmt.Sprintf("patched %d", patches.Add(1))
+						if _, err := h.o.PatchTicket(h.ctx, tk.ID, TicketPatch{Effort: &effort}); err != nil {
 							t.Error(err)
 							return
 						}
@@ -314,8 +316,8 @@ func TestPatchTicketRacingOpenPR(t *testing.T) {
 			if got.PR != pr.Number || got.Branch == "" {
 				t.Fatalf("after racing patches: PR %d branch %q, want PR %d", got.PR, got.Branch, pr.Number)
 			}
-			if !strings.HasPrefix(got.Title, "patched ") {
-				t.Fatalf("title = %q", got.Title)
+			if !strings.HasPrefix(got.Effort, "patched ") {
+				t.Fatalf("effort = %q", got.Effort)
 			}
 		})
 	}

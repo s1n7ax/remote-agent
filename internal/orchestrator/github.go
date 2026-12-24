@@ -72,6 +72,8 @@ type GitHub interface {
 	RepoName(ctx context.Context, repo string) (string, error)
 	CreateIssue(ctx context.Context, repo, title, body string) (int, error)
 	UpdateIssueBody(ctx context.Context, repo string, number int, body string) error
+	// UpdateIssue sets an issue's title and body.
+	UpdateIssue(ctx context.Context, repo string, number int, title, body string) error
 	// SetIssueState opens or closes an issue; state is open | closed and
 	// reason its state_reason (completed | not_planned | reopened, "" for
 	// GitHub's default).

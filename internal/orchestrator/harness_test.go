@@ -112,6 +112,8 @@ type fakeGitHub struct {
 	issueState map[int]string // number → "open" | "closed:<reason>" once set
 	failState  error          // returned by SetIssueState and SetPullState when set
 	failIssue  error          // returned by CreateIssue when set
+	failUpdate error          // returned by UpdateIssue when set
+	titles     map[int]string // number → title
 	pulls      map[int]*PullState
 	bodies     map[int]string // PR number → body
 	comments   []ghComment
@@ -137,7 +139,7 @@ type fakeGitHub struct {
 }
 
 func newFakeGitHub(origin string) *fakeGitHub {
-	return &fakeGitHub{origin: origin, next: 1, issues: map[int]string{}, issueState: map[int]string{}, pulls: map[int]*PullState{}, bodies: map[int]string{},
+	return &fakeGitHub{origin: origin, next: 1, issues: map[int]string{}, titles: map[int]string{}, issueState: map[int]string{}, pulls: map[int]*PullState{}, bodies: map[int]string{},
 		runs: map[int64][]WorkflowRun{}, jobs: map[int64][]WorkflowJob{}, renamed: map[string]string{}}
 }
 
@@ -164,7 +166,19 @@ func (g *fakeGitHub) CreateIssue(_ context.Context, _, title, body string) (int,
 	n := g.next
 	g.next++
 	g.issues[n] = body
+	g.titles[n] = title
 	return n, nil
+}
+
+func (g *fakeGitHub) UpdateIssue(_ context.Context, _ string, n int, title, body string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.failUpdate != nil {
+		return g.failUpdate
+	}
+	g.issues[n] = body
+	g.titles[n] = title
+	return nil
 }
 
 func (g *fakeGitHub) UpdateIssueBody(_ context.Context, _ string, n int, body string) error {

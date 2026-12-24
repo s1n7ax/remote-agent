@@ -28,6 +28,7 @@
     more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
     bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
     copy: 'M9 9h11v11H9zM5 15V4h11',
+    pencil: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   } as const;
 
   let { name, size = 20 }: { name: keyof typeof paths; size?: number } = $props();

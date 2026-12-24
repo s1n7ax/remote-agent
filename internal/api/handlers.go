@@ -446,6 +446,16 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := map[string]any{"ticket": t, "rounds": rounds, "runs": runs, "prototypes": protos, "links": links, "images": images,
 		"changeRequests": changes, "roundFiles": roundFiles}
+	// Whether the title and idea can still be edited: the same check the
+	// edit itself makes.
+	switch err := s.Orch.EditRefusal(ctx, t); {
+	case err == nil:
+		out["editable"] = true
+	case errors.Is(err, orchestrator.ErrStarted), errors.Is(err, orchestrator.ErrInvalid):
+		out["editable"] = false
+	default:
+		return err
+	}
 	if d, found, err := s.Store.DraftOf(ctx, id); err != nil {
 		return err
 	} else if found {
