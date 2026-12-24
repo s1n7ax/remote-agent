@@ -13,7 +13,7 @@
   import Backlog from './views/Backlog.svelte';
   import Board from './views/Board.svelte';
   import ManagerPanel from './components/ManagerPanel.svelte';
-  import { isWide, managerPanel } from './lib/managerPanel.svelte';
+  import { managerPanel } from './lib/managerPanel.svelte';
   import Schedules from './views/Schedules.svelte';
   import Settings from './views/Settings.svelte';
   import Ticket from './views/Ticket.svelte';
@@ -100,8 +100,6 @@
       router.go(back ?? { name: 'board', projectId: route.projectId }, true);
     } else {
       under = route;
-      // On a phone a ticket opened from the panel is shown, not covered.
-      if (route.name === 'ticket' && !isWide()) managerPanel.set(false);
     }
   });
 
