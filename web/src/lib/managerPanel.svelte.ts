@@ -106,7 +106,9 @@ class ManagerPanel {
     const already = r.name === 'ticket' && here.name === 'ticket' && here.ticketId === r.ticketId && !r.tab;
     if (already || href(r) === href(here)) return this.set(false);
     this.open = false;
-    router.go(r, onSheetEntry());
+    const replace = onSheetEntry();
+    if (replace) history.replaceState(null, ''); // no longer the sheet's
+    router.go(r, replace);
   }
 
   #setShown(shown: Record<number, Shown>): void {

@@ -1744,6 +1744,19 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
   expect(await px('body')).toBe(15);
 });
 
+test('a ticket stays on screen while its tabs change', async ({ page }) => {
+  await page.goto('/?mock#/p/1/t/102/log');
+  const heading = page.getByRole('heading', { level: 1 });
+  await heading.evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true));
+  const tabs = page.getByRole('navigation', { name: 'Ticket sections' });
+  for (const [label, url] of [['Requirement', /\/requirement$/], ['Log', /\/log$/]] as const) {
+    await tabs.getByRole('link', { name: label }).click();
+    await expect(page).toHaveURL(url);
+    await expect(tabs.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+    expect(await heading.evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true);
+  }
+});
+
 // The Manager panel over the mock's data: a sidebar on a computer, a sheet on a phone.
 test.describe('the Manager panel', () => {
   const panel = (page: Page) => page.getByRole('complementary', { name: 'Manager' });
@@ -1928,6 +1941,21 @@ test.describe('the Manager panel', () => {
       await page.goBack();
       await expect(page).toHaveURL(/\/board$/);
       await expect(panel(page)).toHaveCount(0);
+    });
+
+    test('opened while a ticket loads, it still leaves no step behind', async ({ page }) => {
+      // The ticket names its tab in the address only once it has loaded, under the open sheet.
+      await page.evaluate(() => {
+        addEventListener('hashchange', () => [...document.querySelectorAll('button')].find((b) => b.checkVisibility() && b.textContent?.trim() === 'Manager')!.click(), { once: true });
+        location.hash = '#/p/1/t/102';
+      });
+      await expect(panel(page)).toBeVisible();
+      await expect(page).toHaveURL(/\/t\/102\/log$/);
+      await page.getByRole('button', { name: 'Close the Manager' }).click();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/t\/102\/log$/);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/board$/);
     });
 
     test('keeps the message box above the keyboard', async ({ page }) => {

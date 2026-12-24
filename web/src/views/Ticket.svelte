@@ -62,9 +62,10 @@
     }
   }
 
+  // Fresh data for every tab. What is on screen stays until it arrives: the
+  // tabs read detail, and break when it is taken away under them.
   $effect(() => {
-    void ticketId;
-    detail = null;
+    void tab;
     load();
   });
 
