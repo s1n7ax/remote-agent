@@ -168,11 +168,15 @@
     if (id === undefined && !unsent.length) leave();
   }
 
-  async function stop(cid: number) {
+  async function stop() {
+    if (id === undefined) return;
+    const cid = id;
     await app.attempt(() => api.stopManager(cid));
   }
 
-  async function setAgent(cid: number, v: Choice) {
+  async function setAgent(v: Choice) {
+    if (id === undefined) return;
+    const cid = id;
     const res = await app.attempt(() => api.patchConversation(cid, v));
     if (res && conv) Object.assign(conv, { agent: res.agent, model: res.model, effort: res.effort });
   }
@@ -191,11 +195,10 @@
     <h1 class="grow">{conv?.title ?? (unsent.length ? firstLine(unsent[0].text) : 'Conversation')}</h1>
     <button class="btn ghost small" type="button" disabled={!conv} onclick={() => (deleting = true)} aria-label="Delete conversation"><Icon name="trash" size={18} /></button>
   </div>
-  {#if conv && id !== undefined}
-    {@const cid = id}
+  {#if conv}
     <details class="pickers">
       <summary class="muted small">{app.agent(conv.agent)?.label ?? conv.agent} · {app.modelLabel(conv.agent, conv.model)} · {conv.effort}</summary>
-      <ModelPicker agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={(v) => setAgent(cid, v)} />
+      <ModelPicker agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={setAgent} />
     </details>
   {:else if id === undefined}
     <p class="muted small">{app.agent(choice.agent)?.label ?? choice.agent} · {app.modelLabel(choice.agent, choice.model)} · {choice.effort}</p>
@@ -247,9 +250,8 @@
           e.preventDefault();
           (e.currentTarget.form as HTMLFormElement).requestSubmit();
         }}></textarea>
-      {#if answering && id !== undefined}
-        {@const cid = id}
-        <button class="btn" type="button" onclick={() => stop(cid)} aria-label="Stop"><Icon name="stop" size={18} /></button>
+      {#if answering}
+        <button class="btn" type="button" onclick={stop} aria-label="Stop"><Icon name="stop" size={18} /></button>
       {/if}
       <button class="btn primary" type="submit" disabled={!message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
     </form>
