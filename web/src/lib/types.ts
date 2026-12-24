@@ -206,6 +206,8 @@ export interface DraftLink {
 
 export interface ConversationInput {
   text: string;
+  /** The ticket on screen while asking. */
+  ticketId?: number;
   agent: AgentKind;
   model: string;
   effort: string;
@@ -322,10 +324,12 @@ export interface RunEvent {
   createdAt: string;
 }
 
-/** The data of a user message its sender gave a key (domain.MessageData). */
+/** The data of a user message (domain.MessageData). */
 export interface MessageData {
   key?: string;
   conversation?: string;
+  /** The ticket that was open when it was sent to the Manager. */
+  ticket?: number;
 }
 
 /** Which subscription an account logs in to: Claude runs use Claude accounts, Pi runs on the ChatGPT plan use ChatGPT accounts. */

@@ -88,14 +88,26 @@ type Event struct {
 	Summary string // final result text
 }
 
+// Message is a user message for a running agent.
+type Message struct {
+	// Context is what the app tells the agent ahead of the user's words; the
+	// log leaves it out.
+	Context string
+	Text    string
+	// Data is kept with the message's log line (nil for none).
+	Data json.RawMessage
+}
+
+// Prompt is what the agent gets.
+func (m Message) Prompt() string { return m.Context + m.Text }
+
 // Session is one running agent.
 type Session interface {
 	// Events streams the agent's events; closed after the Done event.
 	Events() <-chan Event
-	// Send delivers a user message mid-run; the session logs it as an
-	// EventUser line with data (nil for none). It returns ErrEnded once the
-	// run is over.
-	Send(ctx context.Context, text string, data json.RawMessage) error
+	// Send delivers a user message mid-run; the session logs its text as an
+	// EventUser line. It returns ErrEnded once the run is over.
+	Send(ctx context.Context, m Message) error
 	// Interrupt stops the current turn; the agent stays alive awaiting input.
 	Interrupt(ctx context.Context) error
 	// Stop ends the agent process.

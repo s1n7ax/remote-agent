@@ -441,13 +441,17 @@ type RunEvent struct {
 	CreatedAt time.Time       `json:"createdAt"`
 }
 
-// MessageData is the Data of an EventUser line whose sender gave a key.
+// MessageData is the Data of an EventUser line whose sender gave a key or had
+// a ticket open.
 type MessageData struct {
 	// Key tells the message from every other, so a retry is recognised.
 	Key string `json:"key,omitempty"`
 	// Conversation is the key of the Manager conversation the message was
 	// written to open.
 	Conversation string `json:"conversation,omitempty"`
+	// Ticket is the ID of the ticket on the user's screen when they sent the
+	// Manager the message.
+	Ticket int64 `json:"ticket,omitempty"`
 }
 
 // AccountKind says which subscription an account logs in to.

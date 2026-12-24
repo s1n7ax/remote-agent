@@ -22,7 +22,8 @@ class Router {
       // has already moved on (a hash change whose event has not run yet),
       // that navigation is newer: replacing it would land on the wrong page.
       if (href(parse(location.hash)) !== href(this.route)) return;
-      history.replaceState(null, '', h);
+      // The entry keeps its state: the Manager's sheet may be open on it.
+      history.replaceState(history.state, '', h);
       this.route = parse(h);
     } else location.hash = h;
   }

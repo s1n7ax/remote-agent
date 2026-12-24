@@ -348,7 +348,7 @@ func TestManagerOnChatGPTSaysWhenAccountsAreLimited(t *testing.T) {
 	if err := h.st.UpdateAccount(h.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "status?", Agent: domain.AgentPi, Model: "chatgpt/gpt-6.2-sol"})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "status?"}, Agent: domain.AgentPi, Model: "chatgpt/gpt-6.2-sol"})
 	if err != nil {
 		t.Fatal(err)
 	}

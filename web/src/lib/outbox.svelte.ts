@@ -3,8 +3,9 @@
 
 import { api, ApiError, subscribe } from './api';
 import { app } from './app.svelte';
+import { managerPanel } from './managerPanel.svelte';
 import { Outbox, placeOf, type Found, type Target, type Unsent } from './outbox';
-import { router, type Route } from './router.svelte';
+import { router } from './router.svelte';
 import type { MessageData, RunEvent } from './types';
 
 /** The key a logged message was sent with, if any. */
@@ -15,12 +16,12 @@ export function messageKey(ev: RunEvent): string | undefined {
 const PAGE = 1000;
 
 async function send(m: Unsent): Promise<{ conversationId?: number }> {
-  const { to, text, key } = m;
+  const { to, text, key, ticketId } = m;
   if (to.kind === 'run') await api.message(to.ticketId, to.runId, text, key);
-  else if (to.kind === 'conversation') await api.askManager(to.id, text, key);
+  else if (to.kind === 'conversation') await api.askManager(to.id, { text, key, ticketId });
   else {
     const { conversationKey, agent, model, effort } = to;
-    return { conversationId: (await api.startConversation(m.projectId, { text, key, conversationKey, agent, model, effort })).id };
+    return { conversationId: (await api.startConversation(m.projectId, { text, key, ticketId, conversationKey, agent, model, effort })).id };
   }
   return {};
 }
@@ -87,8 +88,9 @@ class AppOutbox {
     void this.#box.restore();
   }
 
-  send(projectId: number, to: Target, text: string): void {
-    this.#box.add(projectId, to, text);
+  /** ticketId is the open ticket a message to the Manager carries. */
+  send(projectId: number, to: Target, text: string, ticketId?: number): void {
+    this.#box.add(projectId, to, text, ticketId);
   }
   retry(key: string): void {
     this.#box.retry(key);
@@ -97,16 +99,16 @@ class AppOutbox {
     this.#box.forget(...keys);
   }
 
-  /** Drops the messages to deleted conversations: they have nowhere to go. */
+  /** Drops the messages to deleted conversations, which have nowhere to go, and takes them off the panel. */
   forgetConversations(ids: number[]): void {
+    managerPanel.forget(ids);
     this.forget(...this.items.filter((m) => m.to.kind === 'conversation' && ids.includes(m.to.id)).map((m) => m.key));
   }
 
-  /** The conversation written under a key exists: its screen, if open, moves to its real address. */
+  /** The conversation written under a key exists: the panel, if on it, stays there. */
   adopt(key: string, id: number): void {
     this.created = { ...this.created, [key]: id };
-    const r = router.route;
-    if (r.name === 'manager' && r.conversationKey === key) router.go({ name: 'manager', projectId: r.projectId, conversationId: id }, true);
+    managerPanel.adopt(key, id);
   }
 
   /** The messages to a place, oldest first, less those its log already shows. */
@@ -132,15 +134,6 @@ class AppOutbox {
   show(place: string): () => void {
     this.#shown.add(place);
     return () => this.#shown.delete(place);
-  }
-
-  /**
-   * Names the screen of a Manager route. A conversation keeps its name when
-   * its address changes from its key to its id, so its screen stays as it is.
-   */
-  screen(r: Extract<Route, { name: 'manager' }>): string {
-    const key = r.conversationKey ?? Object.keys(this.created).find((k) => this.created[k] === r.conversationId);
-    return `manager/${r.projectId}/${key ?? r.conversationId ?? ''}`;
   }
 
   #notify(m: Unsent): void {

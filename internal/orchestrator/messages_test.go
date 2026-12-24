@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -32,16 +33,16 @@ func (h *harness) userLines(id int64) []string {
 // logSent logs what a session was sent, as the real ones do themselves.
 func logSent(s *testSession) {
 	s.mu.Lock()
-	text, data := s.sent[len(s.sent)-1], s.sentData[len(s.sentData)-1]
+	m := s.last
 	s.mu.Unlock()
-	s.Emit(agent.Event{Log: &domain.RunEvent{Kind: domain.EventUser, Text: text, Data: data}})
+	s.Emit(agent.Event{Log: &domain.RunEvent{Kind: domain.EventUser, Text: m.Text, Data: m.Data}})
 }
 
 // A retried first message finds the conversation it opened, and so does a
 // second message written before the device knew the conversation's id.
 func TestConversationOpensOnce(t *testing.T) {
 	h := newHarness(t)
-	first := NewConversation{Text: "hello", Key: "m1", ConversationKey: "c1"}
+	first := NewConversation{ManagerMessage: ManagerMessage{Text: "hello", Key: "m1"}, ConversationKey: "c1"}
 	release := h.runner.holdStarts()
 
 	// The device gives up on the first attempt; the retry and a second
@@ -65,7 +66,7 @@ func TestConversationOpensOnce(t *testing.T) {
 	})
 	giveUp()
 	send(1, h.ctx, first)
-	send(2, h.ctx, NewConversation{Text: "and this", Key: "m2", ConversationKey: "c1"})
+	send(2, h.ctx, NewConversation{ManagerMessage: ManagerMessage{Text: "and this", Key: "m2"}, ConversationKey: "c1"})
 	h.noRun(50 * time.Millisecond)
 	release()
 	wg.Wait()
@@ -88,7 +89,7 @@ func TestConversationOpensOnce(t *testing.T) {
 	if keys, err := h.o.ConversationKeys(h.ctx, h.project.ID); err != nil || keys[ids[0]] != "c1" || len(keys) != 1 {
 		t.Fatalf("conversation keys = %v, %v", keys, err)
 	}
-	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "x", Key: strings.Repeat("k", 101)}); !errors.Is(err, ErrInvalid) {
+	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "x", Key: strings.Repeat("k", 101)}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an oversized key: err = %v", err)
 	}
 }
@@ -97,7 +98,7 @@ func TestConversationOpensOnce(t *testing.T) {
 // log, and its retry starts the reply.
 func TestRetryAfterAReplyDidNotStart(t *testing.T) {
 	h := newHarness(t)
-	in := NewConversation{Text: "hello", Key: "m1", ConversationKey: "c1"}
+	in := NewConversation{ManagerMessage: ManagerMessage{Text: "hello", Key: "m1"}, ConversationKey: "c1"}
 	h.runner.failNext(errors.New("no such program"))
 	if _, err := h.o.StartConversation(h.ctx, h.project.ID, in); err == nil || !strings.Contains(err.Error(), "no such program") {
 		t.Fatalf("err = %v", err)
@@ -113,7 +114,7 @@ func TestRetryAfterAReplyDidNotStart(t *testing.T) {
 	h.waitInactive(c.ID)
 
 	h.runner.failNext(errors.New("no such program"))
-	if err := h.o.Ask(h.ctx, c.ID, "go on", "m2"); err == nil {
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "go on", Key: "m2"}); err == nil {
 		t.Fatal("a reply that did not start was reported as sent")
 	}
 	if got := h.userLines(c.ID); !slices.Equal(got, []string{"hello"}) {
@@ -123,7 +124,7 @@ func TestRetryAfterAReplyDidNotStart(t *testing.T) {
 	h.o.mu.Lock()
 	h.o.cleaning[c.ID] = true
 	h.o.mu.Unlock()
-	if err := h.o.Ask(h.ctx, c.ID, "go on", "m2"); !errors.Is(err, ErrNotDelivered) {
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "go on", Key: "m2"}); !errors.Is(err, ErrNotDelivered) {
 		t.Fatalf("a declined start: err = %v, want ErrNotDelivered", err)
 	}
 	h.o.mu.Lock()
@@ -131,7 +132,7 @@ func TestRetryAfterAReplyDidNotStart(t *testing.T) {
 	h.o.mu.Unlock()
 
 	for range 2 { // the second is a retry whose answer was lost
-		if err := h.o.Ask(h.ctx, c.ID, "go on", "m2"); err != nil {
+		if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "go on", Key: "m2"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,7 +143,7 @@ func TestRetryAfterAReplyDidNotStart(t *testing.T) {
 	}
 	r.Sess.Finish(agent.Event{})
 	h.waitInactive(c.ID)
-	if err := h.o.Ask(h.ctx, c.ID, "go on", "m2"); err != nil { // after the reply too
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "go on", Key: "m2"}); err != nil { // after the reply too
 		t.Fatal(err)
 	}
 	h.noRun(50 * time.Millisecond)
@@ -155,7 +156,7 @@ func TestRetryAfterAReplyDidNotStart(t *testing.T) {
 // that meets a reply just ending starts the next one.
 func TestAskWaitsForTheReply(t *testing.T) {
 	h := newHarness(t)
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hello"})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hello"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestAskWaitsForTheReply(t *testing.T) {
 	h.o.tmu.Lock()
 	r.Sess.Finish(agent.Event{Summary: "hi"})
 	done := make(chan error, 1)
-	go func() { done <- h.o.Ask(h.ctx, c.ID, "one more", "m2") }()
+	go func() { done <- h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "one more", Key: "m2"}) }()
 	select {
 	case err := <-done:
 		h.o.tmu.Unlock()
@@ -177,7 +178,7 @@ func TestAskWaitsForTheReply(t *testing.T) {
 	h.o.tmu.Unlock()
 	eventually(t, "the next reply to start", func() bool { return h.o.activeFor(c.ID) != nil && h.o.activeFor(c.ID).run.ID != r.ID() })
 	second := make(chan error, 1)
-	go func() { second <- h.o.Ask(h.ctx, c.ID, "and another", "m3") }()
+	go func() { second <- h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "and another", Key: "m3"}) }()
 	select {
 	case err := <-second:
 		release()
@@ -202,7 +203,7 @@ func TestAskWhileTheReplySwitchesAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hello", Agent: domain.AgentClaude})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hello"}, Agent: domain.AgentClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +212,7 @@ func TestAskWhileTheReplySwitchesAccount(t *testing.T) {
 	r.Sess.Emit(agent.Event{Limit: &agent.Limit{ResetsAt: h.clock.Now().Add(time.Hour), Type: "five_hour"}})
 	eventually(t, "the reply to continue", func() bool { ar := h.o.activeFor(c.ID); return ar != nil && ar.run.ID != r.ID() })
 	done := make(chan error, 1)
-	go func() { done <- h.o.Ask(h.ctx, c.ID, "also this", "m2") }()
+	go func() { done <- h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "also this", Key: "m2"}) }()
 	time.Sleep(20 * time.Millisecond)
 	release()
 	if err := <-done; err != nil {
@@ -270,5 +271,79 @@ func TestMessageWhileTheRunStarts(t *testing.T) {
 	h.nextRun()
 	if err := h.o.SendMessage(h.ctx, tk.ID, TicketMessage{Text: "early", Key: "m1"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A message carries the ticket the user has open: the agent is told which one
+// ahead of the text, in every way a message reaches it, and the log keeps the
+// text as typed.
+func TestMessageCarriesTheOpenTicket(t *testing.T) {
+	h := newHarness(t)
+	open := h.newTicket(domain.Ticket{Title: "Dark mode", Status: domain.StatusBacklog})
+	line := fmt.Sprintf("[The user has ticket #%d open in the app: \"Dark mode\"]\n\n", open.ID)
+
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{
+		ManagerMessage: ManagerMessage{Text: "why did this fail?", Key: "m1", TicketID: open.ID}, ConversationKey: "c1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Title != "why did this fail?" {
+		t.Fatalf("title = %q", c.Title)
+	}
+	r := h.nextRun()
+	if want := line + "why did this fail?"; r.Spec.Prompt != want {
+		t.Fatalf("prompt = %q, want %q", r.Spec.Prompt, want)
+	}
+
+	// Into the running reply, with and without a ticket open.
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "and this?", TicketID: open.ID}); err != nil {
+		t.Fatal(err)
+	}
+	logSent(r.Sess)
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "what else?"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Sess.sent; !slices.Equal(got, []string{line + "and this?", "what else?"}) {
+		t.Fatalf("sent = %q", got)
+	}
+	r.Sess.Finish(agent.Event{Summary: "answered"})
+	h.waitInactive(c.ID)
+	if got := h.userLines(c.ID); !slices.Equal(got, []string{"why did this fail?", "and this?"}) {
+		t.Fatalf("log = %q, want the messages as typed", got)
+	}
+
+	// A reply that cannot resume the session is told from the log.
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "go on"}); err != nil {
+		t.Fatal(err)
+	}
+	r2 := h.nextRun()
+	if want := fmt.Sprintf("**User (with ticket #%d open):** and this?", open.ID); !strings.Contains(r2.Spec.Prompt, want) {
+		t.Fatalf("prompt lacks %q:\n%s", want, r2.Spec.Prompt)
+	}
+	if !strings.HasSuffix(r2.Spec.Prompt, "## The user's new message\n\ngo on") {
+		t.Fatalf("a message with no ticket open names one:\n%s", r2.Spec.Prompt)
+	}
+}
+
+// Only a ticket of the conversation's own project can be the open one.
+func TestMessageWithATicketOfNoneOfTheProjects(t *testing.T) {
+	h := newHarness(t)
+	other, err := h.st.CreateProject(h.ctx, domain.Project{Repo: "acme/other", Name: "other", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := h.st.CreateTicket(h.ctx, domain.Ticket{ProjectID: other.ID, Kind: domain.KindTicket, Title: "x", Status: domain.StatusBacklog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{foreign.ID, 9999} {
+		_, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hi", TicketID: id}})
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("ticket %d: err = %v, want ErrInvalid", id, err)
+		}
+	}
+	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 0 {
+		t.Fatalf("a refused message left %d conversations", len(cs))
 	}
 }

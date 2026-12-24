@@ -158,6 +158,14 @@ _Avoid_: model chips, model selector, provider selector, agent pickers
 A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything on the board or GitHub itself.
 _Avoid_: assistant, chatbot, supervisor
 
+**Manager panel**:
+The place where the user talks to the Manager, opened over or beside whatever screen they are on, so that screen stays where it was.
+_Avoid_: Manager tab, Manager page, Manager screen, chat window
+
+**Open ticket**:
+The ticket on screen when the user sends the Manager a message; the message carries it, so "this ticket" means that one.
+_Avoid_: current ticket, active ticket, context
+
 **Ticket draft**:
 A ticket the Manager proposed in a conversation, a title, an idea and its links (to tickets of the project or to other drafts of the conversation), that becomes a ticket only when the user taps Create (to Backlog) or Create & start (to Ready), together with its links; it cannot be edited, only redone by the Manager.
 _Avoid_: suggestion, proposal, pending ticket

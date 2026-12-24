@@ -106,6 +106,15 @@ describe('sending', () => {
     expect(requests[2].m.key).toBe(a.key);
   });
 
+  it('retries with the ticket that was open when the message was written, also after a reload', async () => {
+    open().add(1, chat, 'why did this fail?', 12);
+    expect(requests[0].m.ticketId).toBe(12);
+    await requests[0].fail(new ApiError(503, 'the app is about to restart'));
+    const b = open();
+    b.retry(b.items[0].key);
+    expect(requests[1].m.ticketId).toBe(12);
+  });
+
   it('does not retry a message whose run ended', async () => {
     const b = open();
     const m = b.add(1, run, 'late');

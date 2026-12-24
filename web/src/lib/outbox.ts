@@ -33,6 +33,8 @@ export interface Unsent {
   projectId: number;
   to: Target;
   text: string;
+  /** The ticket that was open when a message to the Manager was written. */
+  ticketId?: number;
   /** When it was sent or last retried (ms); messages go out in this order. */
   at: number;
   state: UnsentState;
@@ -122,8 +124,8 @@ export class Outbox {
   }
 
   /** Queues a message and sends it as soon as those before it to the same place are answered. */
-  add(projectId: number, to: Target, text: string): Unsent {
-    const m: Unsent = { key: newKey(), projectId, to, text, at: this.#next(), state: 'waiting' };
+  add(projectId: number, to: Target, text: string, ticketId?: number): Unsent {
+    const m: Unsent = { key: newKey(), projectId, to, text, ticketId, at: this.#next(), state: 'waiting' };
     this.#set([...this.items, m]);
     this.#save(m);
     this.#pump(placeOf(to));

@@ -14,7 +14,7 @@ import (
 	"github.com/s1n7ax/sprintmind/internal/orchestrator"
 )
 
-// conversationView is one Manager conversation in the Manager screen's list.
+// conversationView is one Manager conversation in the Manager panel's list.
 type conversationView struct {
 	domain.Ticket
 	// Answering is set while a reply is running.
@@ -24,10 +24,10 @@ type conversationView struct {
 	HoldsNotice bool `json:"holdsNotice"`
 	// LastMessageAt is when its last message was sent: the newest message
 	// of the user or reply of the Manager, or its creation without one. Only
-	// the Manager screen's list sets it.
+	// the Manager panel's list sets it.
 	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
 	// Key is what the device that opened the conversation called it before
-	// it existed. Only the Manager screen's list sets it.
+	// it existed. Only the Manager panel's list sets it.
 	Key string `json:"key,omitempty"`
 }
 
@@ -151,17 +151,14 @@ func (s *Server) askManager(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in struct {
-		Text string `json:"text"`
-		Key  string `json:"key"`
-	}
+	var in orchestrator.ManagerMessage
 	if err := decode(r, &in); err != nil {
 		return err
 	}
 	if strings.TrimSpace(in.Text) == "" {
 		return badRequest("empty message")
 	}
-	if err := s.Orch.Ask(r.Context(), id, in.Text, in.Key); err != nil {
+	if err := s.Orch.Ask(r.Context(), id, in); err != nil {
 		return err
 	}
 	return ok(w, map[string]bool{"sent": true})

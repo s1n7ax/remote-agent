@@ -103,7 +103,7 @@ func TestManagerRunGetsTheAgentConfig(t *testing.T) {
 	if _, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "a"}, "token-a"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "hello", Agent: domain.AgentClaude}); err != nil {
+	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hello"}, Agent: domain.AgentClaude}); err != nil {
 		t.Fatal(err)
 	}
 	r := h.nextRun()

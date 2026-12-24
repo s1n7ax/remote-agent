@@ -33,7 +33,8 @@
   @media (min-width: 900px) {
     .fab {
       bottom: 24px;
-      right: 24px;
+      right: calc(24px + var(--manager-w, 0px));
+      transition: right 0.18s ease-out;
     }
   }
 </style>

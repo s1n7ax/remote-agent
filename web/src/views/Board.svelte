@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import NewTicketButton from '../components/NewTicketButton.svelte';
   import TicketCard from '../components/TicketCard.svelte';
   import { app } from '../lib/app.svelte';
+  import { boardPosition, rememberBoard, type BoardPosition } from '../lib/boardPosition';
   import { liveBoard } from '../lib/liveBoard.svelte';
   import { href } from '../lib/router.svelte';
   import { BOARD_STATUSES, STATUS_LABEL, type Board, type Project, type Status } from '../lib/types';
@@ -14,7 +15,14 @@
     (b) => {
       const opened = shownFor !== b.projectId;
       shownFor = b.projectId;
-      if (showStarted(b, opened ? 'instant' : 'smooth') || !opened) return;
+      if (!opened) {
+        showStarted(b, 'smooth');
+        return;
+      }
+      const at = boardPosition(b.projectId);
+      if (at) void tick().then(() => restore(at));
+      else restored = b.projectId;
+      if (showStarted(b, 'instant') || at) return;
       const first = BOARD_STATUSES.find((s) => b.columns[s]?.length) ?? BOARD_STATUSES[0];
       requestAnimationFrame(() => show(first, 'instant'));
     },
@@ -25,6 +33,22 @@
   let tabsEl = $state<HTMLElement>();
   // The project whose first column with tickets was scrolled into view.
   let shownFor: number | undefined;
+  // The project whose position is back in place; until then a scroll is not the user's.
+  let restored: number | undefined;
+  const listOf = (s: Status) => scroller?.querySelector<HTMLElement>(`[data-status="${s}"] .list`);
+
+  function remember() {
+    if (!scroller || restored !== project.id) return;
+    const y = Object.fromEntries(BOARD_STATUSES.map((s) => [s, listOf(s)?.scrollTop ?? 0]));
+    rememberBoard(project.id, { x: scroller.scrollLeft, y });
+  }
+
+  function restore(at: BoardPosition) {
+    scroller?.scrollTo({ left: at.x, behavior: 'instant' });
+    for (const s of BOARD_STATUSES) listOf(s)?.scrollTo({ top: at.y[s] ?? 0, behavior: 'instant' });
+    restored = project.id;
+    onscroll();
+  }
 
   // How long the board follows a ticket just started from Ready to its next column.
   const FOLLOW_MS = 10_000;
@@ -67,6 +91,7 @@
 
   function onscroll() {
     if (!scroller) return;
+    remember();
     const cols = [...scroller.querySelectorAll<HTMLElement>('[data-status]')];
     const x = scroller.scrollLeft + scroller.clientWidth * 0.35;
     let best = cols[0];
@@ -105,7 +130,7 @@
         {@const list = board?.columns[s] ?? []}
         <section class="col" data-status={s} style:--lamp="var(--lamp-{s})" aria-label={STATUS_LABEL[s]}>
           <header><span class="lamp"></span><h2>{STATUS_LABEL[s]}</h2><span class="muted small">{list.length}</span></header>
-          <div class="list">
+          <div class="list" onscroll={remember}>
             {#each list as t (t.id)}
               <TicketCard {t} />
             {:else}
@@ -192,7 +217,7 @@
   }
   .col {
     flex: none;
-    width: calc(100vw - 48px);
+    width: calc(100% - 16px);
     max-width: 420px;
     scroll-snap-align: start;
     display: flex;

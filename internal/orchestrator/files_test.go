@@ -66,7 +66,7 @@ func TestManagerSeesTicketFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{Text: "which screenshot is broken on #1?"})
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "which screenshot is broken on #1?"}})
 	if err != nil {
 		t.Fatal(err)
 	}

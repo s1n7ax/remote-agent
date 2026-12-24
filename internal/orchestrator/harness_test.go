@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -440,8 +439,8 @@ type testSession struct {
 	mu         sync.Mutex
 	ch         chan agent.Event
 	ended      bool
-	sent       []string
-	sentData   []json.RawMessage
+	sent       []string // what the agent got
+	last       agent.Message
 	interrupts int
 	stuck      bool      // Stop does not end it
 	cmd        *exec.Cmd // a real process, for pause/resume
@@ -474,14 +473,14 @@ func (s *testSession) Finish(ev agent.Event) {
 	}
 }
 
-func (s *testSession) Send(_ context.Context, text string, data json.RawMessage) error {
+func (s *testSession) Send(_ context.Context, m agent.Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
 		return agent.ErrEnded
 	}
-	s.sent = append(s.sent, text)
-	s.sentData = append(s.sentData, data)
+	s.sent = append(s.sent, m.Prompt())
+	s.last = m
 	return nil
 }
 
