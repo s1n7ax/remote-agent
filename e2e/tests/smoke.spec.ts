@@ -1831,6 +1831,34 @@ test.describe('the Manager panel', () => {
       await expect(follow(page)).toHaveValue('half a mess');
     });
 
+    test('changes the model and the board checks, creates a draft, and deletes one or all conversations', async ({ page }) => {
+      await toggle(page).click();
+      const rows = panel(page).locator('.conv');
+      await expect(rows.first()).toBeVisible();
+      const before = await rows.count();
+      const checks = panel(page).getByRole('checkbox', { name: /Check the board on its own/ });
+      const on = await checks.isChecked();
+      await checks.click();
+      await expect(page.locator('.toast')).toHaveText('Saved');
+      expect(await checks.isChecked()).toBe(!on);
+
+      await rows.filter({ hasText: 'flaky e2e test' }).locator('.open').click();
+      await panel(page).locator('.pickers summary').click();
+      await panel(page).locator('.pickers').getByText('Sonnet').first().click();
+      await expect(panel(page).locator('.pickers summary')).toContainText('Sonnet');
+      const draft = panel(page).getByRole('article', { name: 'Ticket draft' }).filter({ has: page.locator('button.primary:enabled') }).first();
+      await draft.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(panel(page).getByText(/^Created #\d+/).first()).toBeVisible();
+
+      const confirm = page.getByRole('dialog');
+      await panel(page).getByRole('button', { name: 'Delete conversation' }).click();
+      await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect(rows).toHaveCount(before - 1); // back on the list
+      await panel(page).getByRole('button', { name: 'Delete all' }).click();
+      await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect(panel(page).getByText('No conversations yet.')).toBeVisible();
+    });
+
     test('names the open ticket and sends it along', async ({ page }) => {
       await toggle(page).click();
       await expect(ask(page)).toBeVisible();

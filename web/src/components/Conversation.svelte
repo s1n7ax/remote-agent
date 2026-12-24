@@ -110,11 +110,12 @@
     const v = await app.attempt(() => api.manager(project.id));
     const c = v?.conversations?.find((x) => x.key === key);
     if (c) outbox.adopt(key, c.id);
-    else leave();
+    // Unless the user moved on meanwhile.
+    else if (managerPanel.shown(project.id).conversationKey === key) leave();
   }
 
   function leave() {
-    managerPanel.show(project.id);
+    managerPanel.pick(project.id);
   }
 
   onMount(() => {
@@ -128,11 +129,8 @@
         return;
       }
       if (ev.type === 'conversation') {
-        if (!ev.data) {
-          leave();
-          return;
-        }
-        if (conv) Object.assign(conv, ev.data);
+        // No data: it was deleted, and the outbox takes it off the panel.
+        if (ev.data && conv) Object.assign(conv, ev.data);
         return;
       }
       if (ev.type !== 'run_event' || events.some((x) => x.id === ev.data.id)) return;
@@ -262,8 +260,7 @@
   <DeleteConversationsSheet
     bind:open={deleting}
     projectId={project.id}
-    conversations={[conv]}
-    ondeleted={leave} />
+    conversations={[conv]} />
 {/if}
 
 <style>

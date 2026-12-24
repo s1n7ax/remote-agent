@@ -89,7 +89,7 @@
     managerPanel.texts[place] = '';
     const conversationKey = newKey();
     outbox.send(project.id, { kind: 'new', conversationKey, ...pick }, t, ticket?.id);
-    managerPanel.show(project.id, { conversationKey });
+    managerPanel.pick(project.id, { conversationKey });
   }
 
   async function setChecks(p: { managerChecks?: boolean; managerCheckHours?: number }) {
@@ -136,7 +136,7 @@
     </div>
     {#each unopened as c (c.key)}
       <div class="panel conv">
-        <button class="open" type="button" onclick={() => managerPanel.show(project.id, { conversationKey: c.key })}>
+        <button class="open" type="button" onclick={() => managerPanel.pick(project.id, { conversationKey: c.key })}>
           <span class="title"><strong>{c.title}</strong></span>
           {#if c.failed}<span class="unsent small">Message not sent</span>{:else}<span class="muted small">Sending…</span>{/if}
         </button>
@@ -146,7 +146,7 @@
       <h3 class="day muted small">{g.day}</h3>
       {#each g.conversations as c (c.id)}
         <div class="panel conv">
-          <button class="open" type="button" onclick={() => managerPanel.show(project.id, { conversationId: c.id })}>
+          <button class="open" type="button" onclick={() => managerPanel.pick(project.id, { conversationId: c.id })}>
             <span class="title">
               {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
               <strong>{c.title}</strong>

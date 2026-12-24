@@ -69,9 +69,14 @@ class ManagerPanel {
     return this.#shown[projectId] ?? {};
   }
 
-  /** Opens the panel on a conversation of the project, or on its list. */
-  show(projectId: number, { conversationId, conversationKey }: Shown = {}): void {
+  /** Moves the project's panel to a conversation, or to its list; a closed panel stays closed. */
+  pick(projectId: number, { conversationId, conversationKey }: Shown = {}): void {
     this.#setShown({ ...this.#shown, [projectId]: { conversationId, conversationKey } });
+  }
+
+  /** Opens the panel on a conversation of the project, or on its list. */
+  show(projectId: number, shown?: Shown): void {
+    this.pick(projectId, shown);
     if (!this.open) this.set(true);
   }
 

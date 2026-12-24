@@ -117,6 +117,12 @@
       opacity: 0.4;
     }
   }
+  /* The page under the sheet stays where it was. */
+  @media (max-width: 899.98px) {
+    :global(:root:has(.manager-panel)) {
+      overflow: hidden;
+    }
+  }
   /* Computers: a full-height sidebar; the page makes room for it. */
   :global(:root:has(.manager-panel)) {
     --manager-w: clamp(340px, 30vw, 440px);
