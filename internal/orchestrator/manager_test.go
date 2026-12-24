@@ -117,7 +117,7 @@ func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 	}
 
 	// The next message continues the conversation with what was said.
-	if err := h.o.Ask(h.ctx, c.ID, "and which one is oldest?"); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, "and which one is oldest?", ""); err != nil {
 		t.Fatal(err)
 	}
 	r2 := h.nextRun()
@@ -127,7 +127,7 @@ func TestManagerAnswersOnTopOfTheRunLimit(t *testing.T) {
 		}
 	}
 	// A message during the reply goes into it.
-	if err := h.o.Ask(h.ctx, c.ID, "also the newest"); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, "also the newest", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := r2.Sess.sent; len(got) != 1 || got[0] != "also the newest" {
@@ -193,7 +193,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 		t.Fatalf("conversations = %d, %v", len(cs), err)
 	}
 
-	if err := h.o.Ask(h.ctx, first.ID, "go on"); err != nil {
+	if err := h.o.Ask(h.ctx, first.ID, "go on", ""); err != nil {
 		t.Fatal(err)
 	}
 	r3 := h.nextRun()
@@ -215,7 +215,7 @@ func TestManagerConversationsResumeAndDelete(t *testing.T) {
 	if cs, _ := h.st.Conversations(h.ctx, h.project.ID, domain.StageManager); len(cs) != 1 || cs[0].ID != second.ID {
 		t.Fatalf("conversations after delete = %+v", cs)
 	}
-	if err := h.o.Ask(h.ctx, first.ID, "still there?"); !errors.Is(err, store.ErrNotFound) {
+	if err := h.o.Ask(h.ctx, first.ID, "still there?", ""); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("ask a deleted conversation: err = %v", err)
 	}
 }
@@ -386,7 +386,7 @@ func TestManagerSaysWhenAccountsAreLimited(t *testing.T) {
 	// Once an account is free the conversation continues.
 	acc.ExhaustedTill = nil
 	_ = h.st.UpdateAccount(h.ctx, acc)
-	if err := h.o.Ask(h.ctx, c.ID, "now?"); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, "now?", ""); err != nil {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
@@ -474,7 +474,7 @@ func TestBoardChecks(t *testing.T) {
 	h.waitInactive(r.Info.TicketID)
 
 	// The notice conversation takes a follow-up question with the notice in it.
-	if err := h.o.Ask(h.ctx, cs[0].ID, "why did it fail?"); err != nil {
+	if err := h.o.Ask(h.ctx, cs[0].ID, "why did it fail?", ""); err != nil {
 		t.Fatal(err)
 	}
 	fr := h.nextRun()

@@ -141,6 +141,44 @@ func (s *Store) LatestTicketEvents(ctx context.Context, ticketID int64, limit in
 	return scanEvents(rows)
 }
 
+// HasMessage reports whether the ticket (or conversation) has the user's
+// message with key in the log of one of its runs.
+func (s *Store) HasMessage(ctx context.Context, ticketID int64, key string) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM run_events e JOIN runs r ON r.id = e.run_id
+		WHERE r.ticket_id = ? AND CASE WHEN e.kind = ? THEN json_extract(e.data, '$.key') END = ?)`,
+		ticketID, domain.EventUser, key).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("find message: %w", err)
+	}
+	return has, nil
+}
+
+// ConversationKeys returns the key each of a project's Manager
+// conversations was opened with, by conversation id. One opened without a
+// key has no entry.
+func (s *Store) ConversationKeys(ctx context.Context, projectID int64) (map[int64]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, key FROM (SELECT t.id AS id, (
+		SELECT json_extract(e.data, '$.conversation') FROM run_events e JOIN runs r ON r.id = e.run_id
+		WHERE r.ticket_id = t.id AND e.kind = ? ORDER BY e.id LIMIT 1) AS key
+		FROM tickets t WHERE t.kind = ? AND t.project_id = ? AND t.stage = ?) WHERE key IS NOT NULL`,
+		domain.EventUser, domain.KindManager, projectID, domain.StageManager)
+	if err != nil {
+		return nil, fmt.Errorf("list conversation keys: %w", err)
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var key string
+		if err := rows.Scan(&id, &key); err != nil {
+			return nil, fmt.Errorf("scan conversation key: %w", err)
+		}
+		out[id] = key
+	}
+	return out, rows.Err()
+}
+
 // LogMatches returns the ids of the given tickets with a run log line that
 // contains term (case-insensitive for ASCII letters).
 func (s *Store) LogMatches(ctx context.Context, ticketIDs []int64, term string) (map[int64]bool, error) {

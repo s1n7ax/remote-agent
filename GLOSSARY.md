@@ -178,6 +178,10 @@ _Avoid_: chat, thread, session
 The newest message in a conversation, one the user sent or one the Manager sent (a reply or a Notice); changing the conversation's agent, model or effort is not a message.
 _Avoid_: last activity, last update
 
+**Unsent message**:
+A message the user sent, to the Manager or to a run, that the server has not confirmed: it is on its way or it failed. It is kept only on the device it was written on, a failed one until the user retries, edits or deletes it, and it does not count as a conversation's last message.
+_Avoid_: draft (see Ticket draft), pending message, queued message
+
 **Notice**:
 A problem on the board the Manager found on its own and sent to the user as a push notification, opening in a conversation.
 _Avoid_: alert, warning

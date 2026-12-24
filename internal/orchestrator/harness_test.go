@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -440,6 +441,7 @@ type testSession struct {
 	ch         chan agent.Event
 	ended      bool
 	sent       []string
+	sentData   []json.RawMessage
 	interrupts int
 	stuck      bool      // Stop does not end it
 	cmd        *exec.Cmd // a real process, for pause/resume
@@ -472,13 +474,14 @@ func (s *testSession) Finish(ev agent.Event) {
 	}
 }
 
-func (s *testSession) Send(_ context.Context, text string) error {
+func (s *testSession) Send(_ context.Context, text string, data json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
 		return agent.ErrEnded
 	}
 	s.sent = append(s.sent, text)
+	s.sentData = append(s.sentData, data)
 	return nil
 }
 
@@ -542,13 +545,22 @@ type testRunner struct {
 	mu          sync.Mutex
 	pending     RunInfo
 	withProcess bool
+	fail        error         // the next start fails with it
+	hold        chan struct{} // starts wait until it is closed
 	starts      chan *testRun
 }
 
 func (r *testRunner) Start(ctx context.Context, spec agent.Spec) (agent.Session, error) {
 	r.mu.Lock()
-	info, withProcess := r.pending, r.withProcess
+	info, withProcess, fail, hold := r.pending, r.withProcess, r.fail, r.hold
+	r.fail = nil
 	r.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	if fail != nil {
+		return nil, fail
+	}
 	s := &testSession{ch: make(chan agent.Event, 256)}
 	if withProcess {
 		cmd := exec.Command("sleep", "300")
@@ -561,6 +573,26 @@ func (r *testRunner) Start(ctx context.Context, spec agent.Spec) (agent.Session,
 	}
 	r.starts <- &testRun{Info: info, Spec: spec, Sess: s, Ctx: ctx}
 	return s, nil
+}
+
+func (r *testRunner) failNext(err error) {
+	r.mu.Lock()
+	r.fail = err
+	r.mu.Unlock()
+}
+
+// holdStarts makes every start wait until release is called.
+func (r *testRunner) holdStarts() (release func()) {
+	hold := make(chan struct{})
+	r.mu.Lock()
+	r.hold = hold
+	r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		r.hold = nil
+		r.mu.Unlock()
+		close(hold)
+	}
 }
 
 // ---------------------------------------------------------------- harness

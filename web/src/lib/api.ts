@@ -53,6 +53,8 @@ export class ApiError extends Error {
     message: string,
     /** Where the login token is on the server, when the request was refused for want of a sign-in. */
     readonly loginTokenFile?: string,
+    /** Names the kind of error where the app treats it specially: "run_ended" for a message to a run that is over. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -78,14 +80,16 @@ export const fetchTransport: Transport = async (method, path, body) => {
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     let loginTokenFile: string | undefined;
+    let code: string | undefined;
     try {
-      const j = (await res.json()) as { error?: string; loginTokenFile?: string };
+      const j = (await res.json()) as { error?: string; loginTokenFile?: string; code?: string };
       if (j.error) msg = j.error;
       loginTokenFile = j.loginTokenFile;
+      code = j.code;
     } catch {
       // body is not JSON; keep the status line
     }
-    throw new ApiError(res.status, msg, loginTokenFile);
+    throw new ApiError(res.status, msg, loginTokenFile, code);
   }
   if (res.status === 204) return undefined;
   const text = await res.text();
@@ -179,7 +183,9 @@ export const api = {
   rewindRound: (id: number, round: number) => call<AnswerResult>('POST', `/api/tickets/${id}/rounds/${round}/rewind`),
   /** Completes a fully answered round: its answers lock and the next run starts. */
   submitRound: (id: number, round: number) => call<AnswerResult>('POST', `/api/tickets/${id}/rounds/${round}/submit`),
-  message: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/tickets/${id}/message`, { text }),
+  /** Sends a message to run runId; key is the message's own, so sending it again is safe. */
+  message: (id: number, runId: number, text: string, key: string) =>
+    call<Done<'sent'>>('POST', `/api/tickets/${id}/message`, { runId, text, key }),
   /** Run log in ascending id order, `limit` events after event id `after`. */
   runEvents: (ticketId: number, runId: number, opts: { after?: number; limit?: number } = {}) => {
     const q = new URLSearchParams();
@@ -195,11 +201,11 @@ export const api = {
   manager: (projectId: number) => call<ManagerView>('GET', `/api/projects/${projectId}/manager`),
   startConversation: (projectId: number, c: ConversationInput) => call<Ticket>('POST', `/api/projects/${projectId}/manager`, c),
   conversation: (id: number) => call<ConversationDetail>('GET', `/api/manager/${id}`),
-  patchConversation: (id: number, p: Partial<Omit<ConversationInput, 'text' | 'ticketId'>>) => call<Conversation>('PATCH', `/api/manager/${id}`, p),
+  patchConversation: (id: number, p: Partial<Pick<ConversationInput, 'agent' | 'model' | 'effort'>>) => call<Conversation>('PATCH', `/api/manager/${id}`, p),
   deleteConversation: (id: number, forgetNotice = false) => call<Done<'deleted'>>('DELETE', `/api/manager/${id}${forgetNotice ? '?forgetNotice=true' : ''}`),
   deleteConversations: (projectId: number, ids: number[], forgetNotices: boolean) =>
     call<{ deleted: number }>('POST', `/api/projects/${projectId}/manager/delete`, { ids, forgetNotices }),
-  askManager: (id: number, text: string, ticketId?: number) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text, ticketId }),
+  askManager: (id: number, m: { text: string; key: string; ticketId?: number }) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, m),
   stopManager: (id: number) => call<Done<'stopped'>>('POST', `/api/manager/${id}/stop`),
   /** Creates the draft's ticket, in Ready when start is set and in Backlog otherwise; again returns the same ticket. */
   createFromDraft: (id: number, draftId: number, start: boolean) =>

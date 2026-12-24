@@ -142,7 +142,7 @@ func TestEditRacesRunStart(t *testing.T) {
 	if _, err := h.o.PatchTicket(h.ctx, tk.ID, TicketPatch{Title: ptr("New title"), Idea: ptr("New idea")}); err != nil {
 		t.Fatal(err)
 	}
-	started, err := h.o.startRun(h.ctx, stale, "", false)
+	started, err := h.o.startRun(h.ctx, stale, userMessage{}, false)
 	if err != nil || !started {
 		t.Fatalf("startRun = %v, %v", started, err)
 	}

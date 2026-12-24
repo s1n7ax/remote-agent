@@ -231,8 +231,12 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(ideaBox).not.toContainText('**');
   await expect(ideaBox).not.toContainText('```');
   await page.getByRole('button', { name: 'Create & start' }).click();
-  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/log`));
+  await expect(page.getByText('Ticket created and started')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/board$`));
+  await page.locator('.col').getByRole('link', { name: /greeting/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/`));
   const id = Number(/\/t\/(\d+)\//.exec(page.url())![1]);
+  await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Log/ }).click();
   expect((await ticket(request, id)).issue).toBeGreaterThan(0);
   expect((await ticket(request, id)).idea).toBe(idea); // created with exactly the typed text
 
@@ -597,6 +601,109 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
   await request.delete(`/api/projects/${project.id}`, { headers });
 });
 
+// The phone shows one column at a time; the desktop window is too narrow for all seven.
+for (const [device, viewport] of [
+  ['a phone', { width: 390, height: 800 }],
+  ['a narrow desktop window', { width: 1000, height: 700 }],
+] as const) {
+  test(`on ${device}, creating a ticket never leaves the board or the backlog`, async ({ page, request }) => {
+    await page.setViewportSize(viewport);
+    const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();
+    // The fake run is over in a moment, so the test says which column holds the newest ticket.
+    let column = 'ready';
+    await page.route(`**/api/projects/${project.id}/board`, async (route) => {
+      const board = await (await request.get(`/api/projects/${project.id}/board`, { headers })).json();
+      const started = Object.entries(board.columns as Record<string, { id: number }[]>)
+        .filter(([status]) => status !== 'backlog')
+        .flatMap(([, tickets]) => tickets)
+        .sort((a, b) => b.id - a.id);
+      for (const status of Object.keys(board.columns)) if (status !== 'backlog') board.columns[status] = [];
+      board.columns[column] = started.slice(0, 1);
+      board.columns.done = [...(board.columns.done ?? []), ...started.slice(1)];
+      await route.fulfill({ json: board });
+    });
+    const moveTo = async (status: string) => {
+      column = status;
+      // Any change in the project makes the board load again.
+      await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea: 'Something else', agent: 'fake' } });
+      await expect(page.locator(`.col[data-status="${status}"] [data-ticket]`)).toHaveCount(1);
+    };
+    const sheet = page.getByRole('dialog', { name: 'New ticket' });
+    const create = async (idea: string, button: string) => {
+      await page.getByRole('button', { name: 'New ticket' }).click();
+      await sheet.getByRole('textbox', { name: 'Rough idea' }).fill(idea);
+      await sheet.getByRole('button', { name: button, exact: true }).click();
+    };
+    const card = (idea: string) => page.getByRole('link', { name: new RegExp(idea) });
+    const columns = page.locator('.columns');
+    const scrollLeft = () => columns.evaluate((el) => el.scrollLeft);
+    const showLastColumn = async () => {
+      await columns.evaluate((el) => el.scrollTo({ left: el.scrollWidth, behavior: 'instant' }));
+      await expect(page.getByRole('region', { name: 'Failed' })).toBeInViewport({ ratio: 0.5 });
+    };
+    const onBoard = new RegExp(`#/p/${project.id}/board$`);
+    const onBacklog = new RegExp(`#/p/${project.id}/backlog$`);
+
+    await page.goto(`/#/login?token=${token}`);
+    await page.goto(`/#/p/${project.id}/board`);
+    await expect(page.locator('.col').getByText('Loading…')).toHaveCount(0);
+
+    // Create on the board: a message, and nothing moves.
+    await showLastColumn();
+    const before = await scrollLeft();
+    await create('Water the plants', 'Create');
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText('Ticket created in backlog')).toBeVisible();
+    await expect(page).toHaveURL(onBoard);
+    expect(await scrollLeft()).toBe(before);
+
+    // Create & start on the board: the new card comes into view, and stays there when it moves on.
+    await create('Feed the cat', 'Create & start');
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText('Ticket created and started')).toBeVisible();
+    await expect(page).toHaveURL(onBoard);
+    await expect(card('Feed the cat')).toBeInViewport({ ratio: 1 });
+    await moveTo('in_review'); // far enough from Ready to be out of view, unlike Working on the desktop
+    await expect(card('Feed the cat')).toBeInViewport({ ratio: 1 });
+
+    // Once the user has touched the board, it stays where they left it.
+    column = 'ready';
+    await create('Walk the dog', 'Create & start');
+    await expect(card('Walk the dog')).toBeInViewport({ ratio: 1 });
+    await page.getByRole('heading', { name: 'Ready' }).click();
+    await showLastColumn();
+    const left = await scrollLeft();
+    await moveTo('working');
+    await page.waitForTimeout(500); // longer than a scroll takes to begin
+    expect(await scrollLeft()).toBe(left);
+
+    // Creating fails: the form keeps its text and nothing moves.
+    const tickets = `**/api/projects/${project.id}/tickets`;
+    await page.route(tickets, (route) => route.fulfill({ status: 500, json: { error: 'GitHub is down' } }));
+    await create('Mow the lawn', 'Create & start');
+    await expect(page.getByText('GitHub is down')).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'Rough idea' })).toHaveText('Mow the lawn');
+    await expect(page).toHaveURL(onBoard);
+    await page.unroute(tickets);
+
+    // Create on the Backlog tab stays there, with the ticket in the list.
+    await page.goto(`/#/p/${project.id}/backlog`);
+    await create('Sweep the floor', 'Create');
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText('Ticket created in backlog')).toBeVisible();
+    await expect(card('Sweep the floor')).toBeVisible();
+    await expect(page).toHaveURL(onBacklog);
+
+    // Create & start there opens the board on the new card, even with other columns before it.
+    column = 'failed';
+    await create('Paint the fence', 'Create & start');
+    await expect(page.getByText('Ticket created and started')).toBeVisible();
+    await expect(page).toHaveURL(onBoard);
+    await expect(card('Paint the fence')).toBeInViewport({ ratio: 1 });
+    await request.delete(`/api/projects/${project.id}`, { headers });
+  });
+}
+
 // A rename on GitHub, which sends the old name on to the new one: tickets
 // carry on, and the project takes the new name on the page that is open.
 test('a project follows its repository to a new name', async ({ page, request }) => {
@@ -865,6 +972,224 @@ test('a Manager draft is created with Create or Create & start', async ({ page, 
   const again = await (await request.post(`/api/manager/${conv.id}/drafts/${drafts[1].id}/create`, { headers, data: { start: false } })).json();
   expect(again.ticketId).toBe(startedId);
   expect((await ticket(request, startedId)).status).not.toBe('backlog');
+});
+
+test.describe('messages show as sent at once', () => {
+  const bubble = (page: Page, text: string) => page.locator('.user, .unsent').filter({ hasText: text });
+  const box = (page: Page) => page.getByRole('textbox', { name: 'Message the Manager' });
+  const idle = (page: Page) => expect(page.getByLabel('The Manager is answering')).toHaveCount(0, { timeout: 30_000 });
+  const CLOCK = /\d\d?:\d\d/;
+
+  async function demo(request: APIRequestContext) {
+    const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+    const known = projects.find((p) => p.repo === 'e2e/demo');
+    return known ?? ((await (await request.post('/api/projects', { headers, data: { repo: 'e2e/demo' } })).json()) as { id: number });
+  }
+
+  async function conversation(request: APIRequestContext, projectId: number, text: string) {
+    return (await (await request.post(`/api/projects/${projectId}/manager`, { headers, data: { text } })).json()) as { id: number };
+  }
+
+  /** The texts of the user's messages the server has in a conversation. */
+  async function logged(request: APIRequestContext, id: number) {
+    const { events } = (await (await request.get(`/api/manager/${id}`, { headers })).json()) as { events: { kind: string; text: string }[] };
+    return events.filter((e) => e.kind === 'user').map((e) => e.text);
+  }
+
+  async function conversations(request: APIRequestContext, projectId: number, title: string) {
+    const v = (await (await request.get(`/api/projects/${projectId}/manager`, { headers })).json()) as { conversations: { id: number; title: string }[] };
+    return v.conversations.filter((c) => c.title === title);
+  }
+
+  /** Holds the requests to a URL back until the returned function is called. */
+  async function hold(page: Page, url: RegExp) {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(url, async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.fallback();
+    });
+    return release;
+  }
+
+  test.beforeEach(async ({ page, request }) => {
+    const project = await demo(request);
+    await page.goto(`/#/login?token=${token}`);
+    await page.goto(`/#/p/${project.id}/manager`);
+    await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
+  });
+
+  test('a new conversation opens at once and keeps its screen when it gets its address', async ({ page, request }) => {
+    const project = await demo(request);
+    const release = await hold(page, /\/api\/projects\/\d+\/manager$/);
+    await page.goto(`/#/p/${project.id}/manager`);
+    await page.getByRole('textbox', { name: 'Ask the Manager' }).fill('Opens at once');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(page).toHaveURL(/\/manager\/new-[0-9a-f]+$/);
+    await expect(bubble(page, 'Opens at once')).toContainText('Sending…');
+    await box(page).fill('typed meanwhile');
+    await box(page).evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true));
+
+    release();
+    await expect(page).toHaveURL(/\/manager\/\d+$/);
+    await expect(bubble(page, 'Opens at once')).toHaveCount(1);
+    await expect(bubble(page, 'Opens at once')).toContainText(CLOCK);
+    await expect(box(page)).toHaveValue('typed meanwhile');
+    expect(await box(page).evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true); // not remounted
+    expect(await conversations(request, project.id, 'Opens at once')).toHaveLength(1);
+    await page.goBack();
+    await expect(page.getByRole('textbox', { name: 'Ask the Manager' })).toBeVisible();
+  });
+
+  test('follow-ups leave the box at once and arrive in order', async ({ page, request }) => {
+    const project = await demo(request);
+    const conv = await conversation(request, project.id, 'Order please');
+    await page.goto(`/#/p/${project.id}/manager/${conv.id}`);
+    await idle(page);
+    const release = await hold(page, /\/messages$/);
+    for (const text of ['first one', 'second one']) {
+      await box(page).fill(text);
+      await page.getByRole('button', { name: 'Send' }).click();
+      await expect(box(page)).toHaveValue('');
+      await expect(bubble(page, text)).toContainText('Sending…');
+    }
+    release();
+    for (const text of ['first one', 'second one']) {
+      await expect(bubble(page, text)).toContainText(CLOCK);
+      await expect(bubble(page, text)).toHaveCount(1);
+    }
+    expect(await logged(request, conv.id)).toEqual(['Order please', 'first one', 'second one']);
+  });
+
+  test('a failed message says why, survives a reload, and is sent once by Retry', async ({ page, request }) => {
+    const project = await demo(request);
+    const conv = await conversation(request, project.id, 'Fail please');
+    await page.goto(`/#/p/${project.id}/manager/${conv.id}`);
+    await idle(page);
+
+    // The server gets the message, but its answer is lost.
+    let posts = 0;
+    await page.route(/\/api\/events$/, (route) => route.abort()); // no live log either
+    await page.reload();
+    await idle(page);
+    await page.route(/\/messages$/, async (route) => {
+      posts++;
+      await route.fetch();
+      await route.abort();
+    });
+    await box(page).fill('answer lost');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const lost = bubble(page, 'answer lost');
+    await expect(lost.getByRole('alert')).toContainText('Could not reach the server');
+    await expect(lost.getByRole('button')).toHaveText(['Retry', 'Edit', 'Delete']);
+    await page.unroute(/\/messages$/);
+    await lost.getByRole('button', { name: 'Retry' }).click();
+    await expect(lost).toContainText(CLOCK);
+    await expect(lost).toHaveCount(1);
+    expect(await logged(request, conv.id)).toEqual(['Fail please', 'answer lost']);
+    expect(posts).toBe(1);
+    await page.unroute(/\/api\/events$/);
+
+    // The server refuses the next one; the one after it is still sent.
+    await page.reload();
+    await idle(page);
+    await page.route(/\/messages$/, async (route) => {
+      if (route.request().postDataJSON().text !== 'refused') return route.fallback();
+      await route.fulfill({ status: 503, json: { error: 'the app is about to restart' } });
+    });
+    for (const text of ['refused', 'goes through']) {
+      await box(page).fill(text);
+      await page.getByRole('button', { name: 'Send' }).click();
+    }
+    const refused = bubble(page, 'refused');
+    await expect(refused.getByRole('alert')).toHaveText('Not sent: the app is about to restart');
+    await expect(bubble(page, 'goes through')).toContainText(CLOCK);
+    posts = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/messages')) posts++;
+    });
+    await page.reload();
+    await expect(refused.getByRole('alert')).toHaveText('Not sent: the app is about to restart');
+    await idle(page);
+    expect(posts).toBe(0); // never on its own
+
+    // The list marks the conversation; Edit and Delete take the bubble away.
+    await page.goto(`/#/p/${project.id}/manager`);
+    const row = page.locator('.conv').filter({ hasText: 'Fail please' });
+    await expect(row).toContainText('Message not sent');
+    await row.getByRole('link').click();
+    await box(page).fill('already typed');
+    await refused.getByRole('button', { name: 'Edit' }).click();
+    await expect(refused).toHaveCount(0);
+    await expect(box(page)).toHaveValue('refused\n\nalready typed');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(bubble(page, 'already typed')).toContainText(CLOCK);
+    await box(page).fill('refused');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const again = page.locator('.unsent.failed');
+    await again.getByRole('button', { name: 'Delete' }).click();
+    await expect(again).toHaveCount(0);
+  });
+
+  test('a message that fails while another screen is open gives a notice that opens it', async ({ page, request }) => {
+    const project = await demo(request);
+    let fail = () => {};
+    const held = new Promise<void>((r) => (fail = r));
+    await page.route(/\/api\/projects\/\d+\/manager$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await held;
+      await route.fulfill({ status: 500, json: { error: 'start fake: no such program' } });
+    });
+    await page.goto(`/#/p/${project.id}/manager`);
+    await page.getByRole('textbox', { name: 'Ask the Manager' }).fill('Fails elsewhere');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(bubble(page, 'Fails elsewhere')).toContainText('Sending…');
+    await page.goto(`/#/p/${project.id}/board`);
+    await expect(page).toHaveURL(/\/board$/);
+    fail();
+    await expect(page.locator('.toast')).toContainText('Message not sent: start fake: no such program');
+    await page.locator('.toast').getByRole('button', { name: 'Open' }).click();
+    const failed = bubble(page, 'Fails elsewhere');
+    await expect(failed.getByRole('alert')).toBeVisible();
+    await page.goto(`/#/p/${project.id}/manager`);
+    await expect(page.locator('.conv').filter({ hasText: 'Fails elsewhere' })).toContainText('Message not sent');
+
+    // Retry, also after a reload, opens the conversation.
+    await page.unroute(/\/api\/projects\/\d+\/manager$/);
+    await page.locator('.conv').filter({ hasText: 'Fails elsewhere' }).getByRole('link').click();
+    await page.reload();
+    await failed.getByRole('button', { name: 'Retry' }).click();
+    await expect(page).toHaveURL(/\/manager\/\d+$/);
+    await expect(failed).toContainText(CLOCK);
+    await expect(failed).toHaveCount(1);
+  });
+
+  test('in the Log tab a message shows at once, and one to an ended run cannot be retried', async ({ page, request }) => {
+    const project = await demo(request);
+    const made = (await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea: 'Talk to the agent', start: true } })).json()) as { id: number };
+    const detail = async () => (await (await request.get(`/api/tickets/${made.id}`, { headers })).json()) as { runs: { id: number; status: string }[] | null };
+    await expect.poll(async () => (await detail()).runs?.[0]?.status, { timeout: 30_000 }).toBe('succeeded');
+    // The page still believes the run is going, as in the moment before it hears.
+    await page.route(new RegExp(`/api/tickets/${made.id}$`), async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+      json.runs[0].status = 'running';
+      await route.fulfill({ response: res, json });
+    });
+    const release = await hold(page, /\/message$/);
+    await page.goto(`/#/p/${project.id}/t/${made.id}/log`);
+    const field = page.getByRole('textbox', { name: 'Message the agent' });
+    await field.fill('too late');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(field).toHaveValue('');
+    const late = bubble(page, 'too late');
+    await expect(late).toContainText('Sending…');
+    release();
+    await expect(late.getByRole('alert')).toContainText('this run has ended');
+    await expect(late.getByRole('button')).toHaveText(['Copy', 'Delete']);
+    await late.getByRole('button', { name: 'Delete' }).click();
+    await expect(late).toHaveCount(0);
+  });
 });
 
 test('selected text is read aloud with Alt+O or the tap control', async ({ page, request }) => {

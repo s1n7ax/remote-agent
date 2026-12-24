@@ -36,23 +36,63 @@ type NewConversation struct {
 	Agent  domain.AgentKind `json:"agent"`
 	Model  string           `json:"model"`
 	Effort string           `json:"effort"`
+	// Key makes a retry of the message safe; see userMessage.
+	Key string `json:"key"`
+	// ConversationKey names the conversation before it exists: a retry, or
+	// a second message sent meanwhile, goes to the one already opened.
+	ConversationKey string `json:"conversationKey"`
 }
 
 // StartConversation opens a Manager conversation on the project with its
-// first message.
+// first message. When the conversation with in.ConversationKey is already
+// open, the message goes to it instead.
 func (o *Orchestrator) StartConversation(ctx context.Context, projectID int64, in NewConversation) (domain.Ticket, error) {
 	if strings.TrimSpace(in.Text) == "" {
 		return domain.Ticket{}, invalid("the message is empty")
+	}
+	if err := checkKeys(in.Key, in.ConversationKey); err != nil {
+		return domain.Ticket{}, err
 	}
 	p, err := o.st.Project(ctx, projectID)
 	if err != nil {
 		return domain.Ticket{}, err
 	}
+	// A device that gave up waiting must not leave a half-opened one.
+	ctx = context.WithoutCancel(ctx)
+	if in.ConversationKey != "" {
+		defer o.enter(fmt.Sprintf("project/%d/%s", projectID, in.ConversationKey))()
+		keys, err := o.st.ConversationKeys(ctx, projectID)
+		if err != nil {
+			return domain.Ticket{}, err
+		}
+		for id, key := range keys {
+			if key != in.ConversationKey {
+				continue
+			}
+			if err := o.Ask(ctx, id, in.Text, in.Key); err != nil {
+				return domain.Ticket{}, err
+			}
+			return o.st.Ticket(ctx, id)
+		}
+	}
 	t, err := o.newConversation(ctx, p, titleFrom(in.Text), domain.StageManager, "", in.Agent, in.Model, in.Effort)
 	if err != nil {
 		return t, err
 	}
-	if err := o.Ask(ctx, t.ID, in.Text); err != nil {
+	if in.ConversationKey != "" {
+		o.mu.Lock()
+		o.opened[t.ID] = in.ConversationKey
+		o.mu.Unlock()
+		defer func() {
+			o.mu.Lock()
+			delete(o.opened, t.ID)
+			o.mu.Unlock()
+		}()
+	}
+	// Held until a conversation that did not start is deleted, so no other
+	// message starts a reply in it.
+	defer o.enter(ticketPlace(t.ID))()
+	if err := o.ask(ctx, t.ID, userMessage{text: strings.TrimSpace(in.Text), key: in.Key, conversation: in.ConversationKey}); err != nil {
 		// Nothing was said yet: no empty conversation is left behind.
 		if derr := o.st.DeleteTicket(context.WithoutCancel(ctx), t.ID); derr != nil {
 			o.log.Error("delete conversation that did not start", "err", derr)
@@ -81,6 +121,21 @@ func (o *Orchestrator) newConversation(ctx context.Context, p domain.Project, ti
 	return t, nil
 }
 
+// ConversationKeys returns the key each of the project's conversations was
+// opened with, by conversation id; those opened without one are left out.
+func (o *Orchestrator) ConversationKeys(ctx context.Context, projectID int64) (map[int64]string, error) {
+	keys, err := o.st.ConversationKeys(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for id, key := range o.opened {
+		keys[id] = key
+	}
+	return keys, nil
+}
+
 // Conversation returns the Manager conversation id.
 func (o *Orchestrator) Conversation(ctx context.Context, id int64) (domain.Ticket, error) {
 	return o.conversation(ctx, id)
@@ -103,50 +158,68 @@ func (o *Orchestrator) conversation(ctx context.Context, id int64) (domain.Ticke
 
 // Ask sends a message to a Manager conversation: into its reply when one is
 // running, or as a new run that continues the conversation. It never waits
-// for a run slot. When no Claude account or no Pi spend is left, the
-// conversation says so instead of starting.
-func (o *Orchestrator) Ask(ctx context.Context, id int64, text string) error {
+// for a run slot, but messages to one conversation are taken one at a time:
+// one sent while a reply is starting waits for it. A message whose key the
+// conversation already has is not sent again. When no Claude account or no
+// Pi spend is left, the conversation says so instead of starting.
+func (o *Orchestrator) Ask(ctx context.Context, id int64, text, key string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return invalid("the message is empty")
 	}
+	if err := checkKeys(key); err != nil {
+		return err
+	}
+	// A device that gave up waiting must not cut the delivery short.
+	ctx = context.WithoutCancel(ctx)
+	for {
+		leave := o.enter(ticketPlace(id))
+		err := o.ask(ctx, id, userMessage{text: text, key: key})
+		leave()
+		if !errors.Is(err, agent.ErrEnded) {
+			return err
+		}
+		// The reply ended just before the message reached it: once it has
+		// settled, the message starts the next one.
+		if !o.waitStopped(id, time.Now().Add(replyStopTimeout)) {
+			return fmt.Errorf("%w: the last reply is still ending; try again", ErrNotDelivered)
+		}
+	}
+}
+
+// ask is Ask for a caller that has entered the conversation's place. It
+// returns agent.ErrEnded when the reply ended before the message reached it.
+func (o *Orchestrator) ask(ctx context.Context, id int64, m userMessage) error {
 	t, err := o.conversation(ctx, id)
 	if err != nil {
 		return err
 	}
+	if done, err := o.delivered(ctx, id, m.key); err != nil || done {
+		return err
+	}
 	o.mu.Lock()
-	if o.deleting[t.ProjectID] {
-		o.mu.Unlock()
-		return errProjectDeleting
-	}
-	if o.active[id] != nil {
-		o.mu.Unlock()
-		return o.SendMessage(ctx, id, text)
-	}
-	if o.draining {
-		o.mu.Unlock()
-		return ErrDraining
-	}
-	if o.starting[id] {
-		o.mu.Unlock()
-		return fmt.Errorf("%w: the Manager is starting its reply; send this once it is answering", ErrBusy)
-	}
-	o.starting[id] = true
+	deleting, ar, draining := o.deleting[t.ProjectID], o.active[id], o.draining
 	// The reply outlives the request that asked for it.
 	runCtx := o.runCtx
 	o.mu.Unlock()
+	switch {
+	case deleting:
+		return errProjectDeleting
+	case ar != nil:
+		return ar.send(ctx, m)
+	case draining:
+		return ErrDraining
+	}
 	if runCtx == nil {
-		runCtx = context.WithoutCancel(ctx)
+		runCtx = ctx
 	}
-	defer func() {
-		o.mu.Lock()
-		delete(o.starting, id)
-		o.mu.Unlock()
-	}()
 	if blocked := o.managerBlocked(ctx, t); blocked != "" {
-		return o.reportBlocked(ctx, t, text, blocked)
+		return o.reportBlocked(ctx, t, m, blocked)
 	}
-	_, err = o.startRun(runCtx, t, text, false)
+	started, err := o.startRun(runCtx, t, m, false)
+	if err == nil && !started {
+		return fmt.Errorf("%w: the Manager could not start its reply; try again", ErrNotDelivered)
+	}
 	return err
 }
 
@@ -183,7 +256,7 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 // answer it as a run that never started (limited: no account with quota;
 // capped: the spend cap of a Pi run on OpenRouter), so the conversation
 // shows both.
-func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, text, why string) error {
+func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, m userMessage, why string) error {
 	fin := o.now()
 	status := domain.RunLimited
 	if t.Agent == domain.AgentPi && !domain.OnChatGPT(t.Agent, t.Model) {
@@ -197,8 +270,8 @@ func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, text,
 		return err
 	}
 	ar := &activeRun{run: run, ticket: t}
-	if text != "" {
-		o.event(ctx, ar, domain.EventUser, text)
+	if m.text != "" {
+		o.event(ctx, ar, domain.EventUser, m.text, m.logData())
 	}
 	o.event(ctx, ar, domain.EventSystem, why)
 	_, err = o.mutate(ctx, t.ID, func(c *domain.Ticket) { c.StatusNote = why })
@@ -366,14 +439,14 @@ func (o *Orchestrator) managerPrompt(ctx context.Context, ar *activeRun, resumed
 	}
 	system += "\n\n" + personalRules
 	if ar.ticket.Stage == domain.StageCheck || resumed {
-		return ar.ask, system, nil
+		return ar.ask.text, system, nil
 	}
 	history, err := o.transcript(ctx, ar.ticket.ID, ar.run.ID)
 	if err != nil {
 		return "", "", err
 	}
 	if history == "" {
-		return ar.ask, system, nil
+		return ar.ask.text, system, nil
 	}
 	var b strings.Builder
 	b.WriteString("## Our conversation so far\n\n")
@@ -399,7 +472,7 @@ func (o *Orchestrator) managerPrompt(ctx context.Context, ar *activeRun, resumed
 		}
 	}
 	b.WriteString("\n## The user's new message\n\n")
-	b.WriteString(ar.ask)
+	b.WriteString(ar.ask.text)
 	return b.String(), system, nil
 }
 
@@ -954,7 +1027,7 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 		}
 		o.saveCheckState(ctx, p.ID, checkState{Last: now, Fingerprint: fp})
 		if blocked := o.managerBlocked(ctx, c); blocked != "" {
-			if err := o.reportBlocked(ctx, c, "", blocked); err != nil {
+			if err := o.reportBlocked(ctx, c, userMessage{}, blocked); err != nil {
 				return err
 			}
 			if ak := accountKind(c.Agent, c.Model); ak != "" && !o.cfg.FakeAgents {
@@ -970,7 +1043,7 @@ func (o *Orchestrator) runChecks(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, err := o.startRun(ctx, c, prompt, false); err != nil {
+		if _, err := o.startRun(ctx, c, userMessage{text: prompt}, false); err != nil {
 			o.log.Error("start board check", "project", p.ID, "err", err)
 		}
 	}
@@ -1068,12 +1141,16 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 		acc, wait, err := o.pickAccount(ctx, kind)
 		if err == nil && acc != nil && ar.ticket.Stage == domain.StageManager {
 			o.event(ctx, ar, domain.EventSystem, fmt.Sprintf("switching %s account after %s; the reply continues", kind.Label(), why))
+			// Claimed while this run is still active, so a message sent now
+			// waits for the run that continues the reply and goes into it.
+			leave := o.enter(ticketPlace(ar.ticket.ID))
 			ar.followUp = func() {
+				defer leave()
 				if o.Draining() {
 					o.event(ctx, ar, domain.EventSystem, "the app is restarting for a deploy; ask again in a minute")
 					return
 				}
-				if _, err := o.startRun(ctx, ar.ticket, "Your previous reply was cut off by a usage limit. Continue it where it stopped.", false); err != nil {
+				if _, err := o.startRun(ctx, ar.ticket, userMessage{text: "Your previous reply was cut off by a usage limit. Continue it where it stopped."}, false); err != nil {
 					o.log.Error("continue Manager reply", "ticket", ar.ticket.ID, "err", err)
 					o.event(ctx, ar, domain.EventError, "could not continue the reply: "+err.Error())
 				}

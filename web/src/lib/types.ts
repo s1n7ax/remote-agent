@@ -150,6 +150,8 @@ export interface Conversation extends Ticket {
   holdsNotice?: boolean;
   /** When its last message was sent (see the glossary); only the Manager list sets it. */
   lastMessageAt?: string;
+  /** What the device that opened it called it before it existed; only the Manager list sets it. */
+  key?: string;
 }
 
 export interface ManagerView {
@@ -209,6 +211,10 @@ export interface ConversationInput {
   agent: AgentKind;
   model: string;
   effort: string;
+  /** The message's own key: sending it again is safe. */
+  key: string;
+  /** Names the conversation until it has an id: messages with the same one share a conversation. */
+  conversationKey: string;
 }
 
 export type QuestionKind = 'single' | 'multi' | 'text' | 'confirm';
@@ -316,6 +322,14 @@ export interface RunEvent {
   text: string;
   data?: unknown;
   createdAt: string;
+}
+
+/** The data of a user message (domain.MessageData). */
+export interface MessageData {
+  key?: string;
+  conversation?: string;
+  /** The ticket that was open when it was sent to the Manager. */
+  ticket?: number;
 }
 
 /** Which subscription an account logs in to: Claude runs use Claude accounts, Pi runs on the ChatGPT plan use ChatGPT accounts. */

@@ -12,7 +12,7 @@
   const wait = $derived(waitNote(t, now.ms));
 </script>
 
-<a class={['card', { attention }]} href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })}>
+<a class={['card', { attention }]} data-ticket={t.id} href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })}>
   {#if attention}
     <div class="ask">
       <span>Waiting for your answers</span>

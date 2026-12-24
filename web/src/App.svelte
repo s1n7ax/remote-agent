@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Icon from './components/Icon.svelte';
+  import ManagerPanel from './components/ManagerPanel.svelte';
   import MoreSheet, { type NavItem } from './components/MoreSheet.svelte';
   import ProjectSwitcher from './components/ProjectSwitcher.svelte';
   import ReadAloud from './components/ReadAloud.svelte';
@@ -9,11 +10,11 @@
   import WorkingNow from './components/WorkingNow.svelte';
   import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
-  import { href, router, type Route } from './lib/router.svelte';
+  import { managerPanel } from './lib/managerPanel.svelte';
+  import { outbox } from './lib/outbox.svelte';
+  import { href, parse, router, type Route } from './lib/router.svelte';
   import Backlog from './views/Backlog.svelte';
   import Board from './views/Board.svelte';
-  import ManagerPanel from './components/ManagerPanel.svelte';
-  import { managerPanel } from './lib/managerPanel.svelte';
   import Schedules from './views/Schedules.svelte';
   import Settings from './views/Settings.svelte';
   import Ticket from './views/Ticket.svelte';
@@ -66,6 +67,10 @@
     app.load();
   });
 
+  $effect(() => {
+    if (app.state) outbox.start();
+  });
+
   // The project on screen was deleted (here or on another device): go to
   // another project's board, or the empty "add a project" state.
   $effect(() => {
@@ -91,17 +96,33 @@
     window.scrollTo(0, 0);
   });
 
-  // Old Manager links and notifications open the panel over the screen the user was on.
+  // A Manager link (an old one, or a notification's) opens the panel over the
+  // screen the user was on, and gives the address back to that screen.
   let under: Route | undefined;
   $effect(() => {
-    if (route.name === 'manager') {
-      managerPanel.show(route.projectId, route.conversationId);
-      const back = under && (!('projectId' in under) || under.projectId === route.projectId) ? under : undefined;
-      router.go(back ?? { name: 'board', projectId: route.projectId }, true);
-    } else {
+    if (route.name !== 'manager') {
       under = route;
+      return;
     }
+    const { projectId } = route;
+    const back = under && (!('projectId' in under) || under.projectId === projectId) ? under : undefined;
+    router.go(back ?? { name: 'board', projectId }, true);
+    untrack(() => managerPanel.show(projectId, route));
   });
+
+  /** Links that meet the panel: one to a conversation opens there, and any other closes the sheet covering the page. */
+  function onclick(e: MouseEvent) {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as Element).closest('a');
+    if (!a?.hash || a.target === '_blank') return;
+    const to = parse(a.hash);
+    if (to.name === 'manager') {
+      if (to.projectId !== fallback?.id) return; // another project's: its address switches to it
+      managerPanel.show(to.projectId, to);
+    } else if (managerPanel.covers) managerPanel.leaveTo(to);
+    else return;
+    e.preventDefault();
+  }
 
   const nav = $derived(
     fallback
@@ -121,6 +142,8 @@
   // Waiting on you in every project but the one on screen: its board shows its own.
   const elsewhere = $derived(waitingElsewhere(app.state, fallback?.id));
 </script>
+
+<svelte:window {onclick} />
 
 <header class="topbar">
   <button class="switcher" type="button" onclick={() => (switching = true)} aria-haspopup="dialog">
@@ -195,7 +218,7 @@
 
 {#if app.state}<ProjectSwitcher bind:this={switcher} bind:open={switching} current={fallback} />{/if}
 
-{#if app.state && fallback && managerPanel.open}
+{#if app.state && !app.needsLogin && fallback && managerPanel.open}
   <ManagerPanel project={fallback} ticketId={route.name === 'ticket' ? route.ticketId : undefined} />
 {/if}
 

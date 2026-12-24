@@ -144,3 +144,38 @@ func TestCreateFromDraftTakesTheTappedButton(t *testing.T) {
 		}
 	}
 }
+
+// A message to a run that is over is refused with a code the app knows, so
+// it offers no Retry.
+func TestMessageToAnEndedRun(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	o := orchestrator.New(orchestrator.Options{Config: cfg, Store: st, GitHub: issuesOnly{}})
+	p, err := st.CreateProject(ctx, domain.Project{Name: "d", Repo: "a/d", DefaultBranch: "main", Agent: domain.AgentFake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := st.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindTicket, Title: "x", Status: domain.StatusDone, Agent: domain.AgentFake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := (&Server{Auth: &Auth{Token: "tok", Secret: []byte("s")}, Orch: o, Store: st}).Handler()
+	r := httptest.NewRequest("POST", fmt.Sprintf("/api/tickets/%d/message", tk.ID), strings.NewReader(`{"text":"hi","runId":1,"key":"k"}`))
+	r.Header.Set("Authorization", "Bearer tok")
+	r.Header.Set("X-Requested-With", "sprintmind")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var body struct{ Error, Code string }
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 409 || body.Code != "run_ended" || !strings.Contains(body.Error, "has ended") {
+		t.Fatalf("answer = %d %s", w.Code, w.Body)
+	}
+}

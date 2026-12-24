@@ -26,6 +26,9 @@ type conversationView struct {
 	// of the user or reply of the Manager, or its creation without one. Only
 	// the Manager screen's list sets it.
 	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
+	// Key is what the device that opened the conversation called it before
+	// it existed. Only the Manager screen's list sets it.
+	Key string `json:"key,omitempty"`
 }
 
 // noticeHolders returns the ids of the project's conversations that hold a
@@ -73,13 +76,17 @@ func (s *Server) manager(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	keys, err := s.Orch.ConversationKeys(ctx, id)
+	if err != nil {
+		return err
+	}
 	out := make([]conversationView, 0, len(cs))
 	for _, c := range cs {
 		at, ok := last[c.ID]
 		if !ok {
 			at = c.CreatedAt
 		}
-		out = append(out, conversationView{Ticket: c, Answering: s.Orch.IsActive(c.ID), HoldsNotice: holders[c.ID], LastMessageAt: &at})
+		out = append(out, conversationView{Ticket: c, Answering: s.Orch.IsActive(c.ID), HoldsNotice: holders[c.ID], LastMessageAt: &at, Key: keys[c.ID]})
 	}
 	// Newest last message first, so the order matches the time each row shows.
 	sort.SliceStable(out, func(i, j int) bool { return out[i].LastMessageAt.After(*out[j].LastMessageAt) })
@@ -146,6 +153,7 @@ func (s *Server) askManager(w http.ResponseWriter, r *http.Request) error {
 	}
 	var in struct {
 		Text string `json:"text"`
+		Key  string `json:"key"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -153,7 +161,7 @@ func (s *Server) askManager(w http.ResponseWriter, r *http.Request) error {
 	if strings.TrimSpace(in.Text) == "" {
 		return badRequest("empty message")
 	}
-	if err := s.Orch.Ask(r.Context(), id, in.Text); err != nil {
+	if err := s.Orch.Ask(r.Context(), id, in.Text, in.Key); err != nil {
 		return err
 	}
 	return ok(w, map[string]bool{"sent": true})

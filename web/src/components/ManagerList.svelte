@@ -3,21 +3,22 @@
   import ModelPicker from './ModelPicker.svelte';
   import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
   import Icon from './Icon.svelte';
-  import OpenTicket from './OpenTicket.svelte';
+  import OpenTicket, { type OnScreen } from './OpenTicket.svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { errorText, relative } from '../lib/format';
   import { dayGroups } from '../lib/manager';
   import { managerPanel } from '../lib/managerPanel.svelte';
-  import type { AgentKind, Conversation as Conv, ManagerView, Project, Ticket } from '../lib/types';
+  import { newConversations, newKey, newPlace, placeOf } from '../lib/outbox';
+  import { outbox } from '../lib/outbox.svelte';
+  import type { AgentKind, Conversation as Conv, ManagerView, Project } from '../lib/types';
 
-  let { project, ticket }: { project: Project; ticket: Ticket | null } = $props();
-  const key = $derived(`p${project.id}`);
+  let { project, ticket }: { project: Project; ticket: OnScreen | null } = $props();
+  const place = $derived(`p${project.id}`);
 
   let view = $state<ManagerView | null>(null);
   let error = $state<string | null>(null);
-  let sending = $state(false);
   let pick = $state<{ agent: AgentKind; model: string; effort: string }>({ agent: 'claude', model: '', effort: '' });
   let hours = $state(24);
   // What the delete confirmation would remove: one row's conversation, or
@@ -51,17 +52,8 @@
     }
   }
 
-  // Reload whenever the list is shown: on a project switch, and on coming
-  // back from a conversation (it may have finished answering or been deleted).
-  let loadedFor = 0;
-  $effect(() => {
-    const pid = project.id;
-    if (pid !== loadedFor) {
-      view = null;
-      loadedFor = pid;
-    }
-    load();
-  });
+  // Mounted anew for each project and on coming back from a conversation.
+  onMount(load);
 
   // The list reloads when a conversation changes, or when a listed one gets
   // a new message (its time and place move).
@@ -81,17 +73,23 @@
     return () => clearInterval(t);
   });
   const groups = $derived(view ? dayGroups(view.conversations, nowMs) : []);
+  // Conversations whose first message has not reached the server.
+  const unopened = $derived(newConversations(outbox.items, project.id, view?.conversations.map((c) => c.key) ?? []));
 
-  async function start(e: SubmitEvent) {
+  /** Whether the conversation holds a message that was not sent, by its id or by the key it was opened with. */
+  function unsent(c: Conv): boolean {
+    return outbox.failedAt(placeOf({ kind: 'conversation', id: c.id })) || (!!c.key && outbox.failedAt(newPlace(c.key)));
+  }
+
+  /** Opens the conversation at once; the outbox sends its first message. */
+  function start(e: SubmitEvent) {
     e.preventDefault();
-    const t = (managerPanel.texts[key] ?? '').trim();
-    if (!t || sending) return;
-    sending = true;
-    const c = await app.attempt(() => api.startConversation(project.id, { text: t, ...pick, ticketId: ticket?.id }));
-    sending = false;
-    if (!c) return;
-    managerPanel.texts[key] = '';
-    managerPanel.show(project.id, c.id);
+    const t = (managerPanel.texts[place] ?? '').trim();
+    if (!t) return;
+    managerPanel.texts[place] = '';
+    const conversationKey = newKey();
+    outbox.send(project.id, { kind: 'new', conversationKey, ...pick }, t, ticket?.id);
+    managerPanel.show(project.id, { conversationKey });
   }
 
   async function setChecks(p: { managerChecks?: boolean; managerCheckHours?: number }) {
@@ -103,79 +101,88 @@
   }
 </script>
 
-  <div class="manager-list">
-    <p class="muted small">Ask about this project's board, its tickets, or the environment its agents work in. The Manager looks and answers; it never changes anything.</p>
+<div class="manager-list">
+  <p class="muted small">Ask about this project's board, its tickets, or the environment its agents work in. The Manager looks and answers; it never changes anything.</p>
 
-    <form class="panel ask" onsubmit={start}>
-      <textarea
-        bind:value={managerPanel.texts[key]}
-        rows="3"
-        placeholder="What's on the board? Why did #12 fail? Can we build this locally?"
-        aria-label="Ask the Manager"
-        onkeydown={(e) => {
-          if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
-          e.preventDefault();
-          (e.currentTarget.form as HTMLFormElement).requestSubmit();
-        }}></textarea>
-      <OpenTicket {ticket} />
-      <details>
-        <summary class="muted small">{app.agent(pick.agent)?.label ?? pick.agent} · {app.modelLabel(pick.agent, pick.model)} · {pick.effort}</summary>
-        <ModelPicker agent={pick.agent} model={pick.model} effort={pick.effort} onchange={(v) => (pick = v)} />
-      </details>
-      <button class="btn primary" type="submit" disabled={sending || !managerPanel.texts[key]?.trim()}><Icon name="send" size={18} /> Ask</button>
-    </form>
+  <form class="panel ask" onsubmit={start}>
+    <textarea
+      bind:value={managerPanel.texts[place]}
+      rows="3"
+      placeholder="What's on the board? Why did #12 fail? Can we build this locally?"
+      aria-label="Ask the Manager"
+      onkeydown={(e) => {
+        if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
+        e.preventDefault();
+        (e.currentTarget.form as HTMLFormElement).requestSubmit();
+      }}></textarea>
+    <OpenTicket {ticket} />
+    <details>
+      <summary class="muted small">{app.agent(pick.agent)?.label ?? pick.agent} · {app.modelLabel(pick.agent, pick.model)} · {pick.effort}</summary>
+      <ModelPicker agent={pick.agent} model={pick.model} effort={pick.effort} onchange={(v) => (pick = v)} />
+    </details>
+    <button class="btn primary" type="submit" disabled={!managerPanel.texts[place]?.trim()}><Icon name="send" size={18} /> Ask</button>
+  </form>
 
-    {#if error}
-      <div class="empty"><p>Could not load the Manager: {error}</p></div>
-    {:else if !view}
-      <p class="muted">Loading…</p>
-    {:else}
-      <div class="row spread list-head">
-        <h2>Conversations</h2>
-        {#if view.conversations.length}
-          <button class="btn ghost small danger" type="button" onclick={() => confirmDelete([...view!.conversations], true)}>Delete all</button>
-        {/if}
+  {#if error}
+    <div class="empty"><p>Could not load the Manager: {error}</p></div>
+  {:else if !view}
+    <p class="muted">Loading…</p>
+  {:else}
+    <div class="row spread list-head">
+      <h2>Conversations</h2>
+      {#if view.conversations.length}
+        <button class="btn ghost small danger" type="button" onclick={() => confirmDelete([...view!.conversations], true)}>Delete all</button>
+      {/if}
+    </div>
+    {#each unopened as c (c.key)}
+      <div class="panel conv">
+        <button class="open" type="button" onclick={() => managerPanel.show(project.id, { conversationKey: c.key })}>
+          <span class="title"><strong>{c.title}</strong></span>
+          {#if c.failed}<span class="unsent small">Message not sent</span>{:else}<span class="muted small">Sending…</span>{/if}
+        </button>
       </div>
-      {#each groups as g (g.day)}
-        <h3 class="day muted small">{g.day}</h3>
-        {#each g.conversations as c (c.id)}
-          <div class="panel conv">
-            <button class="open" type="button" onclick={() => managerPanel.show(project.id, c.id)}>
-              <span class="title">
-                {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
-                <strong>{c.title}</strong>
-              </span>
-              <span class="muted small">
-                {#if c.answering}answering…{:else}{relative(c.lastMessageAt ?? c.updatedAt, nowMs)}{/if}
-                · {app.modelLabel(c.agent, c.model)}
-              </span>
-            </button>
-            <button class="btn ghost small" type="button" onclick={() => confirmDelete([c], false)} aria-label="Delete “{c.title}”"><Icon name="trash" size={18} /></button>
-          </div>
-        {/each}
-      {:else}
-        <div class="empty"><p>No conversations yet.</p></div>
+    {/each}
+    {#each groups as g (g.day)}
+      <h3 class="day muted small">{g.day}</h3>
+      {#each g.conversations as c (c.id)}
+        <div class="panel conv">
+          <button class="open" type="button" onclick={() => managerPanel.show(project.id, { conversationId: c.id })}>
+            <span class="title">
+              {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
+              <strong>{c.title}</strong>
+            </span>
+            <span class="muted small">
+              {#if c.answering}answering…{:else}{relative(c.lastMessageAt ?? c.updatedAt, nowMs)}{/if}
+              · {app.modelLabel(c.agent, c.model)}
+            </span>
+            {#if unsent(c)}<span class="unsent small">Message not sent</span>{/if}
+          </button>
+          <button class="btn ghost small" type="button" onclick={() => confirmDelete([c], false)} aria-label="Delete “{c.title}”"><Icon name="trash" size={18} /></button>
+        </div>
       {/each}
+    {:else}
+      {#if !unopened.length}<div class="empty"><p>No conversations yet.</p></div>{/if}
+    {/each}
 
-      <h2>Board checks</h2>
-      <div class="panel checks">
-        <label class="row">
-          <input type="checkbox" checked={view.checks.on} onchange={(e) => setChecks({ managerChecks: e.currentTarget.checked })} />
-          Check the board on its own and notify me when something looks wrong
-        </label>
-        <label class="row">
-          Every
-          <input type="number" min="1" max="744" bind:value={hours} disabled={!view.checks.on} aria-label="Hours between checks" />
-          hours
-          <button class="btn small" type="button" disabled={!view.checks.on || hours === view.checks.hours || hours < 1} onclick={() => setChecks({ managerCheckHours: hours })}>Save</button>
-        </label>
-        <p class="muted small">
-          {#if view.checks.on && view.checks.nextAt}Next check {relative(view.checks.nextAt)}. A check is skipped when nothing on the board changed.{:else}Checks are off.{/if}
-        </p>
-      </div>
-    {/if}
-  </div>
-  <DeleteConversationsSheet bind:open={confirming} projectId={project.id} conversations={toDelete.conversations} all={toDelete.all} ondeleted={load} />
+    <h2>Board checks</h2>
+    <div class="panel checks">
+      <label class="row">
+        <input type="checkbox" checked={view.checks.on} onchange={(e) => setChecks({ managerChecks: e.currentTarget.checked })} />
+        Check the board on its own and notify me when something looks wrong
+      </label>
+      <label class="row">
+        Every
+        <input type="number" min="1" max="744" bind:value={hours} disabled={!view.checks.on} aria-label="Hours between checks" />
+        hours
+        <button class="btn small" type="button" disabled={!view.checks.on || hours === view.checks.hours || hours < 1} onclick={() => setChecks({ managerCheckHours: hours })}>Save</button>
+      </label>
+      <p class="muted small">
+        {#if view.checks.on && view.checks.nextAt}Next check {relative(view.checks.nextAt)}. A check is skipped when nothing on the board changed.{:else}Checks are off.{/if}
+      </p>
+    </div>
+  {/if}
+</div>
+<DeleteConversationsSheet bind:open={confirming} projectId={project.id} conversations={toDelete.conversations} all={toDelete.all} ondeleted={load} />
 
 <style>
   .manager-list {
@@ -247,6 +254,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .unsent {
+    color: var(--bad);
+    font-weight: 600;
   }
   .notice {
     color: var(--lamp-needs_input);

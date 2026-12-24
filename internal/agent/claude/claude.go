@@ -7,6 +7,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -173,7 +174,7 @@ func (s *session) finish(ctx context.Context, lim *proc.Limiter) {
 }
 
 // Send writes a user message, taken up at the next opportunity.
-func (s *session) Send(ctx context.Context, text string) error {
+func (s *session) Send(ctx context.Context, text string, data json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.final != nil || s.stopped {
@@ -183,7 +184,7 @@ func (s *session) Send(ctx context.Context, text string) error {
 		return fmt.Errorf("claude: send: %w", err)
 	}
 	s.idle = false
-	s.em.Log(domain.EventUser, text, nil)
+	s.em.Log(domain.EventUser, text, data)
 	return nil
 }
 

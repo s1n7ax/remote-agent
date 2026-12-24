@@ -7,35 +7,46 @@
   import Icon from './Icon.svelte';
   import ManagerList from './ManagerList.svelte';
 
+  // The Manager beside the page on a computer, or in a sheet over it on a
+  // phone. ticketId is the ticket on screen, which messages carry.
   let { project, ticketId }: { project: Project; ticketId?: number } = $props();
-  const conversationId = $derived(managerPanel.conversations[project.id]);
 
-  let ticket = $state<Ticket | null>(null);
+  const shown = $derived(managerPanel.shown(project.id));
+
+  let loaded = $state<Ticket | null>(null);
+  // Not a ticket of this project, or gone: no message can be about it.
+  let unknown = $state<number | null>(null);
   $effect(() => {
     const id = ticketId;
-    if (!id) {
-      ticket = null;
-      return;
-    }
+    const projectId = project.id;
+    if (id === undefined) return;
     api.ticket(id).then(
-      (d) => {
-        if (id === ticketId) ticket = d.ticket;
+      ({ ticket }) => {
+        if (ticket.projectId === projectId) loaded = ticket;
+        else unknown = id;
       },
-      () => (ticket = null),
+      () => (unknown = id),
     );
   });
   onMount(() =>
     subscribe((ev) => {
-      if (ev.type === 'ticket' && ev.ticketId === ticketId) ticket = ev.data;
+      if (ev.type === 'ticket' && ev.ticketId === ticketId) loaded = ev.data;
     }),
   );
+  // Known by its ID at once, so a message sent before its title loaded carries it too.
+  const ticket = $derived(ticketId === undefined || ticketId === unknown ? null : loaded?.id === ticketId ? loaded : { id: ticketId });
 
-  // Keeps the panel above a phone's keyboard, which covers the page without resizing it.
-  let kb = $state(0);
+  // How much of the page's bottom a phone's keyboard covers: it does not
+  // resize the page, so the sheet has to move above it.
+  let keyboard = $state(0);
   onMount(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const fit = () => (kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    const fit = () => {
+      // Zoomed in, the smaller viewport says nothing about a keyboard.
+      const covered = vv.scale > 1.01 ? 0 : document.documentElement.clientHeight - vv.height - vv.offsetTop;
+      keyboard = Math.max(0, Math.round(covered));
+    };
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
     fit();
@@ -46,26 +57,23 @@
   });
 
   const close = () => managerPanel.set(false);
-  /** A phone's sheet closes for any ticket link, also one to the ticket already under it. */
-  function onclick(e: MouseEvent) {
-    const a = (e.target as Element).closest('a');
-    if (a?.hash.includes('/t/') && !matchMedia('(min-width: 900px)').matches) close();
-  }
 </script>
 
-<button class="shade" type="button" aria-label="Close the Manager" onclick={close}></button>
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<aside style:--kb="{kb}px" aria-label="Manager" {onclick}>
+<div class="shade" aria-hidden="true" onclick={close}></div>
+<aside class="manager-panel" style:--keyboard="{keyboard}px" aria-label="Manager">
   <header>
     <Icon name="chat" size={18} />
     <h2>Manager</h2>
     <button class="icon-btn" type="button" aria-label="Close the Manager" onclick={close}><Icon name="close" /></button>
   </header>
-  {#if conversationId}
-    {#key conversationId}<Conversation {project} id={conversationId} {ticket} />{/key}
-  {:else}
-    {#key project.id}<ManagerList {project} {ticket} />{/key}
-  {/if}
+  {#key project.id}
+    {#if shown.conversationId !== undefined || shown.conversationKey !== undefined}
+      <!-- Known by its key for as long as it is shown, so getting an id does not remount it. -->
+      {#key shown.conversationKey ?? shown.conversationId}<Conversation {project} {...shown} {ticket} />{/key}
+    {:else}
+      <ManagerList {project} {ticket} />
+    {/if}
+  {/key}
 </aside>
 
 <style>
@@ -76,7 +84,7 @@
     flex-direction: column;
     background: var(--bg);
     /* Phones: a sheet over almost the whole screen; a strip of the page stays visible above it. */
-    inset: 44px 0 var(--kb) 0;
+    inset: 44px 0 var(--keyboard) 0;
     border-radius: var(--r-l) var(--r-l) 0 0;
     box-shadow: var(--shadow-sheet);
     animation: rise 0.2s ease-out;
@@ -85,7 +93,6 @@
     position: fixed;
     inset: 0;
     z-index: 20;
-    border: 0;
     background: rgb(8 12 20 / 45%);
   }
   header {
@@ -111,7 +118,7 @@
     }
   }
   /* Computers: a full-height sidebar; the page makes room for it. */
-  :global(:root:has(aside[aria-label='Manager'])) {
+  :global(:root:has(.manager-panel)) {
     --manager-w: clamp(340px, 30vw, 440px);
   }
   @media (min-width: 900px) {

@@ -37,7 +37,9 @@ type activeRun struct {
 	browser bool
 	// ask is a Manager run's first message: the user's, or a board check's
 	// instructions.
-	ask string
+	ask userMessage
+	// got holds the keys of the messages the agent was given while it runs.
+	got map[string]bool
 	// followUp, when set, runs once the run is no longer active: a Manager
 	// reply cut off by a usage limit continues on another account.
 	followUp func()
@@ -118,7 +120,7 @@ func usesBrowser(t domain.Ticket) bool {
 // conversation with its message ask; lane starts it in the question lane.
 // started is false when the run must wait (no account with quota, browser
 // slot taken).
-func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string, lane bool) (started bool, err error) {
+func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMessage, lane bool) (started bool, err error) {
 	o.mu.Lock()
 	if o.deleting[t.ProjectID] {
 		o.mu.Unlock()
@@ -227,9 +229,6 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		return false, err
 	}
 	ar := &activeRun{run: run, ticket: t, project: p, workdir: workdir, browser: browser, startSHA: startSHA, ask: ask, lane: lane}
-	if isConversation(t) && t.Stage == domain.StageManager {
-		o.event(ctx, ar, domain.EventUser, ask)
-	}
 	if o.register != nil {
 		tok, err := o.register(RunInfo{RunID: run.ID, TicketID: t.ID, Stage: t.Stage, Workdir: workdir, ProjectDir: o.projectDir(p.ID),
 			Manager: isConversation(t)})
@@ -283,6 +282,11 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		o.dropChatGPT(ar)
 		o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
 		return false, fmt.Errorf("start %s: %w", kind, err)
+	}
+	if isConversation(t) && t.Stage == domain.StageManager {
+		// Only now: a message whose reply did not start was not received,
+		// and its retry must not find it in the log.
+		o.event(ctx, ar, domain.EventUser, ask.text, ask.logData())
 	}
 	if err := o.st.ClearLinkUpdates(ctx, ar.updated); err != nil {
 		o.log.Error("clear link updates", "ticket", t.ID, "err", err)
@@ -924,14 +928,37 @@ func (o *Orchestrator) finishRunRecord(ctx context.Context, ar *activeRun, st do
 	}
 }
 
-// SendMessage delivers a user message to a ticket's active run.
-func (o *Orchestrator) SendMessage(ctx context.Context, ticketID int64, text string) error {
-	ar := o.activeFor(ticketID)
-	if ar == nil {
-		return ErrNotActive
+// TicketMessage is a message the user sends to a ticket's run.
+type TicketMessage struct {
+	Text string `json:"text"`
+	// RunID is the run it was written for; 0 means the active one.
+	RunID int64 `json:"runId"`
+	// Key makes a retry safe; see userMessage.
+	Key string `json:"key"`
+}
+
+// SendMessage delivers a user message to a ticket's run. A message the
+// ticket already has is not delivered again. It returns ErrRunEnded when the
+// run it was written for is over.
+func (o *Orchestrator) SendMessage(ctx context.Context, ticketID int64, in TicketMessage) error {
+	if err := checkKeys(in.Key); err != nil {
+		return err
 	}
-	// The session logs the message as an EventUser line.
-	return ar.sess.Send(ctx, text)
+	// A device that gave up waiting must not cut the delivery short.
+	ctx = context.WithoutCancel(ctx)
+	defer o.enter(ticketPlace(ticketID))()
+	if done, err := o.delivered(ctx, ticketID, in.Key); err != nil || done {
+		return err
+	}
+	ar := o.activeFor(ticketID)
+	if ar == nil || (in.RunID != 0 && ar.run.ID != in.RunID) {
+		return ErrRunEnded
+	}
+	err := ar.send(ctx, userMessage{text: in.Text, key: in.Key})
+	if errors.Is(err, agent.ErrEnded) {
+		return ErrRunEnded
+	}
+	return err
 }
 
 // Pause freezes a ticket's run: no tokens are spent while paused. SIGSTOP

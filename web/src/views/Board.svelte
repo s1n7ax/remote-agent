@@ -1,35 +1,28 @@
-<script lang="ts" module>
-  /** Where each project's board was left: the columns' sideways scroll and each column's own. */
-  const left = new Map<number, { x: number; y: Record<string, number> }>();
-</script>
-
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import NewTicketButton from '../components/NewTicketButton.svelte';
   import TicketCard from '../components/TicketCard.svelte';
+  import { app } from '../lib/app.svelte';
+  import { boardPosition, rememberBoard, type BoardPosition } from '../lib/boardPosition';
   import { liveBoard } from '../lib/liveBoard.svelte';
   import { href } from '../lib/router.svelte';
-  import { BOARD_STATUSES, STATUS_LABEL, type Project, type Status } from '../lib/types';
+  import { BOARD_STATUSES, STATUS_LABEL, type Board, type Project, type Status } from '../lib/types';
 
   let { project }: { project: Project } = $props();
 
   const live = liveBoard(
     () => project.id,
     (b) => {
-      if (shownFor === b.projectId) return;
+      const opened = shownFor !== b.projectId;
       shownFor = b.projectId;
-      const at = left.get(b.projectId);
-      if (at) {
-        tick().then(() => {
-          if (!scroller) return;
-          scroller.scrollTo({ left: at.x, behavior: 'instant' });
-          for (const [s, y] of Object.entries(at.y)) listOf(s)?.scrollTo(0, y);
-          onscroll();
-          restored = b.projectId;
-        });
+      if (!opened) {
+        showStarted(b, 'smooth');
         return;
       }
-      restored = b.projectId;
+      const at = boardPosition(b.projectId);
+      if (at) void tick().then(() => restore(at));
+      else restored = b.projectId;
+      if (showStarted(b, 'instant') || at) return;
       const first = BOARD_STATUSES.find((s) => b.columns[s]?.length) ?? BOARD_STATUSES[0];
       requestAnimationFrame(() => show(first, 'instant'));
     },
@@ -40,14 +33,53 @@
   let tabsEl = $state<HTMLElement>();
   // The project whose first column with tickets was scrolled into view.
   let shownFor: number | undefined;
-  // The project whose position is back in place; before that a scroll is not the user's.
+  // The project whose position is back in place; until then a scroll is not the user's.
   let restored: number | undefined;
-  const listOf = (s: string) => scroller?.querySelector<HTMLElement>(`[data-status="${s}"] .list`);
+  const listOf = (s: Status) => scroller?.querySelector<HTMLElement>(`[data-status="${s}"] .list`);
+
   function remember() {
     if (!scroller || restored !== project.id) return;
-    const y: Record<string, number> = {};
-    for (const s of BOARD_STATUSES) y[s] = listOf(s)?.scrollTop ?? 0;
-    left.set(project.id, { x: scroller.scrollLeft, y });
+    const y = Object.fromEntries(BOARD_STATUSES.map((s) => [s, listOf(s)?.scrollTop ?? 0]));
+    rememberBoard(project.id, { x: scroller.scrollLeft, y });
+  }
+
+  function restore(at: BoardPosition) {
+    scroller?.scrollTo({ left: at.x, behavior: 'instant' });
+    for (const s of BOARD_STATUSES) listOf(s)?.scrollTo({ top: at.y[s] ?? 0, behavior: 'instant' });
+    restored = project.id;
+    onscroll();
+  }
+
+  // How long the board follows a ticket just started from Ready to its next column.
+  const FOLLOW_MS = 10_000;
+  let following: { id: number; until: number } | undefined;
+  onDestroy(() => (app.startedTicket = undefined));
+
+  /**
+   * Scrolls to the ticket Create & start just made, and once more when it
+   * leaves Ready soon after. Returns whether it scrolled.
+   */
+  function showStarted(b: Board, behavior: ScrollBehavior): boolean {
+    const id = app.startedTicket ?? following?.id;
+    const status = BOARD_STATUSES.find((s) => b.columns[s]?.some((t) => t.id === id));
+    if (!id || !status) return false;
+    const created = id === app.startedTicket;
+    if (!created && status === 'ready') return false;
+    const late = !created && Date.now() > (following?.until ?? 0);
+    app.startedTicket = undefined;
+    following = created && status === 'ready' ? { id, until: Date.now() + FOLLOW_MS } : undefined;
+    if (late) return false;
+    requestAnimationFrame(() =>
+      scroller?.querySelector(`[data-ticket="${id}"]`)?.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' }),
+    );
+    return true;
+  }
+
+  /** The user moving around the board themselves ends the following. */
+  function stopFollowingOnInput(el: HTMLElement) {
+    for (const type of ['pointerdown', 'wheel', 'keydown']) {
+      el.addEventListener(type, () => (following = undefined), { passive: true });
+    }
   }
 
   function show(s: Status, behavior: ScrollBehavior = 'smooth') {
@@ -72,7 +104,7 @@
   }
 </script>
 
-<div class="board-page">
+<div class="board-page" {@attach stopFollowingOnInput}>
   <nav class="tabs" bind:this={tabsEl} aria-label="Columns">
     {#each BOARD_STATUSES as s (s)}
       {@const n = board?.columns[s]?.length ?? 0}

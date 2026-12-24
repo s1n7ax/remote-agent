@@ -1,41 +1,66 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { clock, errorText } from '../lib/format';
   import { chatItems, type ChatItem } from '../lib/manager';
   import { linkTickets } from '../lib/markdown';
-  import { managerPanel } from '../lib/managerPanel.svelte';
-  import type { Conversation, Project, RunEvent, Ticket, TicketDraft } from '../lib/types';
+  import { managerPanel, type Shown } from '../lib/managerPanel.svelte';
+  import { editText, placeOf, type Choice, type Target } from '../lib/outbox';
+  import { outbox } from '../lib/outbox.svelte';
+  import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
   import ModelPicker from './ModelPicker.svelte';
   import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
   import DraftCard from './DraftCard.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
-  import OpenTicket from './OpenTicket.svelte';
+  import OpenTicket, { type OnScreen } from './OpenTicket.svelte';
+  import UnsentMessage from './UnsentMessage.svelte';
 
-  let { project, id, ticket }: { project: Project; id: number; ticket: Ticket | null } = $props();
-  const key = $derived(`c${id}`);
+  // Opened by its id, or by its key while the server has not created it yet;
+  // the id then joins the key without this conversation being remounted.
+  let { project, conversationId, conversationKey, ticket }: { project: Project; ticket: OnScreen | null } & Shown = $props();
+  const id = $derived(conversationId ?? (conversationKey === undefined ? undefined : outbox.created[conversationKey]));
+
   let msgs = $state<HTMLElement>();
-
   let conv = $state<Conversation | null>(null);
   let events = $state<RunEvent[]>([]);
   let drafts = $state<TicketDraft[]>([]);
   let error = $state<string | null>(null);
-  let sending = $state(false);
   let stick = true;
   let deleting = $state(false);
   let box = $state<HTMLTextAreaElement>();
 
+  // What a conversation not created yet is opened with: as picked on the
+  // Manager screen, kept when its first message is edited or deleted.
+  let choice = $state.raw<Choice>(untrack(() => ({ agent: project.agent, model: project.model, effort: project.effort })));
+  const to = $derived<Target>(id !== undefined ? { kind: 'conversation', id } : { kind: 'new', conversationKey: conversationKey ?? '', ...choice });
+  const place = $derived(placeOf(to));
+  const unsent = $derived(outbox.at(place, events));
+  const first = untrack(() => unsent[0]?.to);
+  if (first?.kind === 'new') choice = { agent: first.agent, model: first.model, effort: first.effort };
+
+  $effect(() => outbox.show(place));
+  $effect(() => outbox.settle(place, events));
+  $effect(() => {
+    void unsent;
+    void tick().then(scrollEnd);
+  });
+
   // The message box grows with its text (up to its CSS max-height, then it
   // scrolls) and shrinks back when the text is sent or deleted.
   $effect(() => {
-    void managerPanel.texts[key];
+    void managerPanel.texts[place];
     if (!box) return;
     box.style.height = 'auto';
     box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
   });
+
+  // The messages and the text box also show before the server has answered:
+  // for a conversation not created yet, and for one with unsent messages.
+  const byKey = untrack(() => conversationKey !== undefined);
+  const opening = $derived(byKey || unsent.length > 0);
 
   const answering = $derived(conv?.status === 'working');
 
@@ -53,12 +78,15 @@
   }
 
   async function createDraft(d: TicketDraft, start: boolean) {
-    const res = await app.attempt(() => api.createFromDraft(id, d.id, start), start ? 'Ticket created and started' : 'Ticket created in backlog');
+    if (id === undefined) return;
+    const cid = id;
+    const res = await app.attempt(() => api.createFromDraft(cid, d.id, start), start ? 'Ticket created and started' : 'Ticket created in backlog');
     if (res) putDraft(res);
     else await load();
   }
 
   async function load() {
+    if (id === undefined) return;
     try {
       const d = await api.conversation(id);
       conv = d.conversation;
@@ -73,10 +101,26 @@
     }
   }
 
+  $effect(() => {
+    if (id !== undefined) untrack(() => void load());
+  });
+
+  /** Opened by the key of a conversation not created yet, with none of its messages here: it exists by now, or never will. */
+  async function findByKey(key: string) {
+    const v = await app.attempt(() => api.manager(project.id));
+    const c = v?.conversations?.find((x) => x.key === key);
+    if (c) outbox.adopt(key, c.id);
+    else leave();
+  }
+
+  function leave() {
+    managerPanel.show(project.id);
+  }
+
   onMount(() => {
-    load();
+    if (id === undefined && conversationKey !== undefined && !unsent.length) void findByKey(conversationKey);
     return subscribe(async (ev) => {
-      if (ev.ticketId !== id) return;
+      if (id === undefined || ev.ticketId !== id) return;
       if (ev.type === 'draft') {
         putDraft(ev.data);
         await tick();
@@ -85,7 +129,7 @@
       }
       if (ev.type === 'conversation') {
         if (!ev.data) {
-          managerPanel.show(project.id);
+          leave();
           return;
         }
         if (conv) Object.assign(conv, ev.data);
@@ -106,27 +150,35 @@
     if (msgs) stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
   }
 
-  async function send(e: SubmitEvent) {
+  function send(e: SubmitEvent) {
     e.preventDefault();
-    const text = (managerPanel.texts[key] ?? '').trim();
-    if (!text || sending) return;
-    sending = true;
-    const ok = await app.attempt(async () => {
-      await api.askManager(id, text, ticket?.id);
-      return true;
-    });
-    sending = false;
-    if (!ok) return;
-    managerPanel.texts[key] = '';
+    const text = (managerPanel.texts[place] ?? '').trim();
+    if (!text) return;
+    managerPanel.texts[place] = '';
     stick = true;
+    outbox.send(project.id, to, text, ticket?.id);
+  }
+
+  function editUnsent(text: string) {
+    managerPanel.texts[place] = editText(text, managerPanel.texts[place] ?? '');
+    box?.focus();
+  }
+
+  /** A conversation that never got a message is not one: back to the list. */
+  function deletedUnsent() {
+    if (id === undefined && !unsent.length) leave();
   }
 
   async function stop() {
-    await app.attempt(() => api.stopManager(id));
+    if (id === undefined) return;
+    const cid = id;
+    await app.attempt(() => api.stopManager(cid));
   }
 
-  async function setAgent(v: { agent: Conversation['agent']; model: string; effort: string }) {
-    const res = await app.attempt(() => api.patchConversation(id, v));
+  async function setAgent(v: Choice) {
+    if (id === undefined) return;
+    const cid = id;
+    const res = await app.attempt(() => api.patchConversation(cid, v));
     if (res && conv) Object.assign(conv, { agent: res.agent, model: res.model, effort: res.effort });
   }
 
@@ -138,8 +190,8 @@
 
 <div class="chat">
   <div class="row head">
-    <button class="btn ghost small" type="button" onclick={() => managerPanel.show(project.id)} aria-label="Back to conversations"><Icon name="back" size={18} /></button>
-    <h3 class="grow">{conv?.title ?? 'Conversation'}</h3>
+    <button class="btn ghost small" type="button" onclick={leave} aria-label="Back to conversations"><Icon name="back" size={18} /></button>
+    <h3 class="grow">{conv?.title ?? (unsent.length ? firstLine(unsent[0].text) : 'Conversation')}</h3>
     <button class="btn ghost small" type="button" disabled={!conv} onclick={() => (deleting = true)} aria-label="Delete conversation"><Icon name="trash" size={18} /></button>
   </div>
   {#if conv}
@@ -147,13 +199,16 @@
       <summary class="muted small">{app.agent(conv.agent)?.label ?? conv.agent} · {app.modelLabel(conv.agent, conv.model)} · {conv.effort}</summary>
       <ModelPicker agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={setAgent} />
     </details>
+  {:else if id === undefined}
+    <p class="muted small">{app.agent(choice.agent)?.label ?? choice.agent} · {app.modelLabel(choice.agent, choice.model)} · {choice.effort}</p>
   {/if}
 
   {#if error}
     <div class="empty"><p>Could not load the conversation: {error}</p></div>
-  {:else if !conv}
+  {:else if !conv && !opening}
     <p class="muted">Loading…</p>
-  {:else}
+  {/if}
+  {#if conv || opening}
     <div class="msgs" bind:this={msgs} {onscroll} aria-live="polite">
       {#each items as it (itemKey(it))}
         {#if it.kind === 'draft'}
@@ -174,7 +229,10 @@
           <p class="system">{it.ev.text}</p>
         {/if}
       {:else}
-        <p class="system">No messages yet.</p>
+        {#if !unsent.length}<p class="system">No messages yet.</p>{/if}
+      {/each}
+      {#each unsent as m (m.key)}
+        <UnsentMessage {m} onedit={editUnsent} ondelete={deletedUnsent} />
       {/each}
       {#if answering}<div class="working" aria-label="The Manager is answering"><span></span><span></span><span></span></div>{/if}
     </div>
@@ -183,7 +241,7 @@
     <form class="send" onsubmit={send}>
       <textarea
         bind:this={box}
-        bind:value={managerPanel.texts[key]}
+        bind:value={managerPanel.texts[place]}
         rows="1"
         placeholder={answering ? 'Add to the question' : 'Ask a follow-up'}
         aria-label="Message the Manager"
@@ -195,7 +253,7 @@
       {#if answering}
         <button class="btn" type="button" onclick={stop} aria-label="Stop"><Icon name="stop" size={18} /></button>
       {/if}
-      <button class="btn primary" type="submit" disabled={sending || !managerPanel.texts[key]?.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
+      <button class="btn primary" type="submit" disabled={!managerPanel.texts[place]?.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
     </form>
   {/if}
 </div>
@@ -205,13 +263,14 @@
     bind:open={deleting}
     projectId={project.id}
     conversations={[conv]}
-    ondeleted={() => managerPanel.show(project.id)} />
+    ondeleted={leave} />
 {/if}
 
 <style>
   .head {
     gap: 6px;
     align-items: center;
+    padding: 0 8px;
   }
   .head h3 {
     font-size: 1.1rem;
@@ -228,9 +287,6 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-  }
-  .head {
-    padding: 0 8px;
   }
   .pickers {
     padding: 0 16px 6px;

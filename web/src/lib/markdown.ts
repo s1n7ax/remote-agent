@@ -8,15 +8,19 @@ const markedBreaks = new Marked({ gfm: true, breaks: true, async: false });
 let hooked = false;
 
 /**
- * Renders untrusted markdown to sanitized HTML; links open in a new tab.
+ * Renders untrusted markdown to sanitized HTML; links open in a new tab,
+ * except those to a screen of this app.
  * With `breaks`, a single line break renders as a line break.
  */
 export function renderMarkdown(src: string | undefined, { breaks = false }: { breaks?: boolean } = {}): string {
   if (!src) return '';
   if (!hooked) {
     DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-      // In-app links (#/p/…) stay in the app; the rest open a new tab.
-      if (node.tagName === 'A' && !(node.getAttribute('href') ?? '').startsWith('#')) {
+      if (node.tagName !== 'A') return;
+      // The Manager links tickets by their full address.
+      const a = node as HTMLAnchorElement;
+      if (a.hash.startsWith('#/') && a.origin === location.origin && a.pathname === location.pathname) a.setAttribute('href', a.hash);
+      if (!(node.getAttribute('href') ?? '').startsWith('#')) {
         node.setAttribute('target', '_blank');
         node.setAttribute('rel', 'noopener noreferrer');
       }
