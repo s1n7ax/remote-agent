@@ -71,8 +71,9 @@
     links = [];
     ({ agent, model, effort } = project);
     open = false;
+    if (start) app.startedTicket = t.id;
     oncreated();
-    if (start) router.go({ name: 'ticket', projectId: project.id, ticketId: t.id, tab: 'log' });
+    if (start) router.go({ name: 'board', projectId: project.id });
   }
 </script>
 
