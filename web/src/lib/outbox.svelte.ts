@@ -48,7 +48,8 @@ async function find(m: Unsent): Promise<Found | undefined> {
 
 function storage(): Storage | null {
   try {
-    return localStorage;
+    // The mock knows none of the real messages and would drop them.
+    return new URLSearchParams(location.search).has('mock') ? sessionStorage : localStorage;
   } catch {
     return null; // storage unavailable
   }
