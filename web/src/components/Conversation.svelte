@@ -33,7 +33,7 @@
   let box = $state<HTMLTextAreaElement>();
 
   // What a conversation not created yet is opened with: as picked on the
-  // Manager screen, kept when its first message is edited or deleted.
+  // Manager panel, kept when its first message is edited or deleted.
   let choice = $state.raw<Choice>(untrack(() => ({ agent: project.agent, model: project.model, effort: project.effort })));
   const to = $derived<Target>(id !== undefined ? { kind: 'conversation', id } : { kind: 'new', conversationKey: conversationKey ?? '', ...choice });
   const place = $derived(placeOf(to));

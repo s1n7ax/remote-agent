@@ -14,7 +14,7 @@ import (
 	"github.com/s1n7ax/sprintmind/internal/orchestrator"
 )
 
-// conversationView is one Manager conversation in the Manager screen's list.
+// conversationView is one Manager conversation in the Manager panel's list.
 type conversationView struct {
 	domain.Ticket
 	// Answering is set while a reply is running.
@@ -24,10 +24,10 @@ type conversationView struct {
 	HoldsNotice bool `json:"holdsNotice"`
 	// LastMessageAt is when its last message was sent: the newest message
 	// of the user or reply of the Manager, or its creation without one. Only
-	// the Manager screen's list sets it.
+	// the Manager panel's list sets it.
 	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
 	// Key is what the device that opened the conversation called it before
-	// it existed. Only the Manager screen's list sets it.
+	// it existed. Only the Manager panel's list sets it.
 	Key string `json:"key,omitempty"`
 }
 

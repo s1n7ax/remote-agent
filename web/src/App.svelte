@@ -100,14 +100,16 @@
   // screen the user was on, and gives the address back to that screen.
   let under: Route | undefined;
   $effect(() => {
-    if (route.name !== 'manager') {
-      under = route;
+    // Read once: it is another route after the redirect.
+    const r = route;
+    if (r.name !== 'manager') {
+      under = r;
       return;
     }
-    const { projectId } = route;
+    const { projectId } = r;
     const back = under && (!('projectId' in under) || under.projectId === projectId) ? under : undefined;
     router.go(back ?? { name: 'board', projectId }, true);
-    untrack(() => managerPanel.show(projectId, route));
+    untrack(() => managerPanel.show(projectId, r));
   });
 
   /** Links that meet the panel: one to a conversation opens there, and any other closes the sheet covering the page. */
@@ -419,6 +421,19 @@
     }
     .toast {
       bottom: 24px;
+    }
+  }
+  /* Just wide enough for the tabs: the button gives its icon up for them. */
+  @media (min-width: 900px) and (max-width: 1039px) {
+    .topbar {
+      gap: 10px;
+      padding: 0 8px;
+    }
+    .ask {
+      padding: 0 10px;
+    }
+    .ask > :global(svg) {
+      display: none;
     }
   }
 </style>

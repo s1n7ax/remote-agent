@@ -953,7 +953,7 @@ test('a Manager draft is created with Create or Create & start', async ({ page, 
   expect((await ticket(request, backlogId)).status).toBe('backlog');
 
   // A second reply drafts again; Create & start puts that one in Ready, and
-  // the screen stays on the conversation.
+  // the panel stays on the conversation, over the screen it was opened on.
   await expect(page.getByLabel('The Manager is answering')).toHaveCount(0, { timeout: 30_000 });
   await page.getByRole('textbox', { name: 'Message the Manager' }).fill('And one more');
   await page.getByRole('button', { name: 'Send' }).click();
@@ -962,7 +962,7 @@ test('a Manager draft is created with Create or Create & start', async ({ page, 
   await second.getByRole('button', { name: 'Create & start' }).click();
   const startedLink = second.getByRole('link', { name: /^#\d+$/ });
   await expect(startedLink).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`/manager/${conv.id}$`));
+  await expect(page).toHaveURL(/\/board$/);
   const startedId = Number((await startedLink.textContent())!.slice(1));
   expect(startedId).not.toBe(backlogId);
   expect((await ticket(request, startedId)).status).not.toBe('backlog');
@@ -979,6 +979,11 @@ test.describe('messages show as sent at once', () => {
   const box = (page: Page) => page.getByRole('textbox', { name: 'Message the Manager' });
   const idle = (page: Page) => expect(page.getByLabel('The Manager is answering')).toHaveCount(0, { timeout: 30_000 });
   const CLOCK = /\d\d?:\d\d/;
+  /** Reloads and opens the panel again, which a phone starts without. */
+  const reopen = async (page: Page) => {
+    await page.reload();
+    await page.getByRole('button', { name: 'Manager', exact: true }).click();
+  };
 
   async function demo(request: APIRequestContext) {
     const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
@@ -1019,25 +1024,23 @@ test.describe('messages show as sent at once', () => {
     await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
   });
 
-  test('a new conversation opens at once and keeps its screen when it gets its address', async ({ page, request }) => {
+  test('a new conversation opens at once and stays as it is when the server has it', async ({ page, request }) => {
     const project = await demo(request);
     const release = await hold(page, /\/api\/projects\/\d+\/manager$/);
     await page.goto(`/#/p/${project.id}/manager`);
     await page.getByRole('textbox', { name: 'Ask the Manager' }).fill('Opens at once');
     await page.getByRole('button', { name: 'Ask' }).click();
-    await expect(page).toHaveURL(/\/manager\/new-[0-9a-f]+$/);
     await expect(bubble(page, 'Opens at once')).toContainText('Sending…');
     await box(page).fill('typed meanwhile');
     await box(page).evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true));
 
     release();
-    await expect(page).toHaveURL(/\/manager\/\d+$/);
-    await expect(bubble(page, 'Opens at once')).toHaveCount(1);
     await expect(bubble(page, 'Opens at once')).toContainText(CLOCK);
+    await expect(bubble(page, 'Opens at once')).toHaveCount(1);
     await expect(box(page)).toHaveValue('typed meanwhile');
     expect(await box(page).evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true); // not remounted
     expect(await conversations(request, project.id, 'Opens at once')).toHaveLength(1);
-    await page.goBack();
+    await page.getByRole('button', { name: 'Back to conversations' }).click();
     await expect(page.getByRole('textbox', { name: 'Ask the Manager' })).toBeVisible();
   });
 
@@ -1070,7 +1073,7 @@ test.describe('messages show as sent at once', () => {
     // The server gets the message, but its answer is lost.
     let posts = 0;
     await page.route(/\/api\/events$/, (route) => route.abort()); // no live log either
-    await page.reload();
+    await reopen(page);
     await idle(page);
     await page.route(/\/messages$/, async (route) => {
       posts++;
@@ -1091,7 +1094,7 @@ test.describe('messages show as sent at once', () => {
     await page.unroute(/\/api\/events$/);
 
     // The server refuses the next one; the one after it is still sent.
-    await page.reload();
+    await reopen(page);
     await idle(page);
     await page.route(/\/messages$/, async (route) => {
       if (route.request().postDataJSON().text !== 'refused') return route.fallback();
@@ -1108,7 +1111,7 @@ test.describe('messages show as sent at once', () => {
     page.on('request', (r) => {
       if (r.url().endsWith('/messages')) posts++;
     });
-    await page.reload();
+    await reopen(page);
     await expect(refused.getByRole('alert')).toHaveText('Not sent: the app is about to restart');
     await idle(page);
     expect(posts).toBe(0); // never on its own
@@ -1117,7 +1120,7 @@ test.describe('messages show as sent at once', () => {
     await page.goto(`/#/p/${project.id}/manager`);
     const row = page.locator('.conv').filter({ hasText: 'Fail please' });
     await expect(row).toContainText('Message not sent');
-    await row.getByRole('link').click();
+    await row.getByRole('button', { name: /^Fail please/ }).click();
     await box(page).fill('already typed');
     await refused.getByRole('button', { name: 'Edit' }).click();
     await expect(refused).toHaveCount(0);
@@ -1156,10 +1159,9 @@ test.describe('messages show as sent at once', () => {
 
     // Retry, also after a reload, opens the conversation.
     await page.unroute(/\/api\/projects\/\d+\/manager$/);
-    await page.locator('.conv').filter({ hasText: 'Fails elsewhere' }).getByRole('link').click();
-    await page.reload();
+    await page.locator('.conv').filter({ hasText: 'Fails elsewhere' }).getByRole('button', { name: /^Fails elsewhere/ }).click();
+    await reopen(page);
     await failed.getByRole('button', { name: 'Retry' }).click();
-    await expect(page).toHaveURL(/\/manager\/\d+$/);
     await expect(failed).toContainText(CLOCK);
     await expect(failed).toHaveCount(1);
   });
@@ -1713,13 +1715,13 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
   await expect(pill.locator(':scope > *')).toHaveText(['Board', 'Manager', '']);
   expect(await px('.bottomnav a')).toBeGreaterThanOrEqual(13);
 
-  // Board and Manager: one tap, the active one marked.
+  // Board and Manager: one tap. The Manager opens over the screen, whose address stays.
   await expect(pill.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
-  await pill.getByRole('link', { name: 'Manager' }).click();
-  await expect(page).toHaveURL(/\/manager/);
-  await expect(pill.getByRole('link', { name: 'Manager' })).toHaveAttribute('aria-current', 'page');
-  await pill.getByRole('link', { name: 'Board' }).click();
-  await expect(page).toHaveURL(/\/board/);
+  await pill.getByRole('button', { name: 'Manager' }).click();
+  await expect(page.getByRole('complementary', { name: 'Manager' })).toBeVisible();
+  await expect(page).toHaveURL(/\/board$/);
+  await page.getByRole('button', { name: 'Close the Manager' }).click();
+  await expect(page.getByRole('complementary', { name: 'Manager' })).toHaveCount(0);
 
   // The other tabs: two taps, through More, which then shows where you are.
   for (const [label, url] of [
@@ -1738,6 +1740,205 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
   // Desktop: tabs in the top bar, no bottom bar, 15px text.
   await page.setViewportSize({ width: 1200, height: 800 });
   await expect(page.locator('nav.bottomnav')).toBeHidden();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Board', 'Manager', 'Backlog', 'Jobs', 'Settings']);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Board', 'Backlog', 'Jobs', 'Settings']);
   expect(await px('body')).toBe(15);
+});
+
+// The Manager panel over the mock's data: a sidebar on a computer, a sheet on a phone.
+test.describe('the Manager panel', () => {
+  const panel = (page: Page) => page.getByRole('complementary', { name: 'Manager' });
+  const toggle = (page: Page) => page.getByRole('button', { name: 'Manager', exact: true });
+  const ask = (page: Page) => panel(page).getByRole('textbox', { name: 'Ask the Manager' });
+  const follow = (page: Page) => panel(page).getByRole('textbox', { name: 'Message the Manager' });
+  const columns = (page: Page) => page.locator('.columns');
+  const at = (page: Page) =>
+    columns(page).evaluate((el) => ({ x: Math.round(el.scrollLeft), y: Math.round(el.querySelector('[data-status="in_review"] .list')!.scrollTop) }));
+  const go = (page: Page, hash: string) => page.evaluate((h) => (location.hash = h), hash);
+
+  /** Scrolls the board to In review and down in it, and returns where that is. */
+  async function scrollBoard(page: Page) {
+    await expect(page.locator('[data-status="in_review"] [data-ticket]').first()).toBeAttached();
+    // Short columns, so there is something to scroll down.
+    await page.addStyleTag({ content: '.list { max-height: 60px }' });
+    await columns(page).evaluate((el) => {
+      const col = el.querySelector<HTMLElement>('[data-status="in_review"]')!;
+      el.scrollTo({ left: col.offsetLeft - el.offsetLeft - 16, behavior: 'instant' });
+      col.querySelector('.list')!.scrollTo(0, 10);
+    });
+    const here = await at(page);
+    expect(here.x).toBeGreaterThan(200);
+    expect(here.y).toBe(10);
+    // The board notes its place on the scroll event, a frame later.
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('ra-board/1') ?? '{"y":{}}').y.in_review)).toBe(10);
+    return here;
+  }
+
+  test.describe('on a computer', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto('/?mock#/p/1/board');
+      await expect(toggle(page)).toBeVisible();
+    });
+
+    test('opens beside every screen, which stays usable, and is still open after a reload', async ({ page }) => {
+      for (const hash of ['#/p/1/board', '#/p/1/t/101/log', '#/p/1/backlog', '#/p/1/schedules', '#/settings/runs']) {
+        await go(page, hash);
+        await toggle(page).click();
+        await expect(ask(page)).toBeVisible();
+        expect(new URL(page.url()).hash).toBe(hash);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+        await toggle(page).click();
+        await expect(panel(page)).toHaveCount(0);
+      }
+      await page.reload();
+      await expect(toggle(page)).toBeVisible();
+      await expect(panel(page)).toHaveCount(0);
+
+      await go(page, '#/p/1/board');
+      const here = await scrollBoard(page);
+      await toggle(page).click();
+      await ask(page).fill('What is on the board?');
+      await ask(page).press('Control+Enter');
+      await expect(panel(page).getByText('are on PATH')).toBeVisible();
+      expect(await at(page)).toEqual(here);
+      const side = (await panel(page).boundingBox())!;
+      const button = (await page.getByRole('button', { name: 'New ticket' }).boundingBox())!;
+      expect(button.x + button.width).toBeLessThanOrEqual(side.x);
+      expect(await columns(page).evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(side.x);
+      await page.locator('[data-status="in_review"] [data-ticket]').first().click();
+      await expect(page).toHaveURL(/\/t\/\d+/);
+      await expect(panel(page).getByText('are on PATH')).toBeVisible();
+
+      await page.reload();
+      await expect(panel(page)).toBeVisible();
+    });
+
+    test('keeps the conversation and the half-typed message, for each project', async ({ page }) => {
+      await toggle(page).click();
+      await panel(page).locator('.conv .open').first().click();
+      await expect(panel(page).getByRole('heading', { level: 3 }).first()).not.toHaveText('Conversation'); // loaded
+      const title = await panel(page).getByRole('heading', { level: 3 }).first().textContent();
+      await follow(page).fill('half a mess');
+      await toggle(page).click();
+      await go(page, '#/p/1/backlog');
+      await toggle(page).click();
+      await expect(panel(page).getByRole('heading', { level: 3 }).first()).toHaveText(title!);
+      await expect(follow(page)).toHaveValue('half a mess');
+      // Another project has its own.
+      await go(page, '#/p/2/board');
+      await expect(ask(page)).toHaveValue('');
+      await go(page, '#/p/1/board');
+      await expect(follow(page)).toHaveValue('half a mess');
+    });
+
+    test('names the open ticket and sends it along', async ({ page }) => {
+      await toggle(page).click();
+      await expect(ask(page)).toBeVisible();
+      await expect(panel(page).getByText(/Looking at/)).toHaveCount(0);
+      const card = page.locator('[data-ticket="101"]');
+      await card.click();
+      await expect(panel(page).getByText(/Looking at #101 \S/)).toBeVisible();
+      await ask(page).fill('what is the state of this ticket?');
+      await ask(page).press('Control+Enter');
+      await expect(panel(page).getByText(/You have #101 open/)).toBeVisible();
+      await go(page, '#/p/1/board');
+      await expect(panel(page).getByText(/Looking at/)).toHaveCount(0);
+      await follow(page).fill('and now?');
+      await follow(page).press('Control+Enter');
+      await expect(panel(page).getByText('are on PATH')).toBeVisible();
+      // A ticket link in the answer opens the ticket, and the panel stays.
+      await panel(page).getByRole('link', { name: '#102' }).click();
+      await expect(page).toHaveURL(/\/t\/102/);
+      await expect(panel(page)).toBeVisible();
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.goto('/?mock#/p/1/board');
+      await expect(toggle(page)).toBeVisible();
+    });
+
+    test('is a sheet that leaves the screen as it was, also by the back gesture', async ({ page }) => {
+      const here = await scrollBoard(page);
+      await toggle(page).click();
+      await expect(ask(page)).toBeVisible();
+      await expect(page).toHaveURL(/\/board$/);
+      const sheet = (await panel(page).boundingBox())!;
+      const screen = page.viewportSize()!;
+      expect(sheet.width).toBe(screen.width);
+      expect(sheet.height).toBeGreaterThan(screen.height * 0.85);
+      await page.getByRole('button', { name: 'Close the Manager' }).click();
+      await expect(panel(page)).toHaveCount(0);
+      expect(await at(page)).toEqual(here);
+
+      await toggle(page).click();
+      await expect(ask(page)).toBeVisible();
+      await page.goBack();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/board$/);
+      expect(await at(page)).toEqual(here);
+
+      await toggle(page).click();
+      await page.reload();
+      await expect(toggle(page)).toBeVisible();
+      await expect(panel(page)).toHaveCount(0);
+    });
+
+    test('closes for a ticket link, and back leads to the screen before it', async ({ page }) => {
+      await toggle(page).click();
+      await ask(page).fill('which tools?');
+      await page.getByRole('button', { name: 'Ask', exact: true }).click();
+      await panel(page).getByRole('link', { name: '#102' }).click();
+      await expect(page).toHaveURL(/\/t\/102/);
+      await expect(panel(page)).toHaveCount(0);
+      // The same link again, over the ticket itself.
+      await toggle(page).click();
+      await panel(page).getByRole('link', { name: '#102' }).click();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/t\/102/);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/board$/);
+      await expect(panel(page)).toHaveCount(0);
+    });
+
+    test('keeps the message box above the keyboard', async ({ page }) => {
+      await toggle(page).click();
+      await panel(page).locator('.conv .open').first().click();
+      await expect(follow(page)).toBeVisible();
+      // A keyboard shrinks the visual viewport only.
+      await page.evaluate(() => {
+        Object.defineProperty(visualViewport!, 'height', { value: innerHeight - 300, configurable: true });
+        visualViewport!.dispatchEvent(new Event('resize'));
+      });
+      const visible = page.viewportSize()!.height - 300;
+      await expect.poll(async () => { const b = (await follow(page).boundingBox())!; return b.y + b.height; }).toBeLessThanOrEqual(visible);
+    });
+  });
+
+  test('a Manager link opens its conversation over the screen on show', async ({ page }) => {
+    await page.goto('/?mock#/p/1/t/101/log');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await toggle(page).click();
+    await panel(page).locator('.conv .open').first().click();
+    await expect(panel(page).getByRole('heading', { level: 3 }).first()).not.toHaveText('Conversation'); // loaded
+    const title = await panel(page).getByRole('heading', { level: 3 }).first().textContent();
+    const id = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ra-manager-shown')!)[1].conversationId as number);
+    await page.getByRole('button', { name: 'Back to conversations' }).click();
+    await page.getByRole('button', { name: 'Close the Manager' }).click();
+    await go(page, `#/p/1/manager/${id}`);
+    await expect(panel(page).getByRole('heading', { level: 3 }).first()).toHaveText(title!);
+    await expect(page).toHaveURL(/\/t\/101\/log$/);
+  });
+
+  test('the board comes back to the same place from every screen', async ({ page }) => {
+    await page.goto('/?mock#/p/1/board');
+    const here = await scrollBoard(page);
+    for (const hash of ['#/p/1/t/101/log', '#/p/1/backlog', '#/p/1/schedules', '#/settings/runs']) {
+      await go(page, hash);
+      await expect(columns(page)).toHaveCount(0);
+      await go(page, '#/p/1/board');
+      await expect.poll(() => at(page).catch(() => null)).toEqual(here);
+    }
+  });
 });
