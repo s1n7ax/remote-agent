@@ -231,8 +231,12 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(ideaBox).not.toContainText('**');
   await expect(ideaBox).not.toContainText('```');
   await page.getByRole('button', { name: 'Create & start' }).click();
-  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/log`));
+  await expect(page.getByText('Ticket created and started')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/board$`));
+  await page.locator('.col').getByRole('link', { name: /greeting/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/`));
   const id = Number(/\/t\/(\d+)\//.exec(page.url())![1]);
+  await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Log/ }).click();
   expect((await ticket(request, id)).issue).toBeGreaterThan(0);
   expect((await ticket(request, id)).idea).toBe(idea); // created with exactly the typed text
 
@@ -596,6 +600,109 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
   await expect(pill.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
   await request.delete(`/api/projects/${project.id}`, { headers });
 });
+
+// The phone shows one column at a time; the desktop window is too narrow for all seven.
+for (const [device, viewport] of [
+  ['a phone', { width: 390, height: 800 }],
+  ['a narrow desktop window', { width: 1000, height: 700 }],
+] as const) {
+  test(`on ${device}, creating a ticket never leaves the board or the backlog`, async ({ page, request }) => {
+    await page.setViewportSize(viewport);
+    const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();
+    // The fake run is over in a moment, so the test says which column holds the newest ticket.
+    let column = 'ready';
+    await page.route(`**/api/projects/${project.id}/board`, async (route) => {
+      const board = await (await request.get(`/api/projects/${project.id}/board`, { headers })).json();
+      const started = Object.entries(board.columns as Record<string, { id: number }[]>)
+        .filter(([status]) => status !== 'backlog')
+        .flatMap(([, tickets]) => tickets)
+        .sort((a, b) => b.id - a.id);
+      for (const status of Object.keys(board.columns)) if (status !== 'backlog') board.columns[status] = [];
+      board.columns[column] = started.slice(0, 1);
+      board.columns.done = [...(board.columns.done ?? []), ...started.slice(1)];
+      await route.fulfill({ json: board });
+    });
+    const moveTo = async (status: string) => {
+      column = status;
+      // Any change in the project makes the board load again.
+      await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea: 'Something else', agent: 'fake' } });
+      await expect(page.locator(`.col[data-status="${status}"] [data-ticket]`)).toHaveCount(1);
+    };
+    const sheet = page.getByRole('dialog', { name: 'New ticket' });
+    const create = async (idea: string, button: string) => {
+      await page.getByRole('button', { name: 'New ticket' }).click();
+      await sheet.getByRole('textbox', { name: 'Rough idea' }).fill(idea);
+      await sheet.getByRole('button', { name: button, exact: true }).click();
+    };
+    const card = (idea: string) => page.getByRole('link', { name: new RegExp(idea) });
+    const columns = page.locator('.columns');
+    const scrollLeft = () => columns.evaluate((el) => el.scrollLeft);
+    const showLastColumn = async () => {
+      await columns.evaluate((el) => el.scrollTo({ left: el.scrollWidth, behavior: 'instant' }));
+      await expect(page.getByRole('region', { name: 'Failed' })).toBeInViewport({ ratio: 0.5 });
+    };
+    const onBoard = new RegExp(`#/p/${project.id}/board$`);
+    const onBacklog = new RegExp(`#/p/${project.id}/backlog$`);
+
+    await page.goto(`/#/login?token=${token}`);
+    await page.goto(`/#/p/${project.id}/board`);
+    await expect(page.locator('.col').getByText('Loading…')).toHaveCount(0);
+
+    // Create on the board: a message, and nothing moves.
+    await showLastColumn();
+    const before = await scrollLeft();
+    await create('Water the plants', 'Create');
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText('Ticket created in backlog')).toBeVisible();
+    await expect(page).toHaveURL(onBoard);
+    expect(await scrollLeft()).toBe(before);
+
+    // Create & start on the board: the new card comes into view, and stays there when it moves on.
+    await create('Feed the cat', 'Create & start');
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText('Ticket created and started')).toBeVisible();
+    await expect(page).toHaveURL(onBoard);
+    await expect(card('Feed the cat')).toBeInViewport({ ratio: 1 });
+    await moveTo('in_review'); // far enough from Ready to be out of view, unlike Working on the desktop
+    await expect(card('Feed the cat')).toBeInViewport({ ratio: 1 });
+
+    // Once the user has touched the board, it stays where they left it.
+    column = 'ready';
+    await create('Walk the dog', 'Create & start');
+    await expect(card('Walk the dog')).toBeInViewport({ ratio: 1 });
+    await page.getByRole('heading', { name: 'Ready' }).click();
+    await showLastColumn();
+    const left = await scrollLeft();
+    await moveTo('working');
+    await page.waitForTimeout(500); // longer than a scroll takes to begin
+    expect(await scrollLeft()).toBe(left);
+
+    // Creating fails: the form keeps its text and nothing moves.
+    const tickets = `**/api/projects/${project.id}/tickets`;
+    await page.route(tickets, (route) => route.fulfill({ status: 500, json: { error: 'GitHub is down' } }));
+    await create('Mow the lawn', 'Create & start');
+    await expect(page.getByText('GitHub is down')).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'Rough idea' })).toHaveText('Mow the lawn');
+    await expect(page).toHaveURL(onBoard);
+    await page.unroute(tickets);
+
+    // Create on the Backlog tab stays there, with the ticket in the list.
+    await page.goto(`/#/p/${project.id}/backlog`);
+    await create('Sweep the floor', 'Create');
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText('Ticket created in backlog')).toBeVisible();
+    await expect(card('Sweep the floor')).toBeVisible();
+    await expect(page).toHaveURL(onBacklog);
+
+    // Create & start there opens the board on the new card, even with other columns before it.
+    column = 'failed';
+    await create('Paint the fence', 'Create & start');
+    await expect(page.getByText('Ticket created and started')).toBeVisible();
+    await expect(page).toHaveURL(onBoard);
+    await expect(card('Paint the fence')).toBeInViewport({ ratio: 1 });
+    await request.delete(`/api/projects/${project.id}`, { headers });
+  });
+}
 
 // A rename on GitHub, which sends the old name on to the new one: tickets
 // carry on, and the project takes the new name on the page that is open.

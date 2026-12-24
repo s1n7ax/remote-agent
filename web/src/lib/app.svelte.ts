@@ -39,6 +39,8 @@ class App {
     this.needsLogin = false;
     await this.load();
   }
+  /** The ticket Create & start just made, for the board to show once; the board clears it. */
+  startedTicket: number | undefined;
   toast = $state<{ text: string; kind: 'ok' | 'error'; action?: { label: string; run: () => void } } | null>(null);
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
 
