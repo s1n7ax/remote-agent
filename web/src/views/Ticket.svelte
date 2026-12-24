@@ -431,7 +431,7 @@
       {/if}
       <QuestionsTab rounds={detail.rounds} {detail} {onsaved} onrewound={load} />
     {:else if tab === 'log'}
-      <LogTab {ticketId} runs={detail.runs} />
+      <LogTab projectId={project.id} {ticketId} runs={detail.runs} />
     {:else if tab === 'proof'}
       <ProofTab proof={detail.proof} files={detail.proofFiles}>
         {#if reviewing}

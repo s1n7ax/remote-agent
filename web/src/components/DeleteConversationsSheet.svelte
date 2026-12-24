@@ -2,6 +2,7 @@
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { deleteTitle } from '../lib/manager';
+  import { outbox } from '../lib/outbox.svelte';
   import type { Conversation } from '../lib/types';
   import Sheet from './Sheet.svelte';
 
@@ -43,7 +44,9 @@
     );
     deleting = false;
     open = false;
-    if (ok) ondeleted?.();
+    if (!ok) return;
+    outbox.forgetConversations(ids);
+    ondeleted?.();
   }
 </script>
 

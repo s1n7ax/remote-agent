@@ -195,7 +195,7 @@ func TestInterruptThenSend(t *testing.T) {
 		}
 	}
 	// A steer while running is accepted.
-	if err := s.Send(ctx, "steer me"); err != nil {
+	if err := s.Send(ctx, "steer me", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Interrupt(ctx); err != nil {
@@ -209,7 +209,7 @@ func TestInterruptThenSend(t *testing.T) {
 			break
 		}
 	}
-	if err := s.Send(ctx, "again"); err != nil {
+	if err := s.Send(ctx, "again", nil); err != nil {
 		t.Fatal(err)
 	}
 	evs, done := collect(t, s)

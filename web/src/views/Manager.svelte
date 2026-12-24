@@ -9,15 +9,18 @@
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { errorText, relative } from '../lib/format';
   import { dayGroups } from '../lib/manager';
+  import { newConversations, newKey, newPlace, placeOf } from '../lib/outbox';
+  import { outbox } from '../lib/outbox.svelte';
   import { href, router } from '../lib/router.svelte';
   import type { AgentKind, Conversation as Conv, ManagerView, Project } from '../lib/types';
 
-  let { project, conversationId }: { project: Project; conversationId?: number } = $props();
+  let { project, conversationId, conversationKey }: { project: Project; conversationId?: number; conversationKey?: string } = $props();
+
+  const inConversation = $derived(conversationId !== undefined || conversationKey !== undefined);
 
   let view = $state<ManagerView | null>(null);
   let error = $state<string | null>(null);
   let text = $state('');
-  let sending = $state(false);
   let pick = $state<{ agent: AgentKind; model: string; effort: string }>({ agent: 'claude', model: '', effort: '' });
   let hours = $state(24);
   // What the delete confirmation would remove: one row's conversation, or
@@ -56,7 +59,7 @@
   let loadedFor = 0;
   $effect(() => {
     const pid = project.id;
-    if (conversationId) return;
+    if (inConversation) return;
     if (pid !== loadedFor) {
       view = null;
       loadedFor = pid;
@@ -68,7 +71,7 @@
   // a new message (its time and place move).
   onMount(() =>
     subscribe((ev) => {
-      if (ev.projectId !== project.id || conversationId) return;
+      if (ev.projectId !== project.id || inConversation) return;
       if (ev.type === 'conversation') load();
       else if (ev.type === 'run_event' && (ev.data.kind === 'user' || ev.data.kind === 'text') && view?.conversations.some((c) => c.id === ev.ticketId)) load();
     }),
@@ -82,17 +85,23 @@
     return () => clearInterval(t);
   });
   const groups = $derived(view ? dayGroups(view.conversations, nowMs) : []);
+  // Conversations whose first message has not reached the server.
+  const unopened = $derived(newConversations(outbox.items, project.id, view?.conversations.map((c) => c.key) ?? []));
 
-  async function start(e: SubmitEvent) {
+  /** Whether the conversation holds a message that was not sent, by its id or by the key it was opened with. */
+  function unsent(c: Conv): boolean {
+    return outbox.failedAt(placeOf({ kind: 'conversation', id: c.id })) || (!!c.key && outbox.failedAt(newPlace(c.key)));
+  }
+
+  /** Opens the conversation at once; the outbox sends its first message. */
+  function start(e: SubmitEvent) {
     e.preventDefault();
     const t = text.trim();
-    if (!t || sending) return;
-    sending = true;
-    const c = await app.attempt(() => api.startConversation(project.id, { text: t, ...pick }));
-    sending = false;
-    if (!c) return;
+    if (!t) return;
     text = '';
-    router.go({ name: 'manager', projectId: project.id, conversationId: c.id });
+    const key = newKey();
+    outbox.send(project.id, { kind: 'new', conversationKey: key, ...pick }, t);
+    router.go({ name: 'manager', projectId: project.id, conversationKey: key });
   }
 
   async function setChecks(p: { managerChecks?: boolean; managerCheckHours?: number }) {
@@ -104,8 +113,8 @@
   }
 </script>
 
-{#if conversationId}
-  {#key conversationId}<Conversation {project} id={conversationId} />{/key}
+{#if inConversation}
+  {#key outbox.screen({ name: 'manager', projectId: project.id, conversationId, conversationKey })}<Conversation {project} id={conversationId} {conversationKey} />{/key}
 {:else}
   <div class="page">
     <div class="row spread">
@@ -128,7 +137,7 @@
         <summary class="muted small">{app.agent(pick.agent)?.label ?? pick.agent} · {app.modelLabel(pick.agent, pick.model)} · {pick.effort}</summary>
         <ModelPicker agent={pick.agent} model={pick.model} effort={pick.effort} onchange={(v) => (pick = v)} />
       </details>
-      <button class="btn primary" type="submit" disabled={sending || !text.trim()}><Icon name="send" size={18} /> Ask</button>
+      <button class="btn primary" type="submit" disabled={!text.trim()}><Icon name="send" size={18} /> Ask</button>
     </form>
 
     {#if error}
@@ -142,6 +151,14 @@
           <button class="btn ghost small danger" type="button" onclick={() => confirmDelete([...view!.conversations], true)}>Delete all</button>
         {/if}
       </div>
+      {#each unopened as c (c.key)}
+        <div class="panel conv">
+          <a class="open" href={href({ name: 'manager', projectId: project.id, conversationKey: c.key })}>
+            <span class="title"><strong>{c.title}</strong></span>
+            {#if c.failed}<span class="unsent small">Message not sent</span>{:else}<span class="muted small">Sending…</span>{/if}
+          </a>
+        </div>
+      {/each}
       {#each groups as g (g.day)}
         <h3 class="day muted small">{g.day}</h3>
         {#each g.conversations as c (c.id)}
@@ -155,12 +172,13 @@
                 {#if c.answering}answering…{:else}{relative(c.lastMessageAt ?? c.updatedAt, nowMs)}{/if}
                 · {app.modelLabel(c.agent, c.model)}
               </span>
+              {#if unsent(c)}<span class="unsent small">Message not sent</span>{/if}
             </a>
             <button class="btn ghost small" type="button" onclick={() => confirmDelete([c], false)} aria-label="Delete “{c.title}”"><Icon name="trash" size={18} /></button>
           </div>
         {/each}
       {:else}
-        <div class="empty"><p>No conversations yet.</p></div>
+        {#if !unopened.length}<div class="empty"><p>No conversations yet.</p></div>{/if}
       {/each}
 
       <h2>Board checks</h2>
@@ -239,6 +257,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .unsent {
+    color: var(--bad);
+    font-weight: 600;
   }
   .notice {
     color: var(--lamp-needs_input);

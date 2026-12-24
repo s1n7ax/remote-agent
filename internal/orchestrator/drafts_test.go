@@ -103,7 +103,7 @@ func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	h.waitInactive(c.ID)
 
 	// A reply that cannot resume its session is told about the drafts.
-	if err := h.o.Ask(h.ctx, c.ID, "redo it"); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, "redo it", ""); err != nil {
 		t.Fatal(err)
 	}
 	r2 := h.nextRun()
@@ -423,7 +423,7 @@ func TestDraftLoopsAndRedo(t *testing.T) {
 	h.waitInactive(c.ID)
 
 	// The replayed conversation tells the Manager the links.
-	if err := h.o.Ask(h.ctx, c.ID, "and now?"); err != nil {
+	if err := h.o.Ask(h.ctx, c.ID, "and now?", ""); err != nil {
 		t.Fatal(err)
 	}
 	r2 := h.nextRun()

@@ -143,10 +143,15 @@ type Orchestrator struct {
 	// its GitHub issue in the order they were saved.
 	editMu sync.Mutex
 
-	mu       sync.Mutex
-	active   map[int64]*activeRun // by ticket id
-	byRun    map[int64]*activeRun
-	starting map[int64]bool // conversations whose reply is starting
+	mu     sync.Mutex
+	active map[int64]*activeRun // by ticket id
+	byRun  map[int64]*activeRun
+	// taking holds the places a message is being taken for (see enter);
+	// the channel closes when the place is free again.
+	taking map[string]chan struct{}
+	// opened holds the keys of conversations StartConversation is opening,
+	// by ticket id, until their first message is logged with the key.
+	opened   map[int64]string
 	deleting map[int64]bool // projects being deleted: nothing new starts
 	// preparing marks tickets inside startRun, before they are active.
 	preparing map[int64]bool
@@ -216,7 +221,8 @@ func New(o Options) *Orchestrator {
 		browser:   make(chan struct{}, 1),
 		active:    map[int64]*activeRun{},
 		byRun:     map[int64]*activeRun{},
-		starting:  map[int64]bool{},
+		taking:    map[string]chan struct{}{},
+		opened:    map[int64]string{},
 		deleting:  map[int64]bool{},
 		preparing: map[int64]bool{},
 		cleaning:  map[int64]bool{},
@@ -475,7 +481,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		if waitBrowser(t) {
 			continue
 		}
-		started, err := o.startRun(ctx, t, "", inLane)
+		started, err := o.startRun(ctx, t, userMessage{}, inLane)
 		if err != nil {
 			o.log.Error("start run", "ticket", t.ID, "err", err)
 			msg := err.Error()

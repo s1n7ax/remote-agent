@@ -4,6 +4,7 @@ package pi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -170,7 +171,7 @@ func (s *session) finish(ctx context.Context, lim *proc.Limiter) {
 }
 
 // Send steers the running agent, or starts a new prompt after an interrupt.
-func (s *session) Send(ctx context.Context, text string) error {
+func (s *session) Send(ctx context.Context, text string, data json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.final != nil || s.stopped {
@@ -185,7 +186,7 @@ func (s *session) Send(ctx context.Context, text string) error {
 		return fmt.Errorf("pi: send: %w", err)
 	}
 	s.idle = false
-	s.em.Log(domain.EventUser, text, nil)
+	s.em.Log(domain.EventUser, text, data)
 	return nil
 }
 

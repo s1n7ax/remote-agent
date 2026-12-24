@@ -9,6 +9,7 @@
   import WorkingNow from './components/WorkingNow.svelte';
   import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
+  import { outbox } from './lib/outbox.svelte';
   import { href, router } from './lib/router.svelte';
   import Backlog from './views/Backlog.svelte';
   import Board from './views/Board.svelte';
@@ -65,6 +66,10 @@
     app.load();
   });
 
+  $effect(() => {
+    if (app.state) outbox.start();
+  });
+
   // The project on screen was deleted (here or on another device): go to
   // another project's board, or the empty "add a project" state.
   $effect(() => {
@@ -81,9 +86,9 @@
     }
   });
 
-  // New screen starts at the top; switching tabs inside a ticket or Settings keeps the scroll position. A skill or file opened in Settings is a new screen.
+  // New screen starts at the top; switching tabs inside a ticket or Settings keeps the scroll position. A skill or file opened in Settings is a new screen; a conversation getting its id is not.
   const screenKey = $derived(
-    route.name === 'ticket' ? `ticket/${route.ticketId}` : route.name === 'settings' ? href({ ...route, tab: undefined }) : JSON.stringify(route),
+    route.name === 'ticket' ? `ticket/${route.ticketId}` : route.name === 'settings' ? href({ ...route, tab: undefined }) : route.name === 'manager' ? outbox.screen(route) : JSON.stringify(route),
   );
   $effect(() => {
     void screenKey;
@@ -150,7 +155,7 @@
   {:else if project && route.name === 'schedules'}
     <Schedules {project} />
   {:else if project && route.name === 'manager'}
-    <Manager {project} conversationId={route.conversationId} />
+    <Manager {project} conversationId={route.conversationId} conversationKey={route.conversationKey} />
   {:else if !app.state.projects.length}
     <div class="page">
       <div class="empty">

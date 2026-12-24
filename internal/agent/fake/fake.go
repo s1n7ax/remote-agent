@@ -5,6 +5,7 @@ package fake
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -78,14 +79,14 @@ func (s *Session) Messages() []string {
 }
 
 // Send records and logs a message; a script waiting for one resumes.
-func (s *Session) Send(ctx context.Context, text string) error {
+func (s *Session) Send(ctx context.Context, text string, data json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
 		return agent.ErrEnded
 	}
 	s.sent = append(s.sent, text)
-	s.em.Log(domain.EventUser, text, nil)
+	s.em.Log(domain.EventUser, text, data)
 	select {
 	case s.messages <- text:
 	default: // a script that never waits need not hold every message

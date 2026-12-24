@@ -253,7 +253,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, addedmcp.ErrInvalid), errors.Is(err, chatgpt.ErrInvalid):
 		code = http.StatusBadRequest
-	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrStarted):
+	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrRunEnded), errors.Is(err, orchestrator.ErrNotDelivered), errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrStarted):
 		code = http.StatusConflict
 	case errors.Is(err, orchestrator.ErrDraining):
 		code = http.StatusServiceUnavailable
@@ -261,7 +261,11 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if code == http.StatusInternalServerError {
 		s.Log.Error("api error", "method", r.Method, "path", r.URL.Path, "err", err)
 	}
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	body := map[string]string{"error": err.Error()}
+	if errors.Is(err, orchestrator.ErrRunEnded) {
+		body["code"] = "run_ended" // the app offers no Retry for it
+	}
+	writeJSON(w, code, body)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

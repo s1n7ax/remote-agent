@@ -271,7 +271,7 @@ func TestRunStartingOnMergedTicketStops(t *testing.T) {
 	// stale is a fix run with a PR: point it at a stage that does not read
 	// the PR head, so the start reaches the ticket update.
 	stale.Stage = domain.StageBuild
-	if started, err := h.o.startRun(h.ctx, stale, "", false); err != nil || !started {
+	if started, err := h.o.startRun(h.ctx, stale, userMessage{}, false); err != nil || !started {
 		t.Fatalf("startRun = %v, %v", started, err)
 	}
 	r := <-h.runner.starts

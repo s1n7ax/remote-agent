@@ -617,16 +617,14 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in struct {
-		Text string `json:"text"`
-	}
+	var in orchestrator.TicketMessage
 	if err := decode(r, &in); err != nil {
 		return err
 	}
 	if strings.TrimSpace(in.Text) == "" {
 		return badRequest("empty message")
 	}
-	if err := s.Orch.SendMessage(r.Context(), id, in.Text); err != nil {
+	if err := s.Orch.SendMessage(r.Context(), id, in); err != nil {
 		return err
 	}
 	return ok(w, map[string]bool{"sent": true})

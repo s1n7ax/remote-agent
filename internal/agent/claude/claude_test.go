@@ -195,7 +195,7 @@ func TestInterruptThenSend(t *testing.T) {
 			break
 		}
 	}
-	if err := s.Send(ctx, "go on"); err != nil {
+	if err := s.Send(ctx, "go on", nil); err != nil {
 		t.Fatal(err)
 	}
 	evs, done := collect(t, s)
@@ -208,7 +208,7 @@ func TestInterruptThenSend(t *testing.T) {
 	if got := logs(evs, domain.EventText); !slices.Equal(got, []string{"echo: go on prio=next"}) {
 		t.Errorf("text = %q", got)
 	}
-	if err := s.Send(ctx, "late"); !errors.Is(err, agent.ErrEnded) {
+	if err := s.Send(ctx, "late", nil); !errors.Is(err, agent.ErrEnded) {
 		t.Errorf("Send after end = %v", err)
 	}
 }
