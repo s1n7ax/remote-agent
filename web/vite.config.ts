@@ -17,6 +17,7 @@ function keepGitkeep(): Plugin {
 export default defineConfig({
   plugins: [svelte(), keepGitkeep()],
   build: { outDir: 'dist', emptyOutDir: true, target: 'es2022' },
+  preview: { host: '127.0.0.1', allowedHosts: true },
   server: {
     proxy: { '/api': { target: 'http://127.0.0.1:7700', changeOrigin: false } },
   },

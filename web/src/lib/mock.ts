@@ -1619,7 +1619,8 @@ on('GET', '/api/projects/(\\d+)/manager', (m) => ({
     .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)),
   checks: { on: find(projects, (p) => p.id === +m[1], 'project').managerChecks, hours: find(projects, (p) => p.id === +m[1], 'project').managerCheckHours, nextAt: new Date(Date.now() + 6 * 3600e3).toISOString() },
 }));
-function mockReply(c: Conversation, text: string) {
+function mockReply(c: Conversation, text: string, ticketId?: number) {
+  const about = tickets.find((t) => t.id === ticketId);
   const user: RunEvent = { id: ++eventId, runId: 990, kind: 'user', text, createdAt: new Date().toISOString() };
   (convEvents[c.id] ??= []).push(user);
   c.status = 'working';
@@ -1630,7 +1631,7 @@ function mockReply(c: Conversation, text: string) {
     const steps: [EventKind, string][] = [
       ['tool_call', 'Bash: which go node npm && go version'],
       ['tool_result', '/usr/bin/go\n/usr/bin/node\n/usr/bin/npm\ngo version go1.27.3 linux/amd64'],
-      ['text', 'Yes — `go`, `node` and `npm` are on PATH (go 1.27.3). See #102 for the last build that used them.'],
+      ['text', about ? `You have #${about.id} open, **${about.title}**. It is in **${about.status.replace('_', ' ')}**, at the ${about.stage} stage.` : 'Yes — `go`, `node` and `npm` are on PATH (go 1.27.3). See #102 for the last build that used them.'],
     ];
     for (const [kind, t] of steps) {
       const e: RunEvent = { id: ++eventId, runId: 990, kind, text: t, createdAt: new Date().toISOString() };
@@ -1649,7 +1650,7 @@ on('POST', '/api/projects/(\\d+)/manager', (m, b) => {
     answering: false,
   };
   conversations.push(c);
-  mockReply(c, b.text);
+  mockReply(c, b.text, b.ticketId);
   return c;
 });
 on('GET', '/api/manager/(\\d+)', (m) => ({
@@ -1707,7 +1708,7 @@ on('POST', '/api/projects/(\\d+)/manager/delete', (m, b) => {
   return { deleted: gone.length };
 });
 on('POST', '/api/manager/(\\d+)/messages', (m, b) => {
-  mockReply(find(conversations, (c) => c.id === +m[1], 'conversation'), b.text);
+  mockReply(find(conversations, (c) => c.id === +m[1], 'conversation'), b.text, b.ticketId);
   return { sent: true };
 });
 on('POST', '/api/manager/(\\d+)/stop', () => ({ stopped: true }));

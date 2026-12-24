@@ -1,22 +1,22 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import ModelPicker from '../components/ModelPicker.svelte';
-  import Conversation from '../components/Conversation.svelte';
-  import DeleteConversationsSheet from '../components/DeleteConversationsSheet.svelte';
-  import Icon from '../components/Icon.svelte';
+  import ModelPicker from './ModelPicker.svelte';
+  import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
+  import Icon from './Icon.svelte';
+  import OpenTicket from './OpenTicket.svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { errorText, relative } from '../lib/format';
   import { dayGroups } from '../lib/manager';
-  import { href, router } from '../lib/router.svelte';
-  import type { AgentKind, Conversation as Conv, ManagerView, Project } from '../lib/types';
+  import { managerPanel } from '../lib/managerPanel.svelte';
+  import type { AgentKind, Conversation as Conv, ManagerView, Project, Ticket } from '../lib/types';
 
-  let { project, conversationId }: { project: Project; conversationId?: number } = $props();
+  let { project, ticket }: { project: Project; ticket: Ticket | null } = $props();
+  const key = $derived(`p${project.id}`);
 
   let view = $state<ManagerView | null>(null);
   let error = $state<string | null>(null);
-  let text = $state('');
   let sending = $state(false);
   let pick = $state<{ agent: AgentKind; model: string; effort: string }>({ agent: 'claude', model: '', effort: '' });
   let hours = $state(24);
@@ -56,7 +56,6 @@
   let loadedFor = 0;
   $effect(() => {
     const pid = project.id;
-    if (conversationId) return;
     if (pid !== loadedFor) {
       view = null;
       loadedFor = pid;
@@ -68,7 +67,7 @@
   // a new message (its time and place move).
   onMount(() =>
     subscribe((ev) => {
-      if (ev.projectId !== project.id || conversationId) return;
+      if (ev.projectId !== project.id) return;
       if (ev.type === 'conversation') load();
       else if (ev.type === 'run_event' && (ev.data.kind === 'user' || ev.data.kind === 'text') && view?.conversations.some((c) => c.id === ev.ticketId)) load();
     }),
@@ -85,14 +84,14 @@
 
   async function start(e: SubmitEvent) {
     e.preventDefault();
-    const t = text.trim();
+    const t = (managerPanel.texts[key] ?? '').trim();
     if (!t || sending) return;
     sending = true;
-    const c = await app.attempt(() => api.startConversation(project.id, { text: t, ...pick }));
+    const c = await app.attempt(() => api.startConversation(project.id, { text: t, ...pick, ticketId: ticket?.id }));
     sending = false;
     if (!c) return;
-    text = '';
-    router.go({ name: 'manager', projectId: project.id, conversationId: c.id });
+    managerPanel.texts[key] = '';
+    managerPanel.show(project.id, c.id);
   }
 
   async function setChecks(p: { managerChecks?: boolean; managerCheckHours?: number }) {
@@ -104,18 +103,12 @@
   }
 </script>
 
-{#if conversationId}
-  {#key conversationId}<Conversation {project} id={conversationId} />{/key}
-{:else}
-  <div class="page">
-    <div class="row spread">
-      <h1>Manager</h1>
-    </div>
+  <div class="manager-list">
     <p class="muted small">Ask about this project's board, its tickets, or the environment its agents work in. The Manager looks and answers; it never changes anything.</p>
 
     <form class="panel ask" onsubmit={start}>
       <textarea
-        bind:value={text}
+        bind:value={managerPanel.texts[key]}
         rows="3"
         placeholder="What's on the board? Why did #12 fail? Can we build this locally?"
         aria-label="Ask the Manager"
@@ -124,11 +117,12 @@
           e.preventDefault();
           (e.currentTarget.form as HTMLFormElement).requestSubmit();
         }}></textarea>
+      <OpenTicket {ticket} />
       <details>
         <summary class="muted small">{app.agent(pick.agent)?.label ?? pick.agent} · {app.modelLabel(pick.agent, pick.model)} · {pick.effort}</summary>
         <ModelPicker agent={pick.agent} model={pick.model} effort={pick.effort} onchange={(v) => (pick = v)} />
       </details>
-      <button class="btn primary" type="submit" disabled={sending || !text.trim()}><Icon name="send" size={18} /> Ask</button>
+      <button class="btn primary" type="submit" disabled={sending || !managerPanel.texts[key]?.trim()}><Icon name="send" size={18} /> Ask</button>
     </form>
 
     {#if error}
@@ -146,7 +140,7 @@
         <h3 class="day muted small">{g.day}</h3>
         {#each g.conversations as c (c.id)}
           <div class="panel conv">
-            <a class="open" href={href({ name: 'manager', projectId: project.id, conversationId: c.id })}>
+            <button class="open" type="button" onclick={() => managerPanel.show(project.id, c.id)}>
               <span class="title">
                 {#if c.noticeKey}<span class="notice" title="Notice from a board check"><Icon name="bell" size={14} /></span>{/if}
                 <strong>{c.title}</strong>
@@ -155,7 +149,7 @@
                 {#if c.answering}answering…{:else}{relative(c.lastMessageAt ?? c.updatedAt, nowMs)}{/if}
                 · {app.modelLabel(c.agent, c.model)}
               </span>
-            </a>
+            </button>
             <button class="btn ghost small" type="button" onclick={() => confirmDelete([c], false)} aria-label="Delete “{c.title}”"><Icon name="trash" size={18} /></button>
           </div>
         {/each}
@@ -182,9 +176,19 @@
     {/if}
   </div>
   <DeleteConversationsSheet bind:open={confirming} projectId={project.id} conversations={toDelete.conversations} all={toDelete.all} ondeleted={load} />
-{/if}
 
 <style>
+  .manager-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 16px calc(24px + var(--safe-b));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    align-content: start;
+  }
   .ask {
     display: grid;
     gap: 8px;
@@ -226,7 +230,11 @@
     gap: 2px;
     flex: 1;
     min-width: 0;
-    text-decoration: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
     color: inherit;
   }
   .title {

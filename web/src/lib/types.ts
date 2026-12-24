@@ -204,6 +204,8 @@ export interface DraftLink {
 
 export interface ConversationInput {
   text: string;
+  /** The ticket on screen while asking. */
+  ticketId?: number;
   agent: AgentKind;
   model: string;
   effort: string;

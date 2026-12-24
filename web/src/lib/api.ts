@@ -195,11 +195,11 @@ export const api = {
   manager: (projectId: number) => call<ManagerView>('GET', `/api/projects/${projectId}/manager`),
   startConversation: (projectId: number, c: ConversationInput) => call<Ticket>('POST', `/api/projects/${projectId}/manager`, c),
   conversation: (id: number) => call<ConversationDetail>('GET', `/api/manager/${id}`),
-  patchConversation: (id: number, p: Partial<Omit<ConversationInput, 'text'>>) => call<Conversation>('PATCH', `/api/manager/${id}`, p),
+  patchConversation: (id: number, p: Partial<Omit<ConversationInput, 'text' | 'ticketId'>>) => call<Conversation>('PATCH', `/api/manager/${id}`, p),
   deleteConversation: (id: number, forgetNotice = false) => call<Done<'deleted'>>('DELETE', `/api/manager/${id}${forgetNotice ? '?forgetNotice=true' : ''}`),
   deleteConversations: (projectId: number, ids: number[], forgetNotices: boolean) =>
     call<{ deleted: number }>('POST', `/api/projects/${projectId}/manager/delete`, { ids, forgetNotices }),
-  askManager: (id: number, text: string) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text }),
+  askManager: (id: number, text: string, ticketId?: number) => call<Done<'sent'>>('POST', `/api/manager/${id}/messages`, { text, ticketId }),
   stopManager: (id: number) => call<Done<'stopped'>>('POST', `/api/manager/${id}/stop`),
   /** Creates the draft's ticket, in Ready when start is set and in Backlog otherwise; again returns the same ticket. */
   createFromDraft: (id: number, draftId: number, start: boolean) =>

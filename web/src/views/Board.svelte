@@ -1,4 +1,10 @@
+<script lang="ts" module>
+  /** Where each project's board was left: the columns' sideways scroll and each column's own. */
+  const left = new Map<number, { x: number; y: Record<string, number> }>();
+</script>
+
 <script lang="ts">
+  import { tick } from 'svelte';
   import NewTicketButton from '../components/NewTicketButton.svelte';
   import TicketCard from '../components/TicketCard.svelte';
   import { liveBoard } from '../lib/liveBoard.svelte';
@@ -12,6 +18,18 @@
     (b) => {
       if (shownFor === b.projectId) return;
       shownFor = b.projectId;
+      const at = left.get(b.projectId);
+      if (at) {
+        tick().then(() => {
+          if (!scroller) return;
+          scroller.scrollTo({ left: at.x, behavior: 'instant' });
+          for (const [s, y] of Object.entries(at.y)) listOf(s)?.scrollTo(0, y);
+          onscroll();
+          restored = b.projectId;
+        });
+        return;
+      }
+      restored = b.projectId;
       const first = BOARD_STATUSES.find((s) => b.columns[s]?.length) ?? BOARD_STATUSES[0];
       requestAnimationFrame(() => show(first, 'instant'));
     },
@@ -22,6 +40,15 @@
   let tabsEl = $state<HTMLElement>();
   // The project whose first column with tickets was scrolled into view.
   let shownFor: number | undefined;
+  // The project whose position is back in place; before that a scroll is not the user's.
+  let restored: number | undefined;
+  const listOf = (s: string) => scroller?.querySelector<HTMLElement>(`[data-status="${s}"] .list`);
+  function remember() {
+    if (!scroller || restored !== project.id) return;
+    const y: Record<string, number> = {};
+    for (const s of BOARD_STATUSES) y[s] = listOf(s)?.scrollTop ?? 0;
+    left.set(project.id, { x: scroller.scrollLeft, y });
+  }
 
   function show(s: Status, behavior: ScrollBehavior = 'smooth') {
     const col = scroller?.querySelector<HTMLElement>(`[data-status="${s}"]`);
@@ -32,6 +59,7 @@
 
   function onscroll() {
     if (!scroller) return;
+    remember();
     const cols = [...scroller.querySelectorAll<HTMLElement>('[data-status]')];
     const x = scroller.scrollLeft + scroller.clientWidth * 0.35;
     let best = cols[0];
@@ -70,7 +98,7 @@
         {@const list = board?.columns[s] ?? []}
         <section class="col" data-status={s} style:--lamp="var(--lamp-{s})" aria-label={STATUS_LABEL[s]}>
           <header><span class="lamp"></span><h2>{STATUS_LABEL[s]}</h2><span class="muted small">{list.length}</span></header>
-          <div class="list">
+          <div class="list" onscroll={remember}>
             {#each list as t (t.id)}
               <TicketCard {t} />
             {:else}
@@ -157,7 +185,7 @@
   }
   .col {
     flex: none;
-    width: calc(100vw - 48px);
+    width: calc(100% - 16px);
     max-width: 420px;
     scroll-snap-align: start;
     display: flex;

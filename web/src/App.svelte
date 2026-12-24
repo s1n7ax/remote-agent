@@ -9,10 +9,11 @@
   import WorkingNow from './components/WorkingNow.svelte';
   import { waitingElsewhere } from './lib/waiting';
   import { app } from './lib/app.svelte';
-  import { href, router } from './lib/router.svelte';
+  import { href, router, type Route } from './lib/router.svelte';
   import Backlog from './views/Backlog.svelte';
   import Board from './views/Board.svelte';
-  import Manager from './views/Manager.svelte';
+  import ManagerPanel from './components/ManagerPanel.svelte';
+  import { isWide, managerPanel } from './lib/managerPanel.svelte';
   import Schedules from './views/Schedules.svelte';
   import Settings from './views/Settings.svelte';
   import Ticket from './views/Ticket.svelte';
@@ -90,20 +91,33 @@
     window.scrollTo(0, 0);
   });
 
+  // Old Manager links and notifications open the panel over the screen the user was on.
+  let under: Route | undefined;
+  $effect(() => {
+    if (route.name === 'manager') {
+      managerPanel.show(route.projectId, route.conversationId);
+      const back = under && (!('projectId' in under) || under.projectId === route.projectId) ? under : undefined;
+      router.go(back ?? { name: 'board', projectId: route.projectId }, true);
+    } else {
+      under = route;
+      // On a phone a ticket opened from the panel is shown, not covered.
+      if (route.name === 'ticket' && !isWide()) managerPanel.set(false);
+    }
+  });
+
   const nav = $derived(
     fallback
       ? [
           { name: 'board', label: 'Board', icon: 'board', link: href({ name: 'board', projectId: fallback.id }), on: route.name === 'board' || route.name === 'ticket' },
-          { name: 'manager', label: 'Manager', icon: 'chat', link: href({ name: 'manager', projectId: fallback.id }), on: route.name === 'manager' },
           { name: 'backlog', label: 'Backlog', icon: 'backlog', link: href({ name: 'backlog', projectId: fallback.id }), on: route.name === 'backlog' },
           { name: 'schedules', label: 'Jobs', icon: 'clock', link: href({ name: 'schedules', projectId: fallback.id }), on: route.name === 'schedules' },
           { name: 'settings', label: 'Settings', icon: 'settings', link: href({ name: 'settings' }), on: route.name === 'settings' },
         ]
       : [],
   ) as NavItem[];
-  // Phones: a floating pill with Board and Manager; the rest sit behind the dots.
-  const primary = $derived(nav.filter((n) => n.name === 'board' || n.name === 'manager'));
-  const secondary = $derived(nav.filter((n) => n.name !== 'board' && n.name !== 'manager'));
+  // Phones: a floating pill with Board and the Manager's button; the rest sit behind the dots.
+  const primary = $derived(nav.filter((n) => n.name === 'board'));
+  const secondary = $derived(nav.filter((n) => n.name !== 'board'));
   let more = $state(false);
 
   // Waiting on you in every project but the one on screen: its board shows its own.
@@ -123,6 +137,11 @@
       <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}>{n.label}</a>
     {/each}
   </nav>
+  {#if fallback}
+    <button class={['ask', { on: managerPanel.open }]} type="button" aria-expanded={managerPanel.open} onclick={() => managerPanel.set(!managerPanel.open)}>
+      <Icon name="chat" size={18} /> Manager
+    </button>
+  {/if}
 </header>
 
 <main>
@@ -149,8 +168,6 @@
     {#key route.ticketId}<Ticket {project} ticketId={route.ticketId} tab={route.tab} />{/key}
   {:else if project && route.name === 'schedules'}
     <Schedules {project} />
-  {:else if project && route.name === 'manager'}
-    <Manager {project} conversationId={route.conversationId} />
   {:else if !app.state.projects.length}
     <div class="page">
       <div class="empty">
@@ -170,6 +187,8 @@
     {#each primary as n (n.name)}
       <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>
     {/each}
+    <button class={{ on: managerPanel.open }} type="button" aria-expanded={managerPanel.open} onclick={() => managerPanel.set(!managerPanel.open)}
+      ><Icon name="chat" size={22} /><span>Manager</span></button>
     <button class={['dots', { on: !!cur }]} type="button" onclick={() => (more = true)} aria-haspopup="dialog" aria-label={cur ? `More (${cur.label})` : 'More'}
       ><Icon name={cur?.icon ?? 'more'} size={22} /></button>
   </nav>
@@ -177,6 +196,10 @@
 <MoreSheet bind:open={more} items={secondary} />
 
 {#if app.state}<ProjectSwitcher bind:this={switcher} bind:open={switching} current={fallback} />{/if}
+
+{#if app.state && fallback && managerPanel.open}
+  <ManagerPanel project={fallback} ticketId={route.name === 'ticket' ? route.ticketId : undefined} />
+{/if}
 
 <ReadAloud />
 
@@ -262,6 +285,24 @@
     background: var(--sunken);
     color: var(--ink);
   }
+  .ask {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    margin-left: auto;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-m);
+    background: var(--raised);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .ask.on {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
   .bottomnav {
     position: fixed;
     /* centred, and never wider than the screen */
@@ -345,6 +386,12 @@
     }
     .topnav {
       display: flex;
+    }
+    .ask {
+      display: inline-flex;
+    }
+    main {
+      margin-right: var(--manager-w, 0px);
     }
     .bottomnav {
       display: none;

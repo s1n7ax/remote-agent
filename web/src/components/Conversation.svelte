@@ -6,21 +6,23 @@
   import { clock, errorText } from '../lib/format';
   import { chatItems, type ChatItem } from '../lib/manager';
   import { linkTickets } from '../lib/markdown';
-  import { href, router } from '../lib/router.svelte';
-  import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
+  import { managerPanel } from '../lib/managerPanel.svelte';
+  import type { Conversation, Project, RunEvent, Ticket, TicketDraft } from '../lib/types';
   import ModelPicker from './ModelPicker.svelte';
   import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
   import DraftCard from './DraftCard.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
+  import OpenTicket from './OpenTicket.svelte';
 
-  let { project, id }: { project: Project; id: number } = $props();
+  let { project, id, ticket }: { project: Project; id: number; ticket: Ticket | null } = $props();
+  const key = $derived(`c${id}`);
+  let msgs = $state<HTMLElement>();
 
   let conv = $state<Conversation | null>(null);
   let events = $state<RunEvent[]>([]);
   let drafts = $state<TicketDraft[]>([]);
   let error = $state<string | null>(null);
-  let message = $state('');
   let sending = $state(false);
   let stick = true;
   let deleting = $state(false);
@@ -29,7 +31,7 @@
   // The message box grows with its text (up to its CSS max-height, then it
   // scrolls) and shrinks back when the text is sent or deleted.
   $effect(() => {
-    void message;
+    void managerPanel.texts[key];
     if (!box) return;
     box.style.height = 'auto';
     box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
@@ -83,7 +85,7 @@
       }
       if (ev.type === 'conversation') {
         if (!ev.data) {
-          router.go({ name: 'manager', projectId: project.id }, true);
+          managerPanel.show(project.id);
           return;
         }
         if (conv) Object.assign(conv, ev.data);
@@ -97,25 +99,25 @@
   });
 
   function scrollEnd() {
-    if (stick) window.scrollTo(0, document.body.scrollHeight);
+    if (stick) msgs?.scrollTo(0, msgs.scrollHeight);
   }
 
   function onscroll() {
-    stick = document.body.scrollHeight - window.scrollY - window.innerHeight < 80;
+    if (msgs) stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
   }
 
   async function send(e: SubmitEvent) {
     e.preventDefault();
-    const text = message.trim();
+    const text = (managerPanel.texts[key] ?? '').trim();
     if (!text || sending) return;
     sending = true;
     const ok = await app.attempt(async () => {
-      await api.askManager(id, text);
+      await api.askManager(id, text, ticket?.id);
       return true;
     });
     sending = false;
     if (!ok) return;
-    message = '';
+    managerPanel.texts[key] = '';
     stick = true;
   }
 
@@ -134,12 +136,10 @@
   }
 </script>
 
-<svelte:window {onscroll} />
-
-<div class="page chat">
+<div class="chat">
   <div class="row head">
-    <a class="btn ghost small" href={href({ name: 'manager', projectId: project.id })} aria-label="Back to conversations"><Icon name="back" size={18} /></a>
-    <h1 class="grow">{conv?.title ?? 'Conversation'}</h1>
+    <button class="btn ghost small" type="button" onclick={() => managerPanel.show(project.id)} aria-label="Back to conversations"><Icon name="back" size={18} /></button>
+    <h3 class="grow">{conv?.title ?? 'Conversation'}</h3>
     <button class="btn ghost small" type="button" disabled={!conv} onclick={() => (deleting = true)} aria-label="Delete conversation"><Icon name="trash" size={18} /></button>
   </div>
   {#if conv}
@@ -154,7 +154,7 @@
   {:else if !conv}
     <p class="muted">Loading…</p>
   {:else}
-    <div class="msgs" aria-live="polite">
+    <div class="msgs" bind:this={msgs} {onscroll} aria-live="polite">
       {#each items as it (itemKey(it))}
         {#if it.kind === 'draft'}
           <DraftCard {project} draft={it.draft} oncreate={(start) => createDraft(it.draft, start)} />
@@ -179,10 +179,11 @@
       {#if answering}<div class="working" aria-label="The Manager is answering"><span></span><span></span><span></span></div>{/if}
     </div>
 
+    <div class="about"><OpenTicket {ticket} /></div>
     <form class="send" onsubmit={send}>
       <textarea
         bind:this={box}
-        bind:value={message}
+        bind:value={managerPanel.texts[key]}
         rows="1"
         placeholder={answering ? 'Add to the question' : 'Ask a follow-up'}
         aria-label="Message the Manager"
@@ -194,7 +195,7 @@
       {#if answering}
         <button class="btn" type="button" onclick={stop} aria-label="Stop"><Icon name="stop" size={18} /></button>
       {/if}
-      <button class="btn primary" type="submit" disabled={sending || !message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
+      <button class="btn primary" type="submit" disabled={sending || !managerPanel.texts[key]?.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
     </form>
   {/if}
 </div>
@@ -204,7 +205,7 @@
     bind:open={deleting}
     projectId={project.id}
     conversations={[conv]}
-    ondeleted={() => router.go({ name: 'manager', projectId: project.id }, true)} />
+    ondeleted={() => managerPanel.show(project.id)} />
 {/if}
 
 <style>
@@ -212,7 +213,7 @@
     gap: 6px;
     align-items: center;
   }
-  .head h1 {
+  .head h3 {
     font-size: 1.1rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -222,20 +223,31 @@
   .pickers summary {
     cursor: pointer;
   }
-  @media (max-width: 899.98px) {
-    .chat {
-      /* phones: fill the screen so the message box sits right above the navigation bar */
-      min-height: calc(100dvh - var(--topbar-h));
-      grid-template-rows: auto auto 1fr auto;
-      padding-bottom: calc(var(--nav-h) + var(--safe-b));
-    }
+  .chat {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .head {
+    padding: 0 8px;
+  }
+  .pickers {
+    padding: 0 16px 6px;
+  }
+  .about {
+    padding: 6px 16px 0;
   }
   .msgs {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     align-content: start;
-    padding: 4px 0 8px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 16px;
     font-size: 0.92rem;
   }
   .user {
@@ -334,11 +346,7 @@
     display: flex;
     align-items: flex-end;
     gap: 8px;
-    position: sticky;
-    bottom: calc(var(--nav-h) + var(--safe-b));
-    margin: 0 -16px;
-    padding: 8px 16px;
-    background: var(--bg);
+    padding: 8px 16px calc(10px + var(--safe-b));
   }
   .send textarea {
     flex: 1;
@@ -353,10 +361,5 @@
     width: 48px;
     padding: 0;
     flex: none;
-  }
-  @media (min-width: 900px) {
-    .send {
-      bottom: 0;
-    }
   }
 </style>
