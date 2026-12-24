@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // The parallel-run limit is set in Settings, says where it comes from, goes
@@ -30,7 +30,7 @@ func TestSettingsParallelLimit(t *testing.T) {
 	do := func(method, body string) (int, string, Settings) {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/settings", bytes.NewReader([]byte(body)))
-		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("X-Requested-With", "sprintmind")
 		r.Header.Set("Authorization", "Bearer tok")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

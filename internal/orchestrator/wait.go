@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // Wait reasons are worked out by every scheduler pass and kept in memory,

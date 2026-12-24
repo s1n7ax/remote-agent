@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/github"
-	"github.com/s1n7ax/remote-agent/internal/mcpserver"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/mcpserver"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // Host carries MCP tool calls to the orchestrator, keyed by run id.
@@ -28,8 +28,13 @@ func pull(p orchestrator.PullState) github.Pull {
 }
 
 // SubmitQuestions implements mcpserver.Host.
-func (h *Host) SubmitQuestions(ctx context.Context, run mcpserver.Run, purpose domain.Purpose, tree domain.QuestionTree) (int, error) {
-	return h.O.ToolSubmitQuestions(ctx, run.ID, tree, purpose)
+func (h *Host) SubmitQuestions(ctx context.Context, run mcpserver.Run, purpose domain.Purpose, tree domain.QuestionTree, files []string) (int, error) {
+	return h.O.ToolSubmitQuestions(ctx, run.ID, tree, purpose, files...)
+}
+
+// NothingToFix implements mcpserver.Host.
+func (h *Host) NothingToFix(ctx context.Context, run mcpserver.Run, reason string) error {
+	return h.O.ToolNothingToFix(ctx, run.ID, reason)
 }
 
 // SubmitRequirement implements mcpserver.Host.

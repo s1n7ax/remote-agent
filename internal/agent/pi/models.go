@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // ImageModels asks pi's built-in model catalog (`pi --list-models`) which

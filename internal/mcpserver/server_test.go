@@ -17,8 +17,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/github"
 )
 
 // fakeHost records calls by tool and run.
@@ -57,7 +57,7 @@ func (h *fakeHost) count() int {
 	return len(h.calls)
 }
 
-func (h *fakeHost) SubmitQuestions(_ context.Context, r Run, p domain.Purpose, tree domain.QuestionTree) (int, error) {
+func (h *fakeHost) SubmitQuestions(_ context.Context, r Run, p domain.Purpose, tree domain.QuestionTree, _ []string) (int, error) {
 	return 2, h.record(r, ToolSubmitQuestions, struct {
 		P domain.Purpose
 		T domain.QuestionTree
@@ -110,6 +110,9 @@ func (h *fakeHost) GetTicket(_ context.Context, r Run) (any, error) {
 }
 func (h *fakeHost) CreateIssue(_ context.Context, r Run, title, body string) (github.Issue, error) {
 	return github.Issue{Number: 9, Title: title}, h.record(r, ToolCreateIssue, title)
+}
+func (h *fakeHost) NothingToFix(_ context.Context, r Run, reason string) error {
+	return h.record(r, ToolNothingToFix, reason)
 }
 func (h *fakeHost) StageDone(_ context.Context, r Run, summary string) error {
 	return h.record(r, ToolStageDone, summary)
@@ -270,6 +273,13 @@ func TestListTools(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
+	}
+	// Only the user creates repositories and projects, from the app: no
+	// run's tool and no Manager's tool does.
+	for _, name := range knownTools {
+		if strings.Contains(name, "repo") || strings.Contains(name, "project") {
+			t.Errorf("tool %q looks like it creates a repository or a project", name)
+		}
 	}
 
 	limited := e.connect(t, e.register(t, Run{ID: 2, Tools: []string{ToolSubmitQuestions, ToolStageDone}}))

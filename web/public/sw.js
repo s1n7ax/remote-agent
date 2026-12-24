@@ -1,6 +1,10 @@
-// remote-agent service worker: Web Push notifications and a minimal offline shell.
+// Sprintmind service worker: Web Push notifications and a minimal offline shell.
 // API requests are never cached; the shell (index.html + hashed assets) is.
 
+// A change to this file installs it again, and that fetches SHELL again into this
+// same cache: this is how a new manifest reaches a device. Under a new name the
+// cache would start empty, and a page still open from before the update would
+// lose the parts it loads on demand, like the markdown editor.
 const CACHE = 'ra-shell-v1';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
@@ -66,7 +70,7 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : '' };
   }
-  const title = data.title || 'remote-agent';
+  const title = data.title || 'Sprintmind';
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || '',

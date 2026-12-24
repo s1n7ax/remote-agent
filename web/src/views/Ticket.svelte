@@ -7,6 +7,7 @@
   import LinkEditor from '../components/LinkEditor.svelte';
   import LogTab from '../components/LogTab.svelte';
   import Markdown from '../components/Markdown.svelte';
+  import MarkdownField from '../components/MarkdownField.svelte';
   import MergeButton from '../components/MergeButton.svelte';
   import PrPanel from '../components/PrPanel.svelte';
   import ProofTab from '../components/ProofTab.svelte';
@@ -17,17 +18,19 @@
   import Sheet from '../components/Sheet.svelte';
   import { api, subscribe } from '../lib/api';
   import { inReview, requestImages } from '../lib/changes';
+  import { linkTickets } from '../lib/markdown';
   import { app } from '../lib/app.svelte';
   import { now } from '../lib/now.svelte';
   import { waitNote } from '../lib/queue';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
   import { proofAllowsMerge, proofOffersMerge } from '../lib/merge';
+  import { canReverify } from '../lib/reverify';
   import { summaryParts } from '../lib/summary';
   import { progress } from '../lib/questions';
   import { copyText } from '../lib/ticketId';
   import { defaultTab, href, router } from '../lib/router.svelte';
-  import { STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
+  import { CI_BADGE_TITLE, STATUS_LABEL, type LinkKind, type Project, type PullRequest, type Round, type Ticket, type TicketDetail, type TicketLink } from '../lib/types';
 
   let { project, ticketId, tab }: { project: Project; ticketId: number; tab: string } = $props();
 
@@ -208,10 +211,14 @@
     copiedTimer = setTimeout(() => (copied = false), 1500);
   }
 
+  // The page that lists this ticket: where the back link and deleting it go.
+  const list = $derived(t?.status === 'backlog' ? 'backlog' : 'board');
+
   async function remove() {
     if (!confirm('Delete this ticket? Its run stops and its worktree is removed; the GitHub issue and branch stay.')) return;
+    const to = list;
     const ok = await app.attempt(() => api.deleteTicket(ticketId), 'Ticket deleted');
-    if (ok) router.go({ name: 'board', projectId: project.id });
+    if (ok) router.go({ name: to, projectId: project.id });
   }
 
   // A link without a tab opens the ticket's default tab, once its status is known.
@@ -338,7 +345,7 @@
       addImages(files);
     }}>
     <header class="head">
-      <a class="back" href={href({ name: 'board', projectId: project.id })}><Icon name="back" size={18} /> Board</a>
+      <a class="back" href={href({ name: list, projectId: project.id })}><Icon name="back" size={18} /> {list === 'backlog' ? 'Backlog' : 'Board'}</a>
       <div class="title">
         <h1>{t.title}</h1>
         {#if detail.editable}
@@ -347,6 +354,7 @@
       </div>
       <div class="row wrap status">
         <span class="pill"><span class="lamp"></span>{STATUS_LABEL[t.status]}</span>
+        {#if t.origin === 'ci_watch'}<span class="badge ci" title={CI_BADGE_TITLE}>CI</span>{/if}
         {#if t.wontDoAt}<span class="badge wontdo">won't do</span>{/if}
         <span class="badge">{t.kind === 'job' ? 'job' : `stage: ${t.stage}`}</span>
         <button class="badge copy-id" type="button" aria-label={copied ? 'Copied' : `Copy ticket ID ${copyText(t.id)}`} onclick={() => copyId(t.id)}>
@@ -397,6 +405,9 @@
         {#if t.status === 'failed'}
           <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.retry(ticketId), 'Retrying')}><Icon name="retry" size={16} /> Retry</button>
         {/if}
+        {#if canReverify(t)}
+          <button class="btn" type="button" disabled={busy} title="Test the PR's current head again: CI, then verify" onclick={() => act(() => api.reverify(ticketId), 'Waiting for CI, then verify')}><Icon name="check" size={16} /> Re-verify</button>
+        {/if}
         {#if t.status !== 'done'}
           <button class="btn danger" type="button" disabled={busy} onclick={openWontDo}><Icon name="x" size={16} /> Won't do</button>
         {/if}
@@ -424,7 +435,7 @@
     {:else if tab === 'proof'}
       <ProofTab proof={detail.proof} files={detail.proofFiles}>
         {#if reviewing}
-          <section class="panel" aria-label="Merge">
+          <section class="panel merge-bar" aria-label="Merge">
             {#if proofMerge && pr && unmerged.length}{@render notMerged()}{/if}
             <div class="row wrap">
               {#if proofMerge && pr}
@@ -439,7 +450,7 @@
     {:else if tab === 'requirement'}
       <section class="panel">
         <h2>Idea</h2>
-        <p class="idea">{t.idea}</p>
+        <Markdown src={linkTickets(t.idea, t.projectId)} breaks />
       </section>
       <section class="panel">
         <h2>Requirement</h2>
@@ -511,7 +522,10 @@
   <Sheet bind:open={editing} title="Edit title and idea">
     <p class="small muted">You can change these until the first run starts. The GitHub issue is updated too.</p>
     <label class="field">Title <input type="text" bind:value={editTitle} placeholder="Left empty, it is taken from the idea's first line" /></label>
-    <label class="field">Idea <textarea bind:value={editIdea} rows="8"></textarea></label>
+    <div class="field">
+      Idea
+      <MarkdownField bind:value={editIdea} label="Idea" rows={8} />
+    </div>
     {#if !editIdea.trim()}<p class="small warn">The idea cannot be empty.</p>{/if}
     {#snippet footer()}
       <button class="btn" type="button" onclick={() => (editing = false)}>Cancel</button>
@@ -550,6 +564,13 @@
   }
   .title .btn {
     flex: none;
+  }
+  .field {
+    display: grid;
+    gap: 6px;
+    font-size: 0.86rem;
+    color: var(--ink-2);
+    font-weight: 500;
   }
   .back {
     display: inline-flex;
@@ -706,6 +727,16 @@
     display: inline-grid;
     place-items: center;
   }
+  /* The Proof tab's Merge… and Request changes… stay on screen: pinned just
+     above the floating nav (--nav-h is 0 on wide screens) while the report
+     scrolls under them, and settled after the report's end when scrolled there,
+     so they never cover its last line. */
+  .merge-bar {
+    position: sticky;
+    bottom: calc(var(--nav-h) + var(--safe-b) + 8px);
+    z-index: 2;
+    box-shadow: 0 -4px 16px rgb(10 16 26 / 12%);
+  }
   .changes {
     list-style: none;
     margin: 0;
@@ -720,10 +751,6 @@
   .changes li + li {
     padding-top: 16px;
     border-top: 1px solid var(--line);
-  }
-  .idea {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   /* Wide screens: the whole ticket page grows, capped and centred. */
   @media (min-width: 900px) {

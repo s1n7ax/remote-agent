@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // accountKind is the kind of account a run of agent with model signs in

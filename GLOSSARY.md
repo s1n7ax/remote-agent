@@ -1,4 +1,4 @@
-# remote-agent
+# Sprintmind
 
 A self-hosted board where coding agents work tickets through the /ship flow while the user answers their questions and reviews their pull requests from a phone.
 
@@ -8,9 +8,21 @@ A self-hosted board where coding agents work tickets through the /ship flow whil
 A GitHub repository registered on the board, with its own kanban and its own clone of the repository on the server, from which every ticket clone is made.
 _Avoid_: repo (when meaning the board entry), workspace
 
+**Add project**:
+Putting a repository that already exists on GitHub, and that a GitHub token reaches, on the board as a project.
+_Avoid_: import, create project (see New project)
+
+**New project**:
+Starting a project from nothing: the app creates a new GitHub repository for one of the GitHub tokens' owners and puts it on the board as a project.
+_Avoid_: create repo, empty project, blank project
+
 **Ticket**:
 One unit of work on a project's board, anchored to a GitHub issue, carrying its idea, requirement, decisions, rounds, runs and proof.
 _Avoid_: card, task, job (see Job)
+
+**Idea**:
+The text the user writes when creating a ticket, in markdown, saying what should change; it never changes after the ticket is created and is copied into the ticket's GitHub issue.
+_Avoid_: description, body, prompt (a job's and a schedule's text)
 
 **Ticket ID**:
 The app's own number for a ticket or job, unique across every project, written `#<id>`; the Manager and the Links section name tickets by it, and it is usually not the ticket's GitHub issue number.
@@ -22,6 +34,14 @@ _Avoid_: cron, scheduled task
 
 **Schedule**:
 A cron expression and prompt that creates a job each time it fires.
+
+**CI watch**:
+A project's setting under which the app itself, with no agent, keeps an eye on chosen GitHub Actions workflows on the default branch (by default the scheduled ones) and opens a CI-failure ticket when one fails.
+_Avoid_: CI monitor, CI job watcher, job (see Job)
+
+**CI-failure ticket**:
+A ticket CI watch created for one failed workflow, marked with a "CI" badge, that starts on its own and is worked without the usual question rounds.
+_Avoid_: CI ticket, alert ticket, auto ticket
 
 **Ticket image**:
 An image the user attached to a ticket, numbered in the order it was added, that every later run of the ticket can look at. It stays on the board and never goes to GitHub.
@@ -36,8 +56,12 @@ The /ship step a ticket is in: explore, design, build, ci, fix, verify, merged o
 _Avoid_: phase, step
 
 **Status**:
-Where a ticket sits on the board: backlog, needs input, ready, working, waiting, in review, done or failed.
+Where a ticket stands: backlog, needs input, ready, working, waiting, in review, done or failed. The board has a column for each one except backlog, whose tickets are on the Backlog tab.
 _Avoid_: column, state
+
+**Backlog**:
+A project's tickets that nothing works on until the user starts them or their start time comes: new ones not started yet, and ones the user stopped or reopened. They are on their own tab, not on the board.
+_Avoid_: backlog column, icebox, to-do list
 
 **Waiting on you**:
 A ticket or job in needs input, in review or failed: the statuses where nothing moves until the user acts. Each project's count of them is kept per status and shown in that status's color.
@@ -131,7 +155,7 @@ The one control, used everywhere a run's model is chosen (a new ticket, a ticket
 _Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
-A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything itself.
+A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything on the board or GitHub itself.
 _Avoid_: assistant, chatbot, supervisor
 
 **Ticket draft**:
@@ -159,7 +183,7 @@ The `AGENTS.md` at the root of the agent config repo, given to every run as the 
 _Avoid_: global instructions, user CLAUDE.md, system prompt
 
 **Imported skill**:
-A skill from a third-party git repository that the user added by URL on the Skills tab, kept in the app and held at one commit until the user updates it; every run gets it next to the agent config repo's own skills (or the built-in skills), which win when the names clash.
+A skill from a third-party git repository that the user added by URL on the Skills tab of Settings, kept in the app and held at one commit until the user updates it; every run gets it next to the agent config repo's own skills (or the built-in skills), which win when the names clash.
 _Avoid_: external skill, third-party skill, vendored skill, remote skill
 
 **Built-in skills**:
@@ -170,6 +194,18 @@ _Avoid_: seed skills, default skills, local skills
 The one browser the app shares across every project, which a verify run, a job's run or a design run with prototypes holds while it works, paused or not.
 _Avoid_: browser slot, Playwright (the tool that drives it)
 
+**MCP server**:
+A program or URL that gives runs extra tools; every run gets the app's own `sprintmind` server, the servers set in the server config, and the added MCP servers.
+_Avoid_: MCP, tool server, plugin, integration
+
+**Added MCP server**:
+An MCP server the user added in Settings: a local command, a remote URL with a key or header, or a remote URL with a sign-in. It reaches every run and Manager of every project.
+_Avoid_: custom MCP, user MCP, extra server
+
+**MCP secret**:
+A key, header value, environment value or sign-in token of an added MCP server; only the app holds it, and no agent ever sees it.
+_Avoid_: MCP credential, MCP token (the run's token for the app's own server)
+
 **Sandbox**:
 The bubblewrap jail one run executes in, seeing only its project directory.
 _Avoid_: container, VM
@@ -179,6 +215,18 @@ _Avoid_: container, VM
 **Proof**:
 A run's test evidence (verdict, report and screenshots), shown in full on the ticket's Proof tab; the PR gets the report as text with a link to that tab, never the screenshots.
 _Avoid_: test report, evidence bundle
+
+**Test**:
+One behavior a proof checked: its title, its verdict (PASS, FAIL or NOT RUN), its steps, and its Before and After screenshots.
+_Avoid_: test case, check, scenario
+
+**Steps**:
+The numbered actions a test took to check its behavior; hidden on the Proof tab until you open the test.
+_Avoid_: test steps, instructions
+
+**Screenshot viewer**:
+The full-screen view that opens when you tap any screenshot or ticket image, where you zoom, move around and go to the next or previous one.
+_Avoid_: lightbox, zoom, image zoom
 
 **Prototype**:
 One of 2–3 alternative designs built on its own branch for the user to pick from.
@@ -199,6 +247,26 @@ _Avoid_: feedback, review comment (comments on GitHub are never read), revision
 **Verified SHA**:
 The PR head commit that passed final validation; only that commit may reach in review.
 
+**Fix round**:
+One trip of a ticket through the fix stage, counted when the app sends the ticket to fix; a ticket gets 2 before it fails, and Retry or a change request gives it 2 again.
+_Avoid_: fix attempt, retry (Retry is the user's button)
+
+**Nothing to fix**:
+How a fix run ends when the branch already does what is needed: it gives a reason instead of pushing, and the ticket goes back through CI to verify.
+_Avoid_: no-op fix, empty push
+
+**Re-verify**:
+The user's way to send a ticket in fix back through CI to verify on the PR's current head, from a round answer or the ticket's button, without another fix run.
+_Avoid_: rerun verify, recheck, retry (Retry reruns the failed stage)
+
+**Loop guard**:
+The app's rule that fails a ticket after 4 runs of one of build, fix or verify in a row with no new commit on the PR.
+_Avoid_: run limit, retry limit (a run ending unfinished twice is its own rule)
+
+**Workflow patch**:
+A patch file under `.github/` that an agent may not push, which it attaches to a round so the user can download it and apply it themselves.
+_Avoid_: workflow change (alone), handoff file
+
 ## GitHub
 
 **GitHub token**:
@@ -210,6 +278,10 @@ The GitHub user or organization a repository belongs to, the part before the sla
 _Avoid_: org (when it may be the user), account (see Account)
 
 ## Server
+
+**Sprintmind**:
+This app: the board, the tools it gives to agents, and the service that runs both on the server. It is written `sprintmind` where only lowercase letters work, such as in commands.
+_Avoid_: remote-agent (the old name, kept only where stored data depends on it), Agents
 
 **App version**:
 One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.

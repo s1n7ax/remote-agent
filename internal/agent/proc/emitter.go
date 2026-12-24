@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // Emitter is a session's event stream. Emit never blocks: events queue in

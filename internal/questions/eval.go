@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // truth is a three-valued condition result: a condition that depends on a

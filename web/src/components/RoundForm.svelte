@@ -3,11 +3,16 @@
   import { app } from '../lib/app.svelte';
   import { errorText } from '../lib/format';
   import { progress } from '../lib/questions';
-  import type { Answer, Round, Ticket } from '../lib/types';
+  import type { Answer, Artifact, Round, Ticket } from '../lib/types';
   import Markdown from './Markdown.svelte';
   import QuestionField from './QuestionField.svelte';
+  import RoundFiles from './RoundFiles.svelte';
 
-  let { round, onsaved }: { round: Round; onsaved: (r: Round, t: Ticket, completed: boolean) => void } = $props();
+  let {
+    round,
+    files,
+    onsaved,
+  }: { round: Round; files?: Record<string, Artifact>; onsaved: (r: Round, t: Ticket, completed: boolean) => void } = $props();
 
   // svelte-ignore state_referenced_locally
   let answers = $state<Record<string, Answer>>({ ...round.answers });
@@ -78,6 +83,7 @@
   </header>
 
   {#if round.tree.intro}<div class="intro"><Markdown src={round.tree.intro} /></div>{/if}
+  <RoundFiles {round} records={files} />
 
   {#if completed}
     <div class="success" role="status">

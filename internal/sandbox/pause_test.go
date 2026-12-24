@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent/proc"
-	"github.com/s1n7ax/remote-agent/internal/sandbox"
+	"github.com/s1n7ax/sprintmind/internal/agent/proc"
+	"github.com/s1n7ax/sprintmind/internal/sandbox"
 )
 
 // Pausing a run sends SIGSTOP to the process group proc creates; it must

@@ -17,12 +17,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/chatgpt"
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/sandbox"
-	"github.com/s1n7ax/remote-agent/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/sandbox"
+	"github.com/s1n7ax/sprintmind/internal/skills"
 )
 
 // activeRun is the orchestrator's view of one running agent.
@@ -51,6 +51,8 @@ type activeRun struct {
 	// skillsWarning says why the run's skills are not the latest commit of
 	// the agent config repo; written at the top of its log.
 	skillsWarning string
+	// addedMCP names the added MCP servers the run got at its start.
+	addedMCP []string
 
 	// updated lists the dependency links whose merge the run's prompt asks
 	// it to bring in; cleared once the run started.
@@ -63,6 +65,10 @@ type activeRun struct {
 	proof     *domain.Proof
 	stageDone bool
 	summary   string
+	// requirement: the run submitted the requirement.
+	requirement bool
+	// nothingToFix is the reason a fix run gave for ending without a push.
+	nothingToFix string
 
 	// Set by the orchestrator or the user.
 	stopRequested bool
@@ -75,6 +81,10 @@ type activeRun struct {
 	left          time.Duration // time left on the timeout, while paused
 	timedOut      time.Duration // the limit, when the run timed out
 
+	// reverify is set when the user's Re-verify stopped the run: the ticket
+	// is already on its way to CI, and settle leaves it there.
+	reverify bool
+
 	// settled is set, under tmu, once settle has decided the ticket's next
 	// state: a rewind after that finds no run to stop.
 	settled bool
@@ -82,6 +92,14 @@ type activeRun struct {
 	// chatgpt is set for a Pi run on the ChatGPT plan: the credential file
 	// the app keeps its access token in.
 	chatgpt *chatgptAuth
+}
+
+// markReverify tells settle that the ticket moved on to CI while the run
+// was being stopped, so it is not parked in the backlog.
+func (ar *activeRun) markReverify() {
+	ar.mu.Lock()
+	ar.reverify = true
+	ar.mu.Unlock()
 }
 
 // usesBrowser reports whether a stage may drive a browser (and so takes the
@@ -155,6 +173,10 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		return false, fmt.Errorf("no runner for agent %q", kind)
 	}
 
+	if moved, err := o.pushedBeforeFix(ctx, p, t); err != nil || moved {
+		return false, err
+	}
+
 	creds, ready, err := o.agentCredentials(ctx, t, kind)
 	if err != nil || !ready {
 		return false, err
@@ -218,9 +240,20 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		}
 		ar.token = tok
 	}
+	if o.added != nil && ar.token != "" {
+		// A server that cannot be used never stops the run: it is left
+		// out, and the run's log says why.
+		logCtx := context.WithoutCancel(ctx)
+		names, err := o.added.Attach(ctx, ar.token, browser, func(line string) { o.event(logCtx, ar, domain.EventSystem, line) })
+		if err != nil {
+			o.event(logCtx, ar, domain.EventSystem, "added MCP servers left out: "+err.Error())
+		}
+		ar.addedMCP = names
+	}
 
 	spec, err := o.buildSpec(ctx, ar, kind, creds)
 	if err != nil {
+		o.dropTools(ar)
 		releaseBrowser()
 		o.dropChatGPT(ar)
 		o.finishRunRecord(ctx, ar, domain.RunFailed, err.Error())
@@ -233,6 +266,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	o.mu.Lock()
 	if o.deleting[t.ProjectID] {
 		o.mu.Unlock()
+		o.dropTools(ar)
 		releaseBrowser()
 		o.dropChatGPT(ar)
 		o.finishRunRecord(ctx, ar, domain.RunFailed, errProjectDeleting.Error())
@@ -271,6 +305,11 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 	// and the run is stopped.
 	cur, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
 		if c.WontDo() || (c.Kind == domain.KindTicket && (c.Status == domain.StatusNeedsInput || c.Status == domain.StatusDone)) {
+			return errUnchanged
+		}
+		if c.Kind == domain.KindTicket && c.Stage != t.Stage {
+			// Re-verify or a push moved it on while the run was starting.
+			ar.markReverify()
 			return errUnchanged
 		}
 		c.Status = domain.StatusWorking
@@ -318,6 +357,36 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask string
 		defer releaseBrowser()
 		o.watch(context.WithoutCancel(ctx), ar)
 	}()
+	return true, nil
+}
+
+// pushedBeforeFix reads the PR head before a fix run starts: when someone
+// else pushed since the fix began (between two CI polls), the ticket goes
+// to CI on that head instead, and moved is true.
+func (o *Orchestrator) pushedBeforeFix(ctx context.Context, p domain.Project, t domain.Ticket) (moved bool, err error) {
+	if t.Stage != domain.StageFix || t.PR == 0 || t.FixHeadSHA == "" || isConversation(t) {
+		return false, nil
+	}
+	pr, err := o.gh.Pull(ctx, p.Repo, t.PR)
+	if err != nil {
+		return false, fmt.Errorf("read PR #%d: %w", t.PR, err)
+	}
+	if !o.pushedByUser(ctx, t, pr.HeadSHA) {
+		return false, nil
+	}
+	_, err = o.update(ctx, t.ID, func(c *domain.Ticket) error {
+		if !fixWatched(*c) || !o.pushedByUser(ctx, *c, pr.HeadSHA) {
+			return errUnchanged
+		}
+		return o.userPushed(ctx, c, pr.HeadSHA)
+	})
+	if errors.Is(err, errUnchanged) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	o.RecheckCI(t.ID)
 	return true, nil
 }
 
@@ -455,9 +524,7 @@ func (o *Orchestrator) revokeTools(ar *activeRun) {
 	o.mu.Lock()
 	delete(o.byRun, ar.run.ID)
 	o.mu.Unlock()
-	if o.revoke != nil && ar.token != "" {
-		o.revoke(ar.token)
-	}
+	o.dropTools(ar)
 }
 
 func (o *Orchestrator) unregister(ar *activeRun) {
@@ -465,8 +532,19 @@ func (o *Orchestrator) unregister(ar *activeRun) {
 	delete(o.active, ar.ticket.ID)
 	delete(o.byRun, ar.run.ID)
 	o.mu.Unlock()
-	if o.revoke != nil && ar.token != "" {
+	o.dropTools(ar)
+}
+
+// dropTools revokes the run's MCP token and its added MCP servers.
+func (o *Orchestrator) dropTools(ar *activeRun) {
+	if ar.token == "" {
+		return
+	}
+	if o.revoke != nil {
 		o.revoke(ar.token)
+	}
+	if o.added != nil {
+		o.added.Detach(ar.token)
 	}
 }
 
@@ -536,7 +614,16 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 	if kind == domain.AgentPi {
 		app["exposure"] = "direct"
 	}
-	servers["remote-agent"] = app
+	// Added servers go through the app's MCP listener with the run's own
+	// token, so no secret of theirs is written here (ADR 0017).
+	for _, name := range ar.addedMCP {
+		entry := map[string]any{"type": "http", "url": mcpURL + "/added/" + name, "headers": map[string]string{"Authorization": "Bearer " + ar.token}}
+		if kind == domain.AgentPi {
+			entry["exposure"] = "direct"
+		}
+		servers[name] = entry
+	}
+	servers[domain.AppMCPServer] = app
 	mcpJSON, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
 	if err != nil {
 		return agent.Spec{}, err
@@ -559,15 +646,15 @@ func (o *Orchestrator) buildSpec(ctx context.Context, ar *activeRun, kind domain
 		return agent.Spec{}, err
 	}
 
-	env["REMOTE_AGENT_MCP_URL"] = mcpURL
-	env["REMOTE_AGENT_MCP_TOKEN"] = ar.token
-	env["REMOTE_AGENT_STAGE"] = string(ar.ticket.Stage)
-	env["REMOTE_AGENT_TICKET"] = fmt.Sprint(ar.ticket.ID)
+	env["SPRINTMIND_MCP_URL"] = mcpURL
+	env["SPRINTMIND_MCP_TOKEN"] = ar.token
+	env["SPRINTMIND_STAGE"] = string(ar.ticket.Stage)
+	env["SPRINTMIND_TICKET"] = fmt.Sprint(ar.ticket.ID)
 	env["PATH"] = o.cfg.SandboxPATH
-	env["GIT_AUTHOR_NAME"] = "remote-agent"
-	env["GIT_AUTHOR_EMAIL"] = "remote-agent@localhost"
-	env["GIT_COMMITTER_NAME"] = "remote-agent"
-	env["GIT_COMMITTER_EMAIL"] = "remote-agent@localhost"
+	env["GIT_AUTHOR_NAME"] = "Sprintmind"
+	env["GIT_AUTHOR_EMAIL"] = "sprintmind@localhost"
+	env["GIT_COMMITTER_NAME"] = "Sprintmind"
+	env["GIT_COMMITTER_EMAIL"] = "sprintmind@localhost"
 	if o.cfg.FakeAgents {
 		for _, k := range []string{"FAKE_AGENT_SCRIPT", "FAKE_AGENT_SCRIPT_DIR"} {
 			if v := os.Getenv(k); v != "" {

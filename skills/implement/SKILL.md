@@ -149,13 +149,15 @@ Build one tree, following the `questions` skill (`purpose: "design"`, the round 
 
 The `intro` lists the decisions you made yourself, so the user can object to one. Submit the decisions draft (`submit_decisions`), then the tree (`submit_questions`), then end with `stage_done`.
 
+A CI-failure ticket (`questions: only when stuck`) gets no round 2. Decide every Type 1, 2 and 3 question yourself with the option you would recommend, record it as `Decided by: agent` (with what you rejected), leave out the Pending section, submit the decisions, and end with `stage_done`. Ask a `follow_up` round only when you are truly stuck.
+
 With nothing to ask, the tree is the confirmation alone: the requirement is always confirmed before the build.
 
 ## The build run
 
 ### 1. Load the answers
 
-Read the requirement, the decisions draft, and round 2's questions and answers from the prompt (plus any `follow_up` rounds since).
+Read the requirement, the decisions draft, and round 2's questions and answers from the prompt (plus any `follow_up` rounds since). A CI-failure ticket has no round 2: its requirement and decisions are final as the design run left them, so skip to Implement.
 
 1. **Requirement confirmation.** "Yes" → it is confirmed. A correction → apply it to `requirement.md` and `submit_requirement` again; update the glossary and ADRs if it changes a term or a recorded decision (as `/requirement` says). Then check every design answer and every decision of yours against the corrected requirement. If the correction reopens a fork only the user can settle, submit a `follow_up` round and end the run; nothing gets built on a requirement in flux.
 2. **Design answers.** Move each pending decision up as `Decided by: user`. A Type 2 opt-out moves its part into **Out of scope** with the reason; a Type 3 answer goes into **Requirements** or **Constraints**, in the user's words. Resubmit both documents.
@@ -229,7 +231,7 @@ Stop here: `/ship`'s build section runs the remaining checks, pushes the branch 
 - Never ask a question outside the three allowed types, except a `follow_up` that keeps the flow moving (a requirement that unravelled, a mid-build surprise).
 - Never break a `questions` skill rule — the dumbness score, the option cap, the tree rules.
 - Never write production code in the design run; only spikes and prototypes.
-- Never build on a requirement whose round-2 confirmation has not come back "yes" or been applied.
+- Never build on a requirement whose round-2 confirmation has not come back "yes" or been applied (a CI-failure ticket has none to wait for).
 - Never ask again what the decisions file already records.
 - Never build more than 3 prototypes, or push one.
 - Never skip the review, the fix pass, or the simplify pass.

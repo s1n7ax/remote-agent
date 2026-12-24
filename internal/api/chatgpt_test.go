@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/chatgpt"
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 type apiFixture struct {
@@ -54,7 +54,7 @@ func newAPIFixture(t *testing.T) *apiFixture {
 func (f *apiFixture) do(method, path, body string, out any) (int, string) {
 	f.t.Helper()
 	r := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-	r.Header.Set("X-Requested-With", "remote-agent")
+	r.Header.Set("X-Requested-With", "sprintmind")
 	r.Header.Set("Authorization", "Bearer tok")
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

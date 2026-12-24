@@ -3,15 +3,16 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
-const projectCols = `id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks, manager_check_hours, created_at`
+const projectCols = `id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks, manager_check_hours, ci_watch, created_at`
 
 func scanProject(r interface{ Scan(...any) error }) (domain.Project, error) {
 	var p domain.Project
-	err := r.Scan(&p.ID, &p.Name, &p.Repo, &p.DefaultBranch, &p.Agent, &p.Model, &p.Effort, &p.RunTimeoutMinutes, &p.ManagerChecks, &p.ManagerCheckHours, &p.CreatedAt)
+	err := r.Scan(&p.ID, &p.Name, &p.Repo, &p.DefaultBranch, &p.Agent, &p.Model, &p.Effort, &p.RunTimeoutMinutes, &p.ManagerChecks, &p.ManagerCheckHours, &p.CIWatch, &p.CreatedAt)
 	return p, err
 }
 
@@ -25,12 +26,12 @@ func (s *Store) CreateProject(ctx context.Context, p domain.Project) (domain.Pro
 	// that saw a project deleted drops its id, so a new project must not get it.
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO projects(id, name, repo, default_branch, agent, model, effort, run_timeout_minutes, manager_checks,
-		manager_check_hours, created_at) VALUES(
+		manager_check_hours, ci_watch, created_at) VALUES(
 		MAX(COALESCE((SELECT MAX(id) FROM projects), 0),
 			COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '`+lastProjectIDKey+`'), 0)) + 1,
-		?,?,?,?,?,?,?,?,?,?)`,
+		?,?,?,?,?,?,?,?,?,?,?)`,
 		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ManagerChecks,
-		p.ManagerCheckHours, p.CreatedAt)
+		p.ManagerCheckHours, p.CIWatch, p.CreatedAt)
 	if err != nil {
 		return p, fmt.Errorf("create project: %w", err)
 	}
@@ -69,13 +70,29 @@ func (s *Store) Projects(ctx context.Context) ([]domain.Project, error) {
 func (s *Store) UpdateProject(ctx context.Context, p domain.Project) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE projects SET name=?, repo=?, default_branch=?, agent=?, model=?, effort=?, run_timeout_minutes=?,
-		manager_checks=?, manager_check_hours=? WHERE id=?`,
+		manager_checks=?, manager_check_hours=?, ci_watch=? WHERE id=?`,
 		p.Name, p.Repo, p.DefaultBranch, p.Agent, p.Model, p.Effort, p.RunTimeoutMinutes, p.ManagerChecks,
-		p.ManagerCheckHours, p.ID)
+		p.ManagerCheckHours, p.CIWatch, p.ID)
 	if err != nil {
 		return fmt.Errorf("update project: %w", err)
 	}
 	return nil
+}
+
+// RenameRepo moves a project from its repository's old name to its new one
+// ("owner/name" both) and returns it. The project's own name follows while it
+// still is the old repository's. It changes nothing when the project is no
+// longer at old, and fails when another project already has the new name.
+func (s *Store) RenameRepo(ctx context.Context, id int64, old, repo string) (domain.Project, error) {
+	_, oldName, _ := strings.Cut(old, "/")
+	_, name, _ := strings.Cut(repo, "/")
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE projects SET repo = ?, name = CASE WHEN name = ? THEN ? ELSE name END WHERE id = ? AND repo = ?`,
+		repo, oldName, name, id, old)
+	if err != nil {
+		return domain.Project{}, fmt.Errorf("rename the repository of project %d to %s: %w", id, repo, err)
+	}
+	return s.Project(ctx, id)
 }
 
 // lastProjectIDKey is the settings key holding the highest deleted project

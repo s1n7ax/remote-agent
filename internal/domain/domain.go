@@ -1,4 +1,4 @@
-// Package domain holds the types shared by every part of remote-agent. It does
+// Package domain holds the types shared by every part of Sprintmind. It does
 // no I/O.
 package domain
 
@@ -114,9 +114,13 @@ type Project struct {
 	RunTimeoutMinutes int `json:"runTimeoutMinutes"`
 	// ManagerChecks turns the Manager's proactive board checks on, every
 	// ManagerCheckHours hours.
-	ManagerChecks     bool      `json:"managerChecks"`
-	ManagerCheckHours int       `json:"managerCheckHours"`
-	CreatedAt         time.Time `json:"createdAt"`
+	ManagerChecks     bool `json:"managerChecks"`
+	ManagerCheckHours int  `json:"managerCheckHours"`
+	// CIWatch turns CI watch on: the app watches the project's chosen
+	// GitHub Actions workflows on the default branch and opens a CI-failure
+	// ticket when one fails.
+	CIWatch   bool      `json:"ciWatch"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // DefaultManagerCheckHours is how often a project's board is checked unless
@@ -148,7 +152,16 @@ type Ticket struct {
 	FixRounds   int        `json:"fixRounds"`
 	// FixTrigger says why the ticket went to fix: ci_failed | conflict |
 	// verify_failed | change_request.
-	FixTrigger  string  `json:"fixTrigger,omitempty"`
+	FixTrigger string `json:"fixTrigger,omitempty"`
+	// FixHeadSHA is the PR head the ticket's current fix started from: a
+	// different head while it waits in fix is a push that is not the
+	// agent's, and sends it back to CI.
+	FixHeadSHA string `json:"fixHeadSha,omitempty"`
+	// LoopStage, LoopHead and LoopRuns are the loop guard's count: how many
+	// runs of LoopStage in a row ended with the PR head at LoopHead.
+	LoopStage   Stage   `json:"loopStage,omitempty"`
+	LoopHead    string  `json:"loopHead,omitempty"`
+	LoopRuns    int     `json:"loopRuns,omitempty"`
 	SpendUSD    float64 `json:"spendUsd"`
 	SpendCapUSD float64 `json:"spendCapUsd"`
 	JobPrompt   string  `json:"jobPrompt,omitempty"`
@@ -163,6 +176,12 @@ type Ticket struct {
 	// NoticeKey is set on a Manager conversation opened by a notice: the
 	// notice's key.
 	NoticeKey string `json:"noticeKey,omitempty"`
+	// Origin says what created the ticket: empty for the user (or a
+	// draft), OriginCIWatch for a CI-failure ticket.
+	Origin Origin `json:"origin,omitempty"`
+	// CIWorkflowID is the GitHub Actions workflow a CI-failure ticket was
+	// opened for.
+	CIWorkflowID int64 `json:"ciWorkflowId,omitempty"`
 	// QueuedAt is when the ticket entered Ready; nil outside Ready. The
 	// store sets it, and the start queue is ordered by it.
 	QueuedAt *time.Time `json:"queuedAt,omitempty"`
@@ -172,6 +191,17 @@ type Ticket struct {
 	CreatedAt time.Time   `json:"createdAt"`
 	UpdatedAt time.Time   `json:"updatedAt"`
 }
+
+// Origin says what created a ticket.
+type Origin string
+
+// OriginCIWatch marks a CI-failure ticket: CI watch created it, with no
+// agent, for one failed workflow.
+const OriginCIWatch Origin = "ci_watch"
+
+// FromCIWatch reports whether the ticket is a CI-failure ticket, worked
+// without the requirement and design rounds.
+func (t Ticket) FromCIWatch() bool { return t.Origin == OriginCIWatch }
 
 // WaitReason is the first thing that stops a queued ticket's run from
 // starting, and since when the ticket has waited.
@@ -250,7 +280,14 @@ type Option struct {
 	Description string   `json:"description,omitempty"`
 	Recommended bool     `json:"recommended,omitempty"`
 	Preview     *Preview `json:"preview,omitempty"`
+	// Action is what choosing the option makes the app do instead of
+	// resuming the round's stage: OptionReverify, or empty.
+	Action string `json:"action,omitempty"`
 }
+
+// OptionReverify is the action of a fix round's "Run verify again" option:
+// the ticket goes back through CI to verify instead of to another fix run.
+const OptionReverify = "reverify"
 
 // Condition decides whether a question is visible. Exactly one of the forms is
 // set: Question+AnyOf, All, Any or Not.
@@ -312,14 +349,17 @@ func (a Answer) Empty() bool { return len(a.OptionIDs) == 0 && a.Text == "" }
 
 // Round is a question tree posted on a ticket plus its answers.
 type Round struct {
-	TicketID    int64             `json:"ticketId"`
-	N           int               `json:"n"`
-	Purpose     Purpose           `json:"purpose"`
-	Stage       Stage             `json:"stage"` // stage to resume when complete
-	Tree        QuestionTree      `json:"tree"`
-	Answers     map[string]Answer `json:"answers"`
-	CompletedAt *time.Time        `json:"completedAt,omitempty"`
-	CreatedAt   time.Time         `json:"createdAt"`
+	TicketID int64             `json:"ticketId"`
+	N        int               `json:"n"`
+	Purpose  Purpose           `json:"purpose"`
+	Stage    Stage             `json:"stage"` // stage to resume when complete
+	Tree     QuestionTree      `json:"tree"`
+	Answers  map[string]Answer `json:"answers"`
+	// Files are artifact ids the agent attached to the round (a workflow
+	// patch), shown as download links above its questions.
+	Files       []string   `json:"files,omitempty"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // RunStatus is a run's lifecycle state.
@@ -467,6 +507,53 @@ type GitHubRepo struct {
 	ProjectID int64 `json:"projectId,omitempty"`
 }
 
+// NewProject is the New project form: the GitHub repository to create, and
+// the project's defaults for new tickets.
+type NewProject struct {
+	// Owner is the GitHub token owner (the user's account or an
+	// organization) the repository is created under.
+	Owner       string `json:"owner"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Private is true when left out: a repository is private unless the
+	// user asks for a public one.
+	Private *bool     `json:"private"`
+	Agent   AgentKind `json:"agent"`
+	Model   string    `json:"model"`
+	Effort  string    `json:"effort"`
+}
+
+// CreatedRepo is a repository New project created, and what the app learned
+// creating it.
+type CreatedRepo struct {
+	// Repo is "owner/name" as GitHub stored it (GitHub rewrites some names).
+	Repo          string
+	DefaultBranch string
+	HTMLURL       string
+	Private       bool
+	// Org is set when the owner is an organization.
+	Org bool
+	// Token is the label of the GitHub token that created it; Reaches is
+	// whether that token reaches it now (a token limited to selected
+	// repositories may not).
+	Token   string
+	Reaches bool
+}
+
+// SetupStep is a repository setting left to do on GitHub after New project.
+type SetupStep struct {
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+	URL    string `json:"url"`
+}
+
+// NewProjectResult is the project New project put on the board, and what is
+// still left to set up on GitHub.
+type NewProjectResult struct {
+	Project Project     `json:"project"`
+	ToDo    []SetupStep `json:"todo"`
+}
+
 // Schedule is a recurring job on a project.
 type Schedule struct {
 	ID        int64      `json:"id"`
@@ -563,6 +650,7 @@ const (
 	NotifyNotice    NotifyEvent = "manager_notice"
 	NotifyToken     NotifyEvent = "github_token"
 	NotifySkills    NotifyEvent = "skills_update"
+	NotifyCIFailure NotifyEvent = "ci_failure"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -577,6 +665,7 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyNotice:    true,
 	NotifyToken:     true,
 	NotifySkills:    true,
+	NotifyCIFailure: true,
 }
 
 // Notice is a problem a board check reported. Key identifies the problem
@@ -649,4 +738,89 @@ type NewDraftLink struct {
 	Kind   LinkKind `json:"kind"`
 	Ticket int64    `json:"ticket,omitempty"`
 	Draft  int64    `json:"draft,omitempty"`
+}
+
+// AppMCPServer is the name of the app's own MCP server, which agents see in
+// every tool call (mcp__sprintmind__<tool>). No other server may take it.
+const AppMCPServer = "sprintmind"
+
+// MCPKind is how the app reaches an added MCP server.
+type MCPKind string
+
+const (
+	// MCPCommand is a local program the app starts for each run.
+	MCPCommand MCPKind = "command"
+	// MCPRemote is a remote server reached by URL, with stored headers.
+	MCPRemote MCPKind = "remote"
+	// MCPSignIn is a remote server that needs a browser sign-in (OAuth).
+	MCPSignIn MCPKind = "sign_in"
+)
+
+// MCPSignInStatus is where a sign-in server's login stands.
+type MCPSignInStatus string
+
+const (
+	MCPNeedsSignIn   MCPSignInStatus = "needs_sign_in"
+	MCPSignedIn      MCPSignInStatus = "signed_in"
+	MCPSignInExpired MCPSignInStatus = "sign_in_expired"
+)
+
+// AddedMCPServer is an MCP server added in Settings (ADR 0017). It never
+// carries a secret: Env and Headers list only the names of the values set.
+type AddedMCPServer struct {
+	Name    string   `json:"name"`
+	Kind    MCPKind  `json:"kind"`
+	Command string   `json:"command,omitempty"`
+	Args    []string `json:"args"`
+	URL     string   `json:"url,omitempty"`
+	// Env and Headers name the environment values and headers set; their
+	// values are MCP secrets.
+	Env     []string `json:"env"`
+	Headers []string `json:"headers"`
+	// ClientID and ClientSecretSet describe a pre-registered OAuth client
+	// of a sign-in server; empty means dynamic client registration.
+	ClientID        string `json:"clientId,omitempty"`
+	ClientSecretSet bool   `json:"clientSecretSet"`
+	// Browser marks a server that drives a browser: only the run holding
+	// the browser slot gets it.
+	Browser bool `json:"browser"`
+	// SignIn is a sign-in server's login state; SignInError says why the
+	// last sign-in or refresh failed.
+	SignIn      MCPSignInStatus `json:"signIn,omitempty"`
+	SignInError string          `json:"signInError,omitempty"`
+	// Version goes up on every edit; a running run keeps the version it
+	// started with.
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// MCPSecrets are an added server's secret values. They never leave the app:
+// no API returns them and no run sees them.
+type MCPSecrets struct {
+	Env          map[string]string `json:"env,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
+	ClientSecret string            `json:"clientSecret,omitempty"`
+}
+
+// MCPOAuth is a sign-in server's OAuth client and tokens, all MCP secrets.
+type MCPOAuth struct {
+	ClientID     string    `json:"clientId"`
+	ClientSecret string    `json:"clientSecret,omitempty"`
+	AuthURL      string    `json:"authUrl"`
+	TokenURL     string    `json:"tokenUrl"`
+	AuthStyle    int       `json:"authStyle"`
+	Scopes       []string  `json:"scopes,omitempty"`
+	AccessToken  string    `json:"accessToken"`
+	RefreshToken string    `json:"refreshToken,omitempty"`
+	TokenType    string    `json:"tokenType,omitempty"`
+	Expiry       time.Time `json:"expiry"`
+}
+
+// ConfiguredMCPServer is an MCP server set in the server config (the NixOS
+// module), shown read-only next to the added ones.
+type ConfiguredMCPServer struct {
+	Name    string  `json:"name"`
+	Kind    MCPKind `json:"kind"`
+	Browser bool    `json:"browser"`
 }

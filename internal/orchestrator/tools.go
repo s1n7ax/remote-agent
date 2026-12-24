@@ -17,8 +17,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/questions"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/questions"
 )
 
 // The methods in this file back the app MCP tools. Each is scoped to one
@@ -125,17 +125,21 @@ func (o *Orchestrator) ticketContext(ctx context.Context, id int64) (TicketConte
 	return tc, nil
 }
 
-// ToolSubmitQuestions posts a question round on the run's ticket.
-func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tree domain.QuestionTree, purpose domain.Purpose) (int, error) {
+// ToolSubmitQuestions posts a question round on the run's ticket, with
+// files (artifact ids of the ticket) attached.
+func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tree domain.QuestionTree, purpose domain.Purpose, files ...string) (int, error) {
 	ar, err := o.stageRun(runID)
 	if err != nil {
 		return 0, err
 	}
 	ar.mu.Lock()
-	already := ar.questions
+	already, nothing := ar.questions, ar.nothingToFix
 	ar.mu.Unlock()
 	if already {
 		return 0, invalid("this run already submitted its questions; one submit_questions call per run")
+	}
+	if nothing != "" {
+		return 0, invalid("this run already ended its fix with nothing_to_fix; call stage_done and end your turn")
 	}
 	if err := questions.Validate(tree); err != nil {
 		return 0, invalid("%v", err)
@@ -149,13 +153,24 @@ func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tre
 	stage := ar.ticket.Stage
 	switch purpose {
 	case domain.PurposeRequirement, domain.PurposeDesign:
+		if ar.ticket.FromCIWatch() {
+			return 0, invalid("this is a CI-failure ticket: it gets no requirement or design round. Decide with your own recommended answers; submit a follow_up round only when you are truly stuck")
+		}
 		stage = nextStage(stage)
 	case domain.PurposeFollowUp:
 	default:
 		return 0, invalid("purpose must be requirement, design or follow_up")
 	}
+	if hasAction(tree) && (purpose != domain.PurposeFollowUp || ar.run.Stage != domain.StageFix) {
+		return 0, invalid("an option's action %q is allowed only in a follow_up round of a fix run", domain.OptionReverify)
+	}
+	for _, id := range files {
+		if a, err := o.st.Artifact(ctx, id); err != nil || a.TicketID != ar.ticket.ID {
+			return 0, invalid("file %q is not an artifact of this ticket; upload it with upload_artifact first", id)
+		}
+	}
 	tree.Purpose = purpose
-	rd, err := o.st.AddRound(ctx, domain.Round{TicketID: ar.ticket.ID, Purpose: purpose, Stage: stage, Tree: tree})
+	rd, err := o.st.AddRound(ctx, domain.Round{TicketID: ar.ticket.ID, Purpose: purpose, Stage: stage, Tree: tree, Files: files})
 	if err != nil {
 		return 0, err
 	}
@@ -172,6 +187,49 @@ func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tre
 	return rd.N, nil
 }
 
+// hasAction reports whether any option of tree carries an action.
+func hasAction(tree domain.QuestionTree) bool {
+	for _, q := range tree.Questions {
+		for _, opt := range q.Options {
+			if opt.Action != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ToolNothingToFix ends a fix run without a push: once the run ends, the
+// ticket goes back to CI on the PR's current head, and from there to verify.
+func (o *Orchestrator) ToolNothingToFix(ctx context.Context, runID int64, reason string) error {
+	ar, err := o.stageRun(runID)
+	if err != nil {
+		return err
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return invalid("say why there is nothing to fix")
+	}
+	if ar.run.Stage != domain.StageFix {
+		return invalid("nothing_to_fix ends a fix run; this is a %s run", ar.run.Stage)
+	}
+	ar.mu.Lock()
+	switch {
+	case ar.pushed:
+		err = invalid("this run already pushed; a pushed fix goes to CI by itself")
+	case ar.questions:
+		err = invalid("this run already posted a question round; the user's answer decides what happens next")
+	default:
+		ar.nothingToFix = reason
+	}
+	ar.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	o.event(ctx, ar, domain.EventSystem, "nothing to fix: "+reason)
+	return nil
+}
+
 // ToolSubmitRequirement stores the requirement and mirrors it on the issue.
 func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, markdown string) error {
 	ar, err := o.stageRun(runID)
@@ -183,13 +241,17 @@ func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, m
 	}
 	t, err := o.mutate(ctx, ar.ticket.ID, func(t *domain.Ticket) {
 		t.Requirement = markdown
-		if title := requirementTitle(markdown); title != "" {
+		// A CI-failure ticket keeps its workflow's name as its title.
+		if title := requirementTitle(markdown); title != "" && !t.FromCIWatch() {
 			t.Title = title
 		}
 	})
 	if err != nil {
 		return err
 	}
+	ar.mu.Lock()
+	ar.requirement = true
+	ar.mu.Unlock()
 	o.syncIssue(ctx, t)
 	return nil
 }
@@ -370,9 +432,8 @@ func (o *Orchestrator) ToolSubmitProof(ctx context.Context, runID int64, verdict
 	ar.mu.Unlock()
 	t, err := o.st.Ticket(ctx, ar.ticket.ID)
 	if err == nil && t.PR != 0 {
-		const marker = "<!-- remote-agent:proof -->"
 		link := fmt.Sprintf("%s/#/p/%d/t/%d/proof", o.cfg.PublicURL, t.ProjectID, t.ID)
-		if err := o.gh.UpsertComment(ctx, ar.project.Repo, t.PR, marker, proofComment(marker, verdict, report, link)); err != nil {
+		if err := o.gh.UpsertComment(ctx, ar.project.Repo, t.PR, proofMarker, proofComment(verdict, report, link)); err != nil {
 			o.log.Warn("post proof on PR", "err", err)
 		}
 	}
@@ -406,27 +467,36 @@ func currentBranch(_ context.Context, dir string) (string, error) {
 // pushBranch imports the branch from the run's clone into repo/ and pushes
 // it from there, so no git that reads the agent's config runs with the
 // token. The branch lands in a staging ref first and becomes refs/heads/
-// <branch> only once checkChangedPaths accepts it.
-func (o *Orchestrator) pushBranch(ctx context.Context, ar *activeRun, branch string) error {
+// <branch> only once checkChangedPaths accepts it; repo/ is fetched first,
+// so that check compares with the branch as it is on GitHub now. It
+// returns the commit it pushed.
+func (o *Orchestrator) pushBranch(ctx context.Context, ar *activeRun, branch string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	if err := checkBranchName(ctx, branch); err != nil {
-		return err
+		return "", err
 	}
 	defer o.lockRepo(ar.project.ID)()
 	repo := o.repoDir(ar.project.ID)
-	staged := "refs/remote-agent/import/" + branch
+	if err := o.gh.Fetch(ctx, ar.project.Repo, repo); err != nil {
+		return "", fmt.Errorf("fetch %s: %w", ar.project.Repo, err)
+	}
+	staged := "refs/remote-agent/import/" + branch // the old name, like every private ref (ADR 0020)
 	if err := o.importBranch(ctx, ar.project.ID, ar.workdir, branch, staged); err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = gitQuiet(context.WithoutCancel(ctx), repo, "update-ref", "-d", staged) }()
 	if err := checkChangedPaths(ctx, repo, staged, ar.project.DefaultBranch, branch); err != nil {
-		return err
+		return "", err
+	}
+	sha, err := gitOutput(ctx, repo, "rev-parse", "--verify", staged+"^{commit}")
+	if err != nil {
+		return "", err
 	}
 	if err := git(ctx, "-C", repo, "update-ref", "refs/heads/"+branch, staged); err != nil {
-		return err
+		return "", err
 	}
-	return o.gh.Push(ctx, ar.project.Repo, repo, branch)
+	return strings.TrimSpace(sha), o.gh.Push(ctx, ar.project.Repo, repo, branch)
 }
 
 // ticketBranch matches a ticket's goal branch, ra/<ticket id>-<slug>.
@@ -442,6 +512,12 @@ func (o *Orchestrator) ToolPushBranch(ctx context.Context, runID int64) (string,
 	ar, err := o.stageRun(runID)
 	if err != nil {
 		return "", err
+	}
+	ar.mu.Lock()
+	nothing := ar.nothingToFix
+	ar.mu.Unlock()
+	if nothing != "" {
+		return "", invalid("this run already ended its fix with nothing_to_fix; a push would contradict it")
 	}
 	branch, err := currentBranch(ctx, ar.workdir)
 	if err != nil {
@@ -466,12 +542,20 @@ func (o *Orchestrator) ToolPushBranch(ctx context.Context, runID int64) (string,
 			return "", err
 		}
 	}
-	if err := o.pushBranch(ctx, ar, branch); err != nil {
+	sha, err := o.pushBranch(ctx, ar, branch)
+	if err != nil {
 		return "", err
 	}
 	ar.mu.Lock()
 	ar.pushed = true
 	ar.mu.Unlock()
+	if ar.run.Stage == domain.StageFix {
+		// The agent's own push: the head a later "your push wins" check
+		// compares with.
+		if _, err := o.mutate(ctx, ar.ticket.ID, func(t *domain.Ticket) { t.FixHeadSHA = sha }); err != nil {
+			return "", err
+		}
+	}
 	o.event(ctx, ar, domain.EventSystem, "pushed "+branch)
 	if t.PR != 0 {
 		o.RecheckCI(ar.ticket.ID)

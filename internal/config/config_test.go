@@ -50,3 +50,11 @@ func TestMaxParallelRunsDefaultsToFive(t *testing.T) {
 		t.Fatalf("Default().MaxParallelRuns = %d, want 5", c.MaxParallelRuns)
 	}
 }
+
+// A server that sets no data folder keeps its data under the app's name.
+func TestDataDirDefaultsToTheAppsName(t *testing.T) {
+	c := Default()
+	if c.DataDir != "/var/lib/sprintmind" || c.LoginTokenFile != "/var/lib/sprintmind/login-token" {
+		t.Fatalf("DataDir = %q, LoginTokenFile = %q", c.DataDir, c.LoginTokenFile)
+	}
+}

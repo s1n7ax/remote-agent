@@ -119,17 +119,6 @@ func TestIssues(t *testing.T) {
 		}
 		writeJSON(w, map[string]any{"number": 7, "body": "B2"})
 	})
-	f.on("GET /repos/o/r/issues", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("state") != "open" {
-			t.Errorf("state = %q", r.URL.Query().Get("state"))
-		}
-		if r.URL.Query().Get("page") == "" {
-			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/issues?state=open&page=2>; rel="next", <x>; rel="last"`, f.srv.URL))
-			writeJSON(w, []any{map[string]any{"number": 1}, map[string]any{"number": 2, "pull_request": map[string]any{}}})
-			return
-		}
-		writeJSON(w, []any{map[string]any{"number": 3}})
-	})
 	is, err := c.CreateIssue(ctx, "o/r", "T", "B")
 	if err != nil || is.Number != 7 {
 		t.Fatalf("CreateIssue = %+v, %v", is, err)
@@ -138,26 +127,15 @@ func TestIssues(t *testing.T) {
 	if is, err = c.UpdateIssue(ctx, "o/r", 7, IssueUpdate{Body: &body}); err != nil || is.Body != "B2" {
 		t.Fatalf("UpdateIssue = %+v, %v", is, err)
 	}
-	list, err := c.ListIssues(ctx, "o/r")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var nums []int
-	for _, is := range list {
-		nums = append(nums, is.Number)
-	}
-	if !slices.Equal(nums, []int{1, 3}) {
-		t.Errorf("ListIssues numbers = %v, want [1 3] (PR filtered, page 2 followed)", nums)
-	}
 }
 
 func TestForeignLinkRefused(t *testing.T) {
 	f, c := newFake(t)
-	f.on("GET /repos/o/r/issues", func(w http.ResponseWriter, r *http.Request) {
+	f.on("GET /repos/o/r/pulls", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Link", `<https://evil.example/steal>; rel="next"`)
 		writeJSON(w, []any{})
 	})
-	if _, err := c.ListIssues(ctx, "o/r"); err == nil || !strings.Contains(err.Error(), "refusing link") {
+	if _, err := c.ListPulls(ctx, "o/r", time.Time{}); err == nil || !strings.Contains(err.Error(), "refusing link") {
 		t.Fatalf("err = %v, want refusal", err)
 	}
 }
@@ -420,6 +398,75 @@ func TestFailedLogsFollowsRedirectWithoutToken(t *testing.T) {
 	}
 	if lines[len(lines)-4] != "##[error]Process completed with exit code 1." || lines[len(lines)-1] != "cleanup 3" {
 		t.Errorf("tail = %q", lines[len(lines)-5:])
+	}
+}
+
+// GitHub redirects a renamed repository's old name to /repositories/<id>:
+// reads with a 301 and writes with a 307, which keeps their method and body.
+// Every call under the old name still works, and the log of a failed job
+// still leaves the token behind on its way to blob storage.
+func TestRenamedRepository(t *testing.T) {
+	f, c := newFake(t)
+	serve := func(method, path string, h http.HandlerFunc) {
+		code := http.StatusTemporaryRedirect
+		if method == http.MethodGet {
+			code = http.StatusMovedPermanently
+		}
+		f.on(method+" /repos/o/old"+path, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, f.srv.URL+"/repositories/1"+path+"?"+r.URL.RawQuery, code)
+		})
+		f.on(method+" /repositories/1"+path, h)
+	}
+	serve("GET", "", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"full_name": "o/new", "default_branch": "main"})
+	})
+	serve("GET", "/issues/7/comments", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, []map[string]any{{"id": 9, "body": "before <!-- mark -->"}})
+	})
+	serve("PATCH", "/issues/comments/9", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"id": 9, "body": decode(t, r)["body"]})
+	})
+	serve("PUT", "/pulls/7/merge", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"merged": decode(t, r)["sha"] == "abc", "sha": "def"})
+	})
+	blob := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a := r.Header.Get("Authorization"); a != "" {
+			t.Errorf("token leaked to blob storage: %q", a)
+		}
+		_, _ = io.WriteString(w, "##[error] it broke")
+	}))
+	defer blob.Close()
+	serve("GET", "/actions/jobs/42/logs", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, blob.URL+"/log.txt", http.StatusFound)
+	})
+
+	if r, err := c.GetRepo(ctx, "o/old"); err != nil || r.FullName != "o/new" {
+		t.Errorf("GetRepo = %+v, %v", r, err)
+	}
+	if cm, err := c.UpsertComment(ctx, "o/old", 7, "<!-- mark -->", "after <!-- mark -->"); err != nil || cm.ID != 9 || cm.Body != "after <!-- mark -->" {
+		t.Errorf("UpsertComment = %+v, %v", cm, err)
+	}
+	if m, err := c.MergePull(ctx, "o/old", 7, MergeSquash, "abc"); err != nil || !m.Merged {
+		t.Errorf("MergePull = %+v, %v", m, err)
+	}
+	if got, err := c.FailedLogs(ctx, "o/old", 42); err != nil || got != "##[error] it broke" {
+		t.Errorf("FailedLogs = %q, %v", got, err)
+	}
+}
+
+// Redirects that never leave the API end in an error.
+func TestFailedLogsStopsRedirectLoop(t *testing.T) {
+	f, c := newFake(t)
+	n := 0
+	f.on("GET /repos/o/r/actions/jobs/42/logs", func(w http.ResponseWriter, r *http.Request) {
+		n++
+		http.Redirect(w, r, f.srv.URL+r.URL.Path, http.StatusMovedPermanently)
+	})
+	if got, err := c.FailedLogs(ctx, "o/r", 42); err == nil {
+		t.Errorf("FailedLogs = %q, want an error", got)
+	}
+	if n != maxRedirects {
+		t.Errorf("asked %d times, want %d", n, maxRedirects)
 	}
 }
 

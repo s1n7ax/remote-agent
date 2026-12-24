@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Chips from '../components/Chips.svelte';
   import DeleteProjectSheet from '../components/DeleteProjectSheet.svelte';
   import Icon from '../components/Icon.svelte';
+  import McpServers from '../components/McpServers.svelte';
+  import Skills from './Skills.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, usd } from '../lib/format';
@@ -13,6 +15,7 @@
   import {
     NOTIFY_LABEL,
     type Account,
+    type CIWorkflow,
     type ChatGPTSignIn,
     type GitHubToken,
     type NotificationPrefs,
@@ -22,7 +25,8 @@
   } from '../lib/types';
 
   // project: the project open in the app; the Project tab manages only that one.
-  let { tab, project }: { tab?: string; project?: Project } = $props();
+  // skill and file: what the Skills tab shows.
+  let { tab, project, skill, file }: { tab?: string; project?: Project; skill?: string; file?: string } = $props();
 
   const s = $derived(app.state!);
   // Writable deriveds: follow the server state, overridable by local edits.
@@ -53,6 +57,11 @@
   let theme = $state<Theme>(getTheme());
   // Per-project run time limits in minutes; 0 uses the server default.
   let timeouts = $derived(Object.fromEntries(s.projects.map((p) => [p.id, p.runTimeoutMinutes])) as Record<number, number>);
+  // CI watch of the project open in the Project tab: its switch, and its
+  // workflows as GitHub lists them (null while loading).
+  let ciOn = $derived(project?.ciWatch ?? false);
+  let workflows = $state<CIWorkflow[] | null>(null);
+  let workflowsError = $state('');
   // The project whose delete confirmation is open.
   let toDelete = $state<Project | null>(null);
   let deleteOpen = $state(false);
@@ -229,6 +238,42 @@
     const minutes = Math.max(0, Math.round(timeouts[p.id] || 0));
     const res = await app.attempt(() => api.updateProject(p.id, { runTimeoutMinutes: minutes }), `Time limit saved for ${p.name}`);
     if (res) await app.load();
+  }
+
+  async function loadWorkflows(id: number) {
+    workflows = null;
+    workflowsError = '';
+    try {
+      const res = await api.ciWorkflows(id);
+      if (project?.id === id) workflows = res.workflows;
+    } catch (e) {
+      if (project?.id === id) workflowsError = errorText(e);
+    }
+  }
+
+  // The workflow list is read from GitHub while the Project tab shows a
+  // project with CI watch on. The id is a derived number, so a reload of
+  // the app state (a new project object, same id) does not read it again.
+  const projectId = $derived(project?.id);
+  $effect(() => {
+    const id = projectId;
+    if (current === 'project' && id && ciOn) untrack(() => loadWorkflows(id));
+  });
+
+  async function toggleCIWatch(p: Project) {
+    const next = !ciOn;
+    ciOn = next;
+    const res = await app.attempt(() => api.updateProject(p.id, { ciWatch: next }), next ? `CI watch is on for ${p.name}` : `CI watch is off for ${p.name}`);
+    if (res) await app.load();
+    else ciOn = !next;
+  }
+
+  async function toggleWorkflow(p: Project, w: CIWorkflow) {
+    const next = !w.watched;
+    w.watched = next;
+    const res = await app.attempt(() => api.setCIWorkflow(p.id, w.id, next));
+    if (res) w.custom = true;
+    else w.watched = !next;
   }
 
   const isOn = (ev: NotifyEvent) => prefs?.prefs?.[ev] ?? s.notifyEvents?.[ev] ?? false;
@@ -444,6 +489,8 @@
           </div>
         </form>
 
+        <McpServers />
+
         <form class="panel" onsubmit={saveLimits}>
           <h2>Limits</h2>
           <div class="grid3">
@@ -472,6 +519,8 @@
             {/if}
           </div>
         </form>
+      {:else if current === 'skills'}
+        <Skills {skill} {file} />
       {:else if current === 'project'}
         {#if project}
           {@const p = project}
@@ -486,6 +535,47 @@
             <div class="row wrap">
               <button class="btn danger" type="button" onclick={() => askDelete(p)}><Icon name="trash" size={18} /> Delete project</button>
             </div>
+          </section>
+          <section class="panel">
+            <h2>CI watch</h2>
+            <ul class="toggles">
+              <li>
+                <label>
+                  <span class="grow">Open a ticket when a workflow fails on {p.defaultBranch}</span>
+                  <input type="checkbox" checked={ciOn} onchange={() => toggleCIWatch(p)} />
+                </label>
+              </li>
+            </ul>
+            <p class="muted small">
+              The app checks GitHub Actions every few minutes, with no agent. When a watched workflow's newest finished run on {p.defaultBranch} failed or timed out, it opens a ticket marked <span class="badge ci">CI</span>, which an agent works without asking you the usual questions. Cancelled and skipped runs change nothing.
+            </p>
+            {#if ciOn}
+              <h3>Workflows</h3>
+              {#if workflowsError}
+                <p class="note bad">{workflowsError}</p>
+                <button class="btn small" type="button" onclick={() => loadWorkflows(p.id)}>Try again</button>
+              {:else if workflows === null}
+                <p class="muted small">Reading the workflows from GitHub…</p>
+              {:else if workflows.length === 0}
+                <p class="muted small">{p.repo} has no active GitHub Actions workflows.</p>
+              {:else}
+                <ul class="toggles">
+                  {#each workflows as w (w.id)}
+                    <li>
+                      <label>
+                        <span class="grow">
+                          {w.name}
+                          {#if w.scheduled}<span class="badge">scheduled</span>{/if}
+                          <span class="muted small wf-path">{w.path}</span>
+                        </span>
+                        <input type="checkbox" checked={w.watched} onchange={() => toggleWorkflow(p, w)} />
+                      </label>
+                    </li>
+                  {/each}
+                </ul>
+                <p class="muted small">Scheduled workflows start switched on, and the others off. A workflow you switch on that has no schedule is watched for every run on {p.defaultBranch}.</p>
+              {/if}
+            {/if}
           </section>
         {:else}
           <section class="panel"><p class="muted small">No projects yet.</p></section>
@@ -582,6 +672,13 @@
   }
   .hint {
     display: none;
+  }
+  /* Phones: tight enough that the last tab shows at the edge of a 360px screen, so the row is seen to scroll. */
+  @media (max-width: 599px) {
+    .tabs a {
+      padding: 0 5px;
+      font-size: 0.86rem;
+    }
   }
   @media (min-width: 600px) {
     .tabs {
@@ -790,6 +887,10 @@
     min-height: 48px;
     border-bottom: 1px solid var(--line);
     cursor: pointer;
+  }
+  .wf-path {
+    display: block;
+    overflow-wrap: anywhere;
   }
   .toggles li:last-child label {
     border-bottom: 0;

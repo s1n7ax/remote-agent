@@ -1,4 +1,4 @@
-// Package store persists remote-agent's state in SQLite.
+// Package store persists Sprintmind's state in SQLite.
 package store
 
 import (
@@ -68,6 +68,14 @@ var addedColumns = []struct{ table, column, def string }{
 	{"tickets", "queued_at", "TIMESTAMP"},
 	{"accounts", "kind", "TEXT NOT NULL DEFAULT 'claude'"},
 	{"accounts", "needs_signin", "INTEGER NOT NULL DEFAULT 0"},
+	{"projects", "ci_watch", "INTEGER NOT NULL DEFAULT 0"},
+	{"tickets", "origin", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "ci_workflow_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"tickets", "fix_head_sha", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "loop_stage", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "loop_head", "TEXT NOT NULL DEFAULT ''"},
+	{"tickets", "loop_runs", "INTEGER NOT NULL DEFAULT 0"},
+	{"rounds", "files", "TEXT NOT NULL DEFAULT '[]'"},
 }
 
 // addColumns adds every column of addedColumns that its table lacks, and

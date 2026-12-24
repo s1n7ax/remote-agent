@@ -1,6 +1,7 @@
-// Typed client for the remote-agent HTTP API (docs/architecture.md).
+// Typed client for the Sprintmind HTTP API (docs/architecture.md).
 
 import type {
+  CIWorkflow,
   Account,
   Answer,
   AnswerResult,
@@ -16,6 +17,11 @@ import type {
   GitHubToken,
   GitHubView,
   ManagerView,
+  AddedMcpServer,
+  McpServerInput,
+  McpServerList,
+  NewProjectInput,
+  NewProjectResult,
   NotificationPrefs,
   PreviewInfo,
   Project,
@@ -45,6 +51,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Where the login token is on the server, when the request was refused for want of a sign-in. */
+    readonly loginTokenFile?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -57,7 +65,7 @@ export type Transport = (method: string, path: string, body?: unknown) => Promis
 export const fetchTransport: Transport = async (method, path, body) => {
   const headers: Record<string, string> = {};
   // The server rejects state-changing /api requests without this header (CSRF guard).
-  if (method !== 'GET' && method !== 'HEAD') headers['X-Requested-With'] = 'remote-agent';
+  if (method !== 'GET' && method !== 'HEAD') headers['X-Requested-With'] = 'sprintmind';
   // FormData sets its own multipart Content-Type with the boundary.
   const form = body instanceof FormData;
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
@@ -69,13 +77,15 @@ export const fetchTransport: Transport = async (method, path, body) => {
   });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
+    let loginTokenFile: string | undefined;
     try {
-      const j = (await res.json()) as { error?: string };
+      const j = (await res.json()) as { error?: string; loginTokenFile?: string };
       if (j.error) msg = j.error;
+      loginTokenFile = j.loginTokenFile;
     } catch {
       // body is not JSON; keep the status line
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, loginTokenFile);
   }
   if (res.status === 204) return undefined;
   const text = await res.text();
@@ -83,10 +93,10 @@ export const fetchTransport: Transport = async (method, path, body) => {
 };
 
 let transport: Transport = fetchTransport;
-let unauthorized: () => void = () => {};
+let unauthorized: (e: ApiError) => void = () => {};
 
 /** Registers what happens when the server asks the browser to sign in. */
-export function onUnauthorized(f: () => void): void {
+export function onUnauthorized(f: (e: ApiError) => void): void {
   unauthorized = f;
 }
 
@@ -99,7 +109,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     return (await rawCall(method, path, body)) as T;
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401 && path !== '/api/login') unauthorized();
+    if (e instanceof ApiError && e.status === 401 && path !== '/api/login') unauthorized(e);
     throw e;
   }
 }
@@ -135,6 +145,9 @@ export const api = {
   deleteProject: (id: number) => call<Done<'deleted'>>('DELETE', `/api/projects/${id}`),
   deleteSummary: (id: number) => call<DeleteSummary>('GET', `/api/projects/${id}/delete-summary`),
   board: (projectId: number) => call<Board>('GET', `/api/projects/${projectId}/board`),
+  ciWorkflows: (projectId: number) => call<{ workflows: CIWorkflow[] }>('GET', `/api/projects/${projectId}/ci-watch`),
+  setCIWorkflow: (projectId: number, workflowId: number, watch: boolean) =>
+    call<{ watch: boolean }>('PUT', `/api/projects/${projectId}/ci-watch/workflows/${workflowId}`, { watch }),
 
   // tickets
   createTicket: (projectId: number, t: TicketInput) => call<Ticket>('POST', `/api/projects/${projectId}/tickets`, t),
@@ -150,6 +163,7 @@ export const api = {
   resume: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/resume`),
   stop: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/stop`),
   retry: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/retry`),
+  reverify: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/reverify`),
   wontDo: (id: number, reason: string) => call<Ticket>('POST', `/api/tickets/${id}/wont-do`, { reason }),
   /** Sends an In review ticket back to work; images are upload ids (uploadImage). */
   requestChanges: (id: number, note: string, images: string[]) =>
@@ -221,7 +235,14 @@ export const api = {
   githubTokens: () => call<GitHubToken[]>('GET', '/api/github/tokens'),
   addGitHubToken: (token: string, label = '') => call<GitHubToken>('POST', '/api/github/tokens', { token, label }),
   deleteGitHubToken: (id: number) => call<Done<'deleted'>>('DELETE', `/api/github/tokens/${id}`),
+  mcpServers: () => call<McpServerList>('GET', '/api/mcp/servers'),
+  addMcpServer: (s: McpServerInput) => call<AddedMcpServer>('POST', '/api/mcp/servers', s),
+  updateMcpServer: (name: string, s: McpServerInput) => call<AddedMcpServer>('PUT', `/api/mcp/servers/${encodeURIComponent(name)}`, s),
+  deleteMcpServer: (name: string) => call<Done<'deleted'>>('DELETE', `/api/mcp/servers/${encodeURIComponent(name)}`),
+  signInMcpServer: (name: string) => call<{ url: string; redirectUrl: string }>('POST', `/api/mcp/servers/${encodeURIComponent(name)}/sign-in`),
   githubRepos: () => call<GitHubRepoGroup[]>('GET', '/api/github/repos'),
+  /** New project: creates the GitHub repository and puts it on the board. */
+  newProject: (p: NewProjectInput) => call<NewProjectResult>('POST', '/api/github/repos', p),
   settings: () => call<Settings>('GET', '/api/settings'),
   updateSettings: (s: SettingsPatch) => call<Settings>('PUT', '/api/settings', s),
 

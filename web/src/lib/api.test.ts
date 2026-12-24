@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, fetchTransport, setEventSource, setTransport, sseEvents, subscribe } from './api';
+import { api, ApiError, fetchTransport, onUnauthorized, setEventSource, setTransport, sseEvents, subscribe } from './api';
 import { mockTransport } from './mock';
 import type { ServerEvent } from './types';
 
@@ -29,7 +29,7 @@ describe('api over fetch', () => {
     expect(calls[0].init.body).toBe('{"optionIds":["a"]}');
     const h = calls[0].init.headers as Record<string, string>;
     expect(h['Content-Type']).toBe('application/json');
-    expect(h['X-Requested-With']).toBe('remote-agent');
+    expect(h['X-Requested-With']).toBe('sprintmind');
   });
 
   it('sends images as multipart without a JSON content type', async () => {
@@ -42,7 +42,7 @@ describe('api over fetch', () => {
     expect((body.get('file') as File).name).toBe('shot.png');
     const h = calls[0].init.headers as Record<string, string>;
     expect(h['Content-Type']).toBeUndefined();
-    expect(h['X-Requested-With']).toBe('remote-agent');
+    expect(h['X-Requested-With']).toBe('sprintmind');
   });
 
   it('sends X-Requested-With on every non-GET request and never on GET', async () => {
@@ -53,9 +53,9 @@ describe('api over fetch', () => {
     const hdr = (i: number) => (calls[i].init.headers as Record<string, string>)['X-Requested-With'];
     expect(hdr(0)).toBeUndefined();
     expect(calls[1].init.method).toBe('POST');
-    expect(hdr(1)).toBe('remote-agent');
+    expect(hdr(1)).toBe('sprintmind');
     expect(calls[1].init.body).toBeUndefined();
-    expect(hdr(2)).toBe('remote-agent');
+    expect(hdr(2)).toBe('sprintmind');
   });
 
   it('omits the body for bodiless calls and handles 204', async () => {
@@ -92,6 +92,17 @@ describe('api over fetch', () => {
     expect(err).toBeInstanceOf(ApiError);
     expect(err.status).toBe(409);
     expect(err.message).toBe('round already completed');
+  });
+
+  it('tells where the login token is when the server asks to sign in', async () => {
+    fakeFetch(401, { error: 'sign in with the login token', loginTokenFile: '/var/lib/sprintmind/login-token' });
+    const refused: ApiError[] = [];
+    onUnauthorized((e) => refused.push(e));
+    await expect(api.state()).rejects.toThrow('sign in with the login token');
+    // A wrong token is not a request to sign in: the screen is already there.
+    await expect(api.login('wrong')).rejects.toThrow();
+    onUnauthorized(() => {});
+    expect(refused.map((e) => e.loginTokenFile)).toEqual(['/var/lib/sprintmind/login-token']);
   });
 
   it('falls back to the status line when the error body is not JSON', async () => {

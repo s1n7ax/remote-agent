@@ -35,7 +35,12 @@
   <form class="login" onsubmit={submit}>
     <h1>Sign in</h1>
     <p class="muted small">
-      Paste the login token from <code>/var/lib/remote-agent/login-token</code> on the server. This browser stays signed in.
+      {#if app.loginTokenFile}
+        Paste the login token from <code>{app.loginTokenFile}</code> on the server.
+      {:else}
+        Paste the server's login token.
+      {/if}
+      This browser stays signed in.
     </p>
     <label class="field">
       Login token

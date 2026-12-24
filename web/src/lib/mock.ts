@@ -8,6 +8,7 @@ import { progress } from './questions';
 import type {
   Account,
   Artifact,
+  CIWorkflow,
   Conversation,
   GitHubRepoGroup,
   GitHubToken,
@@ -17,7 +18,7 @@ import type {
   BenchmarkResult,
   ChangeRequest,
   EventKind,
-  Issue,
+  NewProjectResult,
   NotifyEvent,
   PreviewInfo,
   Project,
@@ -30,6 +31,7 @@ import type {
   RunEvent,
   Schedule,
   ServerEvent,
+  SetupStep,
   SkillImport,
   SkillKind,
   SkillOrigin,
@@ -76,8 +78,8 @@ const efforts: Partial<Record<AgentKind, string[]>> = {
 const projects: Project[] = [
   {
     id: 1,
-    name: 'remote-agent',
-    repo: 's1n7ax/remote-agent',
+    name: 'sprintmind',
+    repo: 's1n7ax/sprintmind',
     defaultBranch: 'main',
     agent: 'claude',
     model: 'opus',
@@ -85,6 +87,7 @@ const projects: Project[] = [
     runTimeoutMinutes: 0,
     managerChecks: true,
     managerCheckHours: 24,
+    ciWatch: true,
     createdAt: ago(60 * 24 * 9),
   },
   {
@@ -98,6 +101,7 @@ const projects: Project[] = [
     runTimeoutMinutes: 240,
     managerChecks: false,
     managerCheckHours: 24,
+    ciWatch: false,
     createdAt: ago(60 * 24 * 30),
   },
   {
@@ -111,6 +115,7 @@ const projects: Project[] = [
     runTimeoutMinutes: 0,
     managerChecks: false,
     managerCheckHours: 24,
+    ciWatch: false,
     createdAt: ago(60 * 24 * 40),
   },
 ];
@@ -120,7 +125,7 @@ const githubTokens: GitHubToken[] = [
     id: 1,
     label: 's1n7ax',
     owner: 's1n7ax',
-    repos: ['s1n7ax/remote-agent', 's1n7ax/nixos-config', 's1n7ax/dotfiles'],
+    repos: ['s1n7ax/sprintmind', 's1n7ax/nixos-config', 's1n7ax/dotfiles'],
     expiresAt: ahead(60 * 24 * 5),
     broken: false,
     checkedAt: ago(60),
@@ -220,6 +225,18 @@ const tickets: Ticket[] = [
     effort: 'medium',
     model: 'sonnet',
     spendUsd: 0,
+  }),
+  ticket({
+    id: 120,
+    title: 'daily',
+    idea: 'CI watch found that the GitHub Actions workflow **daily** (`.github/workflows/daily.yml`) failed on the default branch.\n\n- Run: https://github.com/s1n7ax/sprintmind/actions/runs/9001 (failure, started by schedule)\n- Failing jobs (1):\n  - flake-update (failure)\n\nFind the cause and fix it, so the workflow passes again.',
+    status: 'ready',
+    stage: 'design',
+    issue: 52,
+    origin: 'ci_watch',
+    ciWorkflowId: 2,
+    statusNote: 'CI watch: daily failed',
+    queuedAt: ago(3),
   }),
   ticket({ id: 103, title: 'Account usage bar in settings', status: 'backlog', stage: 'explore', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'medium' }),
   ticket({
@@ -494,7 +511,37 @@ const round111: Round = {
   answers: {},
 };
 
-const rounds: Round[] = [round1, round2, round111];
+// A fix round that hands the user a .github/ patch and offers Run verify again.
+const round206: Round = {
+  ticketId: 206,
+  n: 1,
+  purpose: 'follow_up',
+  stage: 'fix',
+  createdAt: ago(20),
+  files: ['patch-206'],
+  tree: {
+    title: 'A workflow change is needed',
+    intro: 'CI needs `NIX_CONFIG` in `.github/workflows/ci.yml`, which agents may not push. The change is in the patch below: apply it with `git am`, push, and choose **Run verify again**.',
+    questions: [
+      {
+        id: 'next',
+        kind: 'single',
+        title: 'What should happen next?',
+        options: [
+          { id: 'verify', label: 'Run verify again', description: 'After you applied and pushed the patch.', recommended: true, action: 'reverify' },
+          { id: 'fix', label: 'Try another fix without the workflow change' },
+        ],
+      },
+    ],
+  },
+  answers: {},
+};
+
+const roundFileRecords: Record<string, Artifact> = {
+  'patch-206': { id: 'patch-206', ticketId: 206, runId: 913, name: '0001-ci-set-NIX_CONFIG.patch', mime: 'text/x-diff', size: 612, createdAt: ago(20) },
+};
+
+const rounds: Round[] = [round1, round2, round111, round206];
 
 const runs: Run[] = [
   { id: 900, ticketId: 101, stage: 'explore', agent: 'claude', model: 'opus', effort: 'high', status: 'succeeded', costUsd: 0, startedAt: ago(320), finishedAt: ago(300), createdAt: ago(320), summary: 'Posted round 1.' },
@@ -542,9 +589,8 @@ const proofs: Record<number, Proof> = {
     runId: 930,
     verdict: 'PASS',
     createdAt: ago(40),
-    files: ['report-html', 'shot-desk-before', 'shot-desk-after', 'shot-phone-after', 'shot-board', 'shot-card'],
-    report:
-      '## Verify report\n\n**Result: 8 PASS, 0 FAIL, 2 NOT RUN**\n\n| # | Check | Command | Result |\n| --- | --- | --- | --- |\n| 1 | Asking for a ticket shows a draft; nothing is created yet | `playwright: manager-draft.spec.ts --project=desktop,phone` | ✅ PASS |\n| 2 | The draft names a similar ticket when one exists | `playwright: manager-similar.spec.ts` | ✅ PASS |\n| 3 | Create files the ticket in Backlog with the draft\'s title and idea | `go test ./internal/manager/... -run TestCreateFromDraft` | ✅ PASS |\n| 4 | A real model drafts only when asked and names a similar ticket | needs a live model account | ⏸️ NOT RUN |\n\n### 1. Asking for a ticket shows a draft; nothing is created yet (desktop and phone) — ✅ PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply names similar ticket #1 and shows a draft with title, the full idea, \'Goes to Backlog\' and Create\n4. Resize to a 390 px phone screen and check the card still reads well\n\n| Before | After |\n| ------ | ----- |\n| ![before](/api/artifacts/shot-desk-before) | ![after](/api/artifacts/shot-desk-after) ![after on a phone](/api/artifacts/shot-phone-after) |\n\nReply failed: unknown tool \"propose_ticket\" (before).\n\n### 2. Board and card — ✅ PASS\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-card) |\n| ![screenshot](.ship/ci-names/verify/1/2-before.png) | _No screenshot._ |\n\nScreenshots taken at 390×844 against the fake GitHub.',
+    files: ['report-html', 'shot-desk-before', 'shot-desk-after', 'shot-board', 'shot-phone-after', 'shot-card'],
+    report: "# Verification 3 \u2014 manager-drafts\n\n- **Before:** `main` (6dc91f0) at http://localhost:3001\n- **After:** `ra/107-manager-drafts` (9be21aa) at http://localhost:3002\n- **Date:** 2026-12-18\n\n**Result:** 1 PASS \u00b7 1 FAIL \u00b7 1 NOT RUN\n\n| # | Test | Verdict |\n| - | ---- | ------- |\n| 1 | Asking the Manager for a ticket shows a draft and creates nothing yet | \u2705 PASS |\n| 2 | The draft card reads well on a phone | \u274c FAIL |\n| 3 | A real model drafts only when asked | \u23f8\ufe0f NOT RUN |\n\n## 1. Asking the Manager for a ticket shows a draft and creates nothing yet \u2014 \u2705 PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply shows a draft with a title, the idea, 'Goes to Backlog' and Create\n4. Check the board has no new ticket\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-desk-before)<br>Reply failed: unknown tool propose_ticket. | ![screenshot](/api/artifacts/shot-desk-after)<br>Draft card with Create. |\n\n**After (text):**\n\n~~~~\nManager\nDraft: Fix the flaky e2e test\nGoes to Backlog\n[Create]\n~~~~\n\n## 2. The draft card reads well on a phone \u2014 \u274c FAIL\n\n**What happened:** The Create button is cut off at 390 px wide.\n\n1. Resize to 390 x 844\n2. Open Manager and ask for a ticket\n3. Check the whole draft card is visible\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-phone-after)<br>![screenshot](/api/artifacts/shot-card)<br>Upright and sideways. |\n\n## 3. A real model drafts only when asked \u2014 \u23f8\ufe0f NOT RUN\n\n**Why:** Needs a live model account.\n\n1. Sign in with a model account\n2. Chat without asking for a ticket\n3. Check no draft appears\n\n| Before | After |\n| ------ | ----- |\n| _n/a: did not exist before the change._ | _No screenshot._ |\n",
   },
 };
 
@@ -575,7 +621,7 @@ const pulls: PullRequest[] = [
   {
     number: 53,
     title: 'build(deps): bump vite from 8.3.7 to 8.3.8',
-    url: 'https://github.com/s1n7ax/remote-agent/pull/53',
+    url: 'https://github.com/s1n7ax/sprintmind/pull/53',
     state: 'open',
     merged: false,
     draft: false,
@@ -588,7 +634,7 @@ const pulls: PullRequest[] = [
   {
     number: 52,
     title: 'Show CI check names on cards',
-    url: 'https://github.com/s1n7ax/remote-agent/pull/52',
+    url: 'https://github.com/s1n7ax/sprintmind/pull/52',
     state: 'open',
     merged: false,
     draft: false,
@@ -606,7 +652,7 @@ const pulls: PullRequest[] = [
   {
     number: 49,
     title: 'Fix flaky SSE reconnect test',
-    url: 'https://github.com/s1n7ax/remote-agent/pull/49',
+    url: 'https://github.com/s1n7ax/sprintmind/pull/49',
     state: 'open',
     merged: false,
     draft: true,
@@ -616,13 +662,6 @@ const pulls: PullRequest[] = [
     ci: 'failure',
     checks: [check(7, 'go / test', 'completed', 'success'), check(8, 'e2e smoke', 'completed', 'failure')],
   },
-];
-
-const issues: Issue[] = [
-  { number: 44, title: 'Retry pushes when GitHub returns 502', url: '#', author: 's1n7ax', labels: ['bug'] },
-  { number: 41, title: 'Swipeable board columns on phones', url: '#', author: 's1n7ax', labels: ['ui'] },
-  { number: 39, title: 'Rotate VAPID keys from settings', url: '#', author: 's1n7ax', labels: [] },
-  { number: 30, title: 'Document the tailscale serve setup', url: '#', author: 'someone-else', labels: ['docs'] },
 ];
 
 let scheduleId = 3;
@@ -667,6 +706,7 @@ const notify: Record<string, boolean> = {
   merged: false,
   github_token: true,
   skills_update: true,
+  ci_failure: true,
 };
 
 // ---------- event bus ----------
@@ -683,7 +723,7 @@ function touch(t: Ticket) {
 
 const liveLines: [EventKind, string][] = [
   ['tool_call', 'Bash go test ./internal/github/...'],
-  ['tool_result', 'ok  github.com/s1n7ax/remote-agent/internal/github 0.41s'],
+  ['tool_result', 'ok  github.com/s1n7ax/sprintmind/internal/github 0.41s'],
   ['thinking', 'Tests pass. Next: run the race detector before pushing.'],
   ['tool_call', 'Bash go test -race ./...'],
   ['tool_result', 'ok  (14 packages)'],
@@ -752,6 +792,9 @@ function detail(id: number) {
     images: (images[id] ?? []).filter((im) => !im.removed).map(({ removed: _, ...im }) => im),
     changeRequests: changeRequests[id] ?? [],
     editable: editable(t),
+    roundFiles: Object.fromEntries(
+      rounds.flatMap((r) => (r.ticketId === id ? (r.files ?? []) : [])).flatMap((f) => (roundFileRecords[f] ? [[f, roundFileRecords[f]]] : [])),
+    ),
   };
   if (proofs[id]) {
     out.proof = proofs[id];
@@ -840,14 +883,12 @@ on('GET', '/api/state', (): AppState => ({
     }
     return w;
   }, {}),
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true },
   system,
   working: workingList(),
 }));
 on('GET', '/api/projects', () => projects);
-on('POST', '/api/projects', (_m, b) => {
-  const repo = String(b.repo).trim();
-  if (!/^[^/]+\/[^/]+$/.test(repo)) throw new ApiError(400, 'repo must be owner/name');
+function addProject(repo: string, b: Record<string, any>): Project {
   const p: Project = {
     id: Math.max(...projects.map((x) => x.id)) + 1,
     name: b.name || repo.split('/')[1],
@@ -859,10 +900,16 @@ on('POST', '/api/projects', (_m, b) => {
     runTimeoutMinutes: 0,
     managerChecks: true,
     managerCheckHours: 24,
+    ciWatch: false,
     createdAt: new Date().toISOString(),
   };
   projects.push(p);
   return p;
+}
+on('POST', '/api/projects', (_m, b) => {
+  const repo = String(b.repo).trim();
+  if (!/^[^/]+\/[^/]+$/.test(repo)) throw new ApiError(400, 'repo must be owner/name');
+  return addProject(repo, b);
 });
 on('PATCH', '/api/projects/(\\d+)', (m, b) => Object.assign(find(projects, (p) => p.id === +m[1], 'project'), b));
 on('DELETE', '/api/projects/(\\d+)', (m) => {
@@ -970,7 +1017,7 @@ function unpause(run: Run) {
   delete run.pausedAt;
 }
 
-on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
+on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry|reverify)', (m) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   const run = activeRun(t.id);
   switch (m[2]) {
@@ -1005,6 +1052,16 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry)', (m) => {
       t.status = 'ready';
       t.fixRounds = 0;
       delete t.statusNote;
+      break;
+    case 'reverify':
+      if (run) {
+        run.status = 'stopped';
+        run.finishedAt = new Date().toISOString();
+        unpause(run);
+      }
+      t.stage = 'ci';
+      t.status = 'waiting';
+      t.statusNote = 're-verify: waiting for CI';
       break;
   }
   touch(t);
@@ -1132,11 +1189,22 @@ on('DELETE', '/api/preview', () => {
   preview = null;
   return { stopped: true };
 });
+const ciWorkflows: Record<number, CIWorkflow[]> = {
+  1: [
+    { id: 1, name: 'ci', path: '.github/workflows/ci.yml', scheduled: false, watched: false, custom: false },
+    { id: 2, name: 'daily', path: '.github/workflows/daily.yml', scheduled: true, watched: true, custom: false },
+  ],
+};
+on('GET', '/api/projects/(\\d+)/ci-watch', (m) => ({ workflows: ciWorkflows[+m[1]] ?? [] }));
+on('PUT', '/api/projects/(\\d+)/ci-watch/workflows/(\\d+)', (m, b) => {
+  const w = find(ciWorkflows[+m[1]] ?? [], (x) => x.id === +m[2], 'workflow');
+  w.watched = !!b.watch;
+  w.custom = true;
+  return { watch: w.watched };
+});
 on('GET', '/api/projects/(\\d+)/github', (m) => {
-  const byPr: Record<string, number> = {};
-  tickets.filter((t) => t.projectId === +m[1] && t.pr).forEach((t) => (byPr[String(t.pr)] = t.id));
   const p = find(projects, (x) => x.id === +m[1], 'project');
-  return +m[1] === 1 ? { repo: p.repo, pulls, issues, ticketsByPr: byPr } : { repo: p.repo, pulls: [], issues: [], ticketsByPr: {} };
+  return +m[1] === 1 ? { repo: p.repo, pulls } : { repo: p.repo, pulls: [] };
 });
 on('POST', '/api/projects/(\\d+)/pulls/(\\d+)/merge', (m) => {
   const pr = find(pulls, (p) => p.number === +m[2], 'pull request');
@@ -1258,6 +1326,43 @@ on('GET', '/api/github/repos', (): GitHubRepoGroup[] => {
     }
   }
   return [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner));
+});
+// New project. The mock's own account is s1n7ax; its Syntxio token is
+// limited to selected repositories, so it does not reach what it creates.
+on('POST', '/api/github/repos', (_m, b): NewProjectResult => {
+  const owner = String(b.owner ?? '').trim();
+  const name = String(b.name ?? '').trim().replace(/[^A-Za-z0-9._-]+/g, '-');
+  if (!owner) throw new ApiError(400, 'pick the owner of the new repository');
+  if (!name) throw new ApiError(400, 'type a name for the new repository');
+  const tok = githubTokens.find((t) => !t.broken && t.owner.toLowerCase() === owner.toLowerCase());
+  if (!tok) throw new ApiError(400, `no GitHub token reaches ${owner} — add one in Settings`);
+  const repo = `${tok.owner}/${name}`;
+  if (tok.repos.some((r) => r.toLowerCase() === repo.toLowerCase()))
+    throw new ApiError(400, 'GitHub refused to create the repository: Repository creation failed. (name already exists on this account)');
+  const org = tok.owner !== 's1n7ax';
+  if (!org) tok.repos.push(repo);
+  const p = addProject(repo, { agent: b.agent, model: b.model, effort: b.effort });
+  const page = `https://github.com/${repo}`;
+  const todo: SetupStep[] = [];
+  if (org)
+    todo.push({
+      title: 'Give the token access to the repository',
+      detail: `The GitHub token “${tok.label}” does not reach ${repo}, so this project's tickets cannot start yet. On GitHub, add the repository to the token's repository access.`,
+      url: 'https://github.com/settings/personal-access-tokens',
+    });
+  todo.push({
+    title: 'Protect the default branch',
+    detail: 'Require a pull request before merging, and do not let the Actions bot bypass the rule.' + (b.private !== false ? ' Protected branches on a private repository need GitHub Pro or Team.' : ''),
+    url: `${page}/settings/branches`,
+  });
+  if (org)
+    todo.push({
+      title: 'Check that the Actions token is read-only',
+      detail:
+        'Under Workflow permissions, choose “Read repository contents”, and leave “Allow GitHub Actions to create and approve pull requests” off. A new repository takes its organization\'s setting.',
+      url: `${page}/settings/actions`,
+    });
+  return { project: p, todo };
 });
 on('GET', '/api/settings', () => settings);
 on('PUT', '/api/settings', (_m, b) => {
@@ -1492,14 +1597,14 @@ const convEvents: Record<number, RunEvent[]> = {
   ],
   504: [
     { id: 9301, runId: 955, kind: 'user', text: 'On this project we have a daily security check. When is it configured?', createdAt: ago(3 * 1440 + 1) },
-    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(3 * 1440 + 1) },
-    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(3 * 1440 + 1) },
-    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/remote-agent/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(3 * 1440 + 1) },
+    { id: 9302, runId: 955, kind: 'tool_call', text: 'Grep {"pattern":"schedule|cron","path":"/var/lib/sprintmind/projects/2/work/19/.github/workflows","output_mode":"content"}', createdAt: ago(3 * 1440 + 1) },
+    { id: 9303, runId: 955, kind: 'tool_result', text: '/var/lib/sprintmind/projects/2/work/19/.github/workflows/daily.yml:5:    - cron: "17 4 * * *"', createdAt: ago(3 * 1440 + 1) },
+    { id: 9304, runId: 955, kind: 'tool_call', text: 'Read {"file_path":"/var/lib/sprintmind/projects/2/work/19/.github/workflows/daily.yml"}', createdAt: ago(3 * 1440 + 1) },
     {
       id: 9305,
       runId: 955,
       kind: 'text',
-      text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/remote-agent/projects/2/work/19\n  workflow_dispatch:\n```',
+      text: 'It runs **every day at 04:17 UTC**. It is set in `.github/workflows/daily.yml:4-6`:\n\n```yaml\non:\n  schedule:\n    - cron: "17 4 * * *"  # govulncheck, npm-audit, closure-vulns and update-flake-lock run from /var/lib/sprintmind/projects/2/work/19\n  workflow_dispatch:\n```',
       createdAt: ago(3 * 1440),
     },
   ],
@@ -1645,31 +1750,75 @@ function shot(title: string, hue: number, layout: 'top' | 'dock' | 'board' | 'ca
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-/** A desktop-sized screenshot (1440x900), for proof reports that mix desktop and phone shots. */
-function desktopShot(title: string, hue: number, failed = false): string {
-  const cards = [0, 1, 2, 3]
-    .map(
-      (c) =>
-        `<rect x="${24 + c * 352}" y="96" width="336" height="760" rx="12" fill="hsl(${hue} 20% 95%)"/>` +
-        `<rect x="${40 + c * 352}" y="112" width="120" height="14" rx="7" fill="hsl(${hue} 20% 45%)"/>` +
-        [0, 1, 2]
-          .map((r) => `<rect x="${40 + c * 352}" y="${144 + r * 110}" width="304" height="96" rx="10" fill="#fff" stroke="hsl(${hue} 25% 82%)"/><rect x="${56 + c * 352}" y="${162 + r * 110}" width="${200 - r * 30}" height="10" rx="5" fill="hsl(${hue} 20% 35%)"/>`)
-          .join(''),
-    )
-    .join('');
-  const banner = failed ? `<rect x="460" y="380" width="520" height="80" rx="12" fill="#fde2e2" stroke="#e07070"/><text x="720" y="428" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#a02020">Reply failed: unknown tool</text>` : '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="hsl(${hue} 25% 98%)"/><rect width="1440" height="64" fill="hsl(${hue} 40% 22%)"/><text x="24" y="40" font-family="sans-serif" font-size="22" fill="#fff">${title}</text>${cards}${banner}</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+// Readable screenshots for the proof mock: a Manager chat before the change
+// (an error) and after it (a draft ticket card), on desktop and on a phone.
+const svgUrl = (w: number, h: number, body: string): string =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif">${body}</svg>`)}`;
+
+function managerDesktop(state: 'error' | 'draft'): string {
+  const reply =
+    state === 'error'
+      ? `<rect x="60" y="330" width="900" height="120" rx="18" fill="#fde2e2" stroke="#d04848" stroke-width="3"/><text x="100" y="404" font-size="36" fill="#a02020">⚠ Reply failed: unknown tool propose_ticket</text>`
+      : `<rect x="60" y="330" width="900" height="440" rx="22" fill="#fff" stroke="#b8c2d8" stroke-width="3"/>` +
+        `<text x="100" y="390" font-size="24" letter-spacing="3" fill="#6b7590">DRAFT TICKET</text>` +
+        `<text x="100" y="456" font-size="48" font-weight="bold" fill="#1b2235">Fix the flaky e2e test</text>` +
+        `<text x="100" y="520" font-size="30" fill="#3a4258">The board drag test fails about one run</text>` +
+        `<text x="100" y="562" font-size="30" fill="#3a4258">in five. Make it wait for the drop.</text>` +
+        `<rect x="100" y="612" width="250" height="52" rx="26" fill="#dff3e4"/><text x="225" y="647" text-anchor="middle" font-size="26" fill="#1d6b35">Goes to Backlog</text>` +
+        `<rect x="700" y="680" width="220" height="70" rx="14" fill="#2f5bd3"/><text x="810" y="726" text-anchor="middle" font-size="34" font-weight="bold" fill="#fff">Create</text>`;
+  return svgUrl(
+    1440,
+    900,
+    `<rect width="1440" height="900" fill="#f4f6fb"/><rect width="1440" height="76" fill="#1f2a44"/>` +
+      `<text x="40" y="50" font-size="30" font-weight="bold" fill="#fff">Sprintmind</text>` +
+      `<text x="1120" y="50" font-size="28" fill="#aab4cc">Board</text><text x="1240" y="50" font-size="28" font-weight="bold" fill="#fff">Manager</text>` +
+      `<text x="60" y="160" font-size="48" font-weight="bold" fill="#1b2235">Manager</text>` +
+      `<rect x="760" y="200" width="620" height="90" rx="24" fill="#2f5bd3"/><text x="790" y="256" font-size="30" fill="#fff">Make a ticket to fix the flaky e2e test</text>` +
+      reply +
+      `<rect x="60" y="810" width="1320" height="64" rx="16" fill="#fff" stroke="#c8d0e0" stroke-width="2"/><text x="90" y="852" font-size="26" fill="#9aa3b8">Ask the Manager…</text>`,
+  );
+}
+
+function managerPhone(state: 'error' | 'draft' | 'sideways'): string {
+  const wide = state === 'sideways';
+  const [w, h] = wide ? [844, 390] : [390, 844];
+  const card = (x: number, y: number, width: number) =>
+    `<rect x="${x}" y="${y}" width="${width}" height="250" rx="16" fill="#fff" stroke="#b8c2d8" stroke-width="2"/>` +
+    `<text x="${x + 18}" y="${y + 34}" font-size="14" letter-spacing="2" fill="#6b7590">DRAFT TICKET</text>` +
+    `<text x="${x + 18}" y="${y + 72}" font-size="26" font-weight="bold" fill="#1b2235">Fix the flaky e2e test</text>` +
+    `<text x="${x + 18}" y="${y + 110}" font-size="18" fill="#3a4258">The board drag test fails about</text>` +
+    `<text x="${x + 18}" y="${y + 136}" font-size="18" fill="#3a4258">one run in five.</text>` +
+    `<rect x="${x + 18}" y="${y + 168}" width="160" height="36" rx="18" fill="#dff3e4"/><text x="${x + 98}" y="${y + 192}" text-anchor="middle" font-size="16" fill="#1d6b35">Goes to Backlog</text>` +
+    `<rect x="${x + width - 150}" y="${y + 160}" width="130" height="52" rx="12" fill="#2f5bd3"/><text x="${x + width - 85}" y="${y + 194}" text-anchor="middle" font-size="22" font-weight="bold" fill="#fff">Create</text>`;
+  const bubble = (x: number, y: number) =>
+    `<rect x="${x}" y="${y}" width="284" height="76" rx="18" fill="#2f5bd3"/><text x="${x + 18}" y="${y + 32}" font-size="18" fill="#fff">Make a ticket to fix</text><text x="${x + 18}" y="${y + 58}" font-size="18" fill="#fff">the flaky e2e test</text>`;
+  const top =
+    `<rect width="${w}" height="${h}" fill="#f4f6fb"/><rect width="${w}" height="52" fill="#1f2a44"/>` +
+    `<text x="16" y="34" font-size="20" font-weight="bold" fill="#fff">Sprintmind</text>`;
+  if (wide) return svgUrl(w, h, top + bubble(540, 66) + card(16, 120, 500));
+  const reply =
+    state === 'error'
+      ? `<rect x="16" y="236" width="358" height="96" rx="14" fill="#fde2e2" stroke="#d04848" stroke-width="2"/><text x="36" y="276" font-size="20" fill="#a02020">⚠ Reply failed:</text><text x="36" y="306" font-size="20" fill="#a02020">unknown tool propose_ticket</text>`
+      : card(16, 236, 470);
+  return svgUrl(
+    w,
+    h,
+    top +
+      `<text x="16" y="100" font-size="30" font-weight="bold" fill="#1b2235">Manager</text>` +
+      bubble(90, 130) +
+      reply +
+      `<rect x="12" y="770" width="366" height="56" rx="14" fill="#fff" stroke="#c8d0e0" stroke-width="2"/><text x="32" y="805" font-size="18" fill="#9aa3b8">Ask the Manager…</text>`,
+  );
 }
 
 const artifacts: Record<string, string> = {
-  'shot-desk-before': desktopShot('Manager — before', 0, true),
-  'shot-desk-after': desktopShot('Manager — after', 222),
-  'shot-phone-after': shot('Manager — phone', 222, 'top'),
+  'shot-desk-before': managerDesktop('error'),
+  'shot-desk-after': managerDesktop('draft'),
+  'shot-phone-after': managerPhone('draft'),
   'proto-a': shot('Prototype A — tabs on top', 222, 'top'),
   'proto-b': shot('Prototype B — bottom dock', 160, 'dock'),
-  'shot-board': shot('Board — CI names', 222, 'board'),
-  'shot-card': shot('Card detail', 30, 'card'),
+  'shot-board': managerPhone('error'),
+  'shot-card': managerPhone('sideways'),
 };
 
 /** Installs the mock transport, event source and artifact URLs. */

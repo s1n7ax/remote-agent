@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/agent"
 )
 
 func eventCost(c float64) agent.Event { return agent.Event{Cost: c} }

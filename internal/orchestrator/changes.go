@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // ChangeRequestInput is what the user sends with Request changes.
@@ -68,6 +68,8 @@ func (o *Orchestrator) requestChangesLocked(ctx context.Context, id int64, note 
 	t.Stage, t.Status = domain.StageFix, domain.StatusReady
 	t.FixTrigger = fixChangeRequest
 	t.FixRounds = 0 // a fresh budget; this request's own fix run spends none
+	// In review, the PR head is the verified commit.
+	t.FixHeadSHA = t.VerifiedSHA
 	t.VerifiedSHA = ""
 	t.StartAt, t.WaitUntil = nil, nil
 	t.StatusNote = "changes requested"
@@ -106,7 +108,7 @@ func (o *Orchestrator) postChangeRequest(ctx context.Context, t domain.Ticket, c
 // how many images stayed on the board.
 func changeRequestComment(cr domain.ChangeRequest) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Changes requested on remote-agent** (change request %d)\n\n%s\n", cr.N, quote(cr.Note))
+	fmt.Fprintf(&b, "**Changes requested on Sprintmind** (change request %d)\n\n%s\n", cr.N, quote(cr.Note))
 	switch n := len(cr.Images); {
 	case n == 1:
 		b.WriteString("\n_1 image attached on the board._\n")

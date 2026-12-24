@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/chatgpt"
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // ChatGPT hands out the access tokens of ChatGPT accounts (chatgpt.Service):

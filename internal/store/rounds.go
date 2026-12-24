@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 func scanRound(r interface{ Scan(...any) error }) (domain.Round, error) {
 	var rd domain.Round
-	var tree, answers string
+	var tree, answers, files string
 	var completed sql.NullTime
-	if err := r.Scan(&rd.TicketID, &rd.N, &rd.Purpose, &rd.Stage, &tree, &answers, &completed, &rd.CreatedAt); err != nil {
+	if err := r.Scan(&rd.TicketID, &rd.N, &rd.Purpose, &rd.Stage, &tree, &answers, &files, &completed, &rd.CreatedAt); err != nil {
 		return rd, err
 	}
 	rd.CompletedAt = timePtr(completed)
@@ -24,10 +24,13 @@ func scanRound(r interface{ Scan(...any) error }) (domain.Round, error) {
 	if err := json.Unmarshal([]byte(answers), &rd.Answers); err != nil {
 		return rd, fmt.Errorf("decode answers: %w", err)
 	}
+	if err := json.Unmarshal([]byte(files), &rd.Files); err != nil {
+		return rd, fmt.Errorf("decode files: %w", err)
+	}
 	return rd, nil
 }
 
-const roundCols = `ticket_id, n, purpose, stage, tree, answers, completed_at, created_at`
+const roundCols = `ticket_id, n, purpose, stage, tree, answers, files, completed_at, created_at`
 
 // AddRound appends a new round to a ticket and returns it with its number.
 func (s *Store) AddRound(ctx context.Context, rd domain.Round) (domain.Round, error) {
@@ -35,11 +38,15 @@ func (s *Store) AddRound(ctx context.Context, rd domain.Round) (domain.Round, er
 	if err != nil {
 		return rd, fmt.Errorf("encode tree: %w", err)
 	}
+	files, err := json.Marshal(rd.Files)
+	if err != nil || rd.Files == nil {
+		files = []byte("[]")
+	}
 	rd.CreatedAt = now()
 	rd.Answers = map[string]domain.Answer{}
-	err = s.db.QueryRowContext(ctx, `INSERT INTO rounds(ticket_id, n, purpose, stage, tree, created_at)
-		VALUES(?, (SELECT COALESCE(MAX(n), 0) + 1 FROM rounds WHERE ticket_id = ?), ?, ?, ?, ?) RETURNING n`,
-		rd.TicketID, rd.TicketID, rd.Purpose, rd.Stage, string(tree), rd.CreatedAt).Scan(&rd.N)
+	err = s.db.QueryRowContext(ctx, `INSERT INTO rounds(ticket_id, n, purpose, stage, tree, files, created_at)
+		VALUES(?, (SELECT COALESCE(MAX(n), 0) + 1 FROM rounds WHERE ticket_id = ?), ?, ?, ?, ?, ?) RETURNING n`,
+		rd.TicketID, rd.TicketID, rd.Purpose, rd.Stage, string(tree), string(files), rd.CreatedAt).Scan(&rd.N)
 	if err != nil {
 		return rd, fmt.Errorf("add round: %w", err)
 	}

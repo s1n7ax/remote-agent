@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/questions"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/questions"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // ErrInvalid wraps a request the user (or agent) got wrong.
@@ -360,6 +361,7 @@ func (o *Orchestrator) RetryTicket(ctx context.Context, id int64) (domain.Ticket
 		if t.Stage == domain.StageFix || t.Stage == domain.StageCI {
 			t.FixRounds = 0
 		}
+		t.LoopRuns = 0
 		if t.Stage == domain.StageCI {
 			t.Status = domain.StatusWaiting
 		} else {
@@ -442,6 +444,9 @@ func (o *Orchestrator) Submit(ctx context.Context, ticketID int64, n int) (Answe
 	if err != nil {
 		return res, err
 	}
+	if res.Ticket.Stage == domain.StageCI && res.Ticket.Status == domain.StatusWaiting {
+		o.RecheckCI(ticketID) // "Run verify again" was chosen
+	}
 	o.postRoundSummary(ctx, res.Ticket, res.Round)
 	// The pick is made: a prototype preview of this ticket has done its job.
 	if pv := o.Preview(); pv != nil && pv.TicketID == res.Ticket.ID {
@@ -511,6 +516,10 @@ func (o *Orchestrator) roundCompleted(ctx context.Context, t *domain.Ticket, rd 
 	t.StatusNote = ""
 	t.Stage = rd.Stage
 	t.Status = domain.StatusReady
+	if rd.Stage == domain.StageFix && t.PR != 0 && chosenAction(rd) == domain.OptionReverify {
+		toReverify(t, "you chose to run verify again; waiting for CI")
+		return o.save(ctx, t)
+	}
 	if rd.Purpose == domain.PurposeSpendCap {
 		cont, err := o.applySpendAnswer(ctx, t, rd.Answers["cap"])
 		if err != nil {
@@ -522,6 +531,81 @@ func (o *Orchestrator) roundCompleted(ctx context.Context, t *domain.Ticket, rd 
 		}
 	}
 	return o.save(ctx, t)
+}
+
+// chosenAction returns the action of an option the round's answers chose
+// on a visible question, or "".
+func chosenAction(rd domain.Round) string {
+	for _, q := range questions.Visible(rd.Tree, rd.Answers) {
+		for _, opt := range q.Options {
+			if opt.Action != "" && slices.Contains(rd.Answers[q.ID].OptionIDs, opt.ID) {
+				return opt.Action
+			}
+		}
+	}
+	return ""
+}
+
+// toReverify sends a ticket back through CI on its PR's current head to a
+// fresh verify. The fix-round count is kept; the loop guard's starts again.
+func toReverify(t *domain.Ticket, note string) {
+	t.Stage, t.Status = domain.StageCI, domain.StatusWaiting
+	t.StatusNote = note
+	t.FixHeadSHA = ""
+	t.VerifiedSHA = ""
+	t.StartAt, t.WaitUntil = nil, nil
+	t.LoopRuns = 0
+}
+
+// canReverify reports why a ticket cannot be sent back to verify, or "".
+func canReverify(t domain.Ticket) string {
+	switch {
+	case t.Kind != domain.KindTicket || t.WontDo():
+		return "only an open ticket can be verified again"
+	case t.PR == 0:
+		return "the ticket has no pull request to verify yet"
+	case t.Stage == domain.StageFix && t.Status != domain.StatusDone:
+		return ""
+	case t.Status == domain.StatusFailed && (t.Stage == domain.StageCI || t.Stage == domain.StageVerify):
+		return ""
+	}
+	return fmt.Sprintf("ticket is %s at %s; Re-verify is for a ticket in fix, or one that failed at CI or verify", t.Status, t.Stage)
+}
+
+// Reverify sends a ticket in fix (or failed at CI or verify) back through CI
+// on its PR's current head to a fresh verify: open rounds are cancelled, a
+// working run is stopped (what it pushed stays), the fix-round count is
+// kept and the loop guard's starts again.
+func (o *Orchestrator) Reverify(ctx context.Context, id int64) (domain.Ticket, error) {
+	ar := o.activeFor(id)
+	t, err := o.update(ctx, id, func(t *domain.Ticket) error {
+		if why := canReverify(*t); why != "" {
+			return invalid("%s", why)
+		}
+		if ar != nil {
+			ar.markReverify() // settle leaves the ticket where this puts it
+		}
+		toReverify(t, "re-verify: waiting for CI")
+		return o.cancelOpenRounds(ctx, t.ID)
+	})
+	if err != nil {
+		return t, err
+	}
+	if ar == nil {
+		// A run that was starting meanwhile: startRun leaves a ticket that
+		// moved stage alone and stops the run; settle keeps it at CI.
+		if ar = o.activeFor(id); ar != nil {
+			ar.markReverify()
+		}
+	}
+	if ar != nil {
+		if err := o.Stop(ctx, id); err != nil && !errors.Is(err, ErrNotActive) {
+			o.log.Warn("re-verify: stop run", "ticket", id, "err", err)
+		}
+	}
+	o.RecheckCI(id)
+	o.bus.Publish(Message{Type: "board", ProjectID: t.ProjectID})
+	return t, nil
 }
 
 // postRoundSummary mirrors a completed round on the ticket's issue.

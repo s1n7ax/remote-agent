@@ -18,10 +18,10 @@ const (
 	// EnvScript when the stage's file exists.
 	EnvScriptDir = "FAKE_AGENT_SCRIPT_DIR"
 	// EnvStage names the run's stage.
-	EnvStage = "REMOTE_AGENT_STAGE"
+	EnvStage = "SPRINTMIND_STAGE"
 	// EnvMCPURL and EnvMCPToken locate the app MCP server.
-	EnvMCPURL   = "REMOTE_AGENT_MCP_URL"
-	EnvMCPToken = "REMOTE_AGENT_MCP_TOKEN"
+	EnvMCPURL   = "SPRINTMIND_MCP_URL"
+	EnvMCPToken = "SPRINTMIND_MCP_TOKEN"
 )
 
 // Step is one instruction of a script. Exactly one field is set.

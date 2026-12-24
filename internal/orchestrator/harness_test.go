@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/agent"
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/agent"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 const waitFor = 15 * time.Second
@@ -122,14 +122,40 @@ type fakeGitHub struct {
 	markReady  []int
 	pushes     []string
 	pushDirs   []string
-	fetches    []string // repo of each Fetch
+	fetches    []string // repo of each Clone and Fetch
+
+	// GitHub Actions, for CI watch: workflows, each one's finished runs
+	// (newest first) and each run's jobs. failActions fails every call.
+	workflows   []Workflow
+	runs        map[int64][]WorkflowRun
+	jobs        map[int64][]WorkflowJob
+	failActions error
+	actionCalls int
+
+	// renamed holds the new name of each renamed repository; failName is
+	// returned by RepoName when set.
+	renamed  map[string]string
+	failName error
 }
 
 func newFakeGitHub(origin string) *fakeGitHub {
-	return &fakeGitHub{origin: origin, next: 1, issues: map[int]string{}, titles: map[int]string{}, issueState: map[int]string{}, pulls: map[int]*PullState{}, bodies: map[int]string{}}
+	return &fakeGitHub{origin: origin, next: 1, issues: map[int]string{}, titles: map[int]string{}, issueState: map[int]string{}, pulls: map[int]*PullState{}, bodies: map[int]string{},
+		runs: map[int64][]WorkflowRun{}, jobs: map[int64][]WorkflowJob{}, renamed: map[string]string{}}
 }
 
 func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) { return "main", nil }
+
+func (g *fakeGitHub) RepoName(_ context.Context, repo string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.failName != nil {
+		return "", g.failName
+	}
+	if name, ok := g.renamed[repo]; ok {
+		return name, nil
+	}
+	return repo, nil
+}
 
 func (g *fakeGitHub) CreateIssue(_ context.Context, _, title, body string) (int, error) {
 	g.mu.Lock()
@@ -154,8 +180,6 @@ func (g *fakeGitHub) UpdateIssue(_ context.Context, _ string, n int, title, body
 	g.titles[n] = title
 	return nil
 }
-
-func (g *fakeGitHub) ListIssues(context.Context, string) ([]Issue, error) { return nil, nil }
 
 func (g *fakeGitHub) UpdateIssueBody(_ context.Context, _ string, n int, body string) error {
 	g.mu.Lock()
@@ -294,7 +318,49 @@ func (g *fakeGitHub) FailedLogs(_ context.Context, _ string, c Check) (string, e
 	return "log of " + c.Name, nil
 }
 
-func (g *fakeGitHub) Clone(ctx context.Context, _ string, dir string) error {
+func (g *fakeGitHub) Workflows(context.Context, string) ([]Workflow, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.actionCalls++
+	if g.failActions != nil {
+		return nil, g.failActions
+	}
+	return append([]Workflow(nil), g.workflows...), nil
+}
+
+func (g *fakeGitHub) WorkflowRuns(_ context.Context, _ string, id int64, branch, event string, n int) ([]WorkflowRun, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.actionCalls++
+	if g.failActions != nil {
+		return nil, g.failActions
+	}
+	if branch != "main" {
+		return nil, fmt.Errorf("runs of branch %q asked", branch)
+	}
+	out := []WorkflowRun{}
+	for _, r := range g.runs[id] {
+		if (event == "" || r.Event == event) && len(out) < n {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (g *fakeGitHub) RunJobs(_ context.Context, _ string, id int64) ([]WorkflowJob, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.actionCalls++
+	if g.failActions != nil {
+		return nil, g.failActions
+	}
+	return append([]WorkflowJob(nil), g.jobs[id]...), nil
+}
+
+func (g *fakeGitHub) Clone(ctx context.Context, repo, dir string) error {
+	g.mu.Lock()
+	g.fetches = append(g.fetches, repo)
+	g.mu.Unlock()
 	return git(ctx, "clone", g.origin, dir)
 }
 
@@ -585,6 +651,8 @@ func newHarness(t *testing.T, opts ...harnessOpt) *harness {
 		CIPoll: 5 * time.Millisecond,
 		// Tests that plant folders call cleanDisk themselves.
 		CleanupEvery: -1,
+		// CI watch tests call watchProject themselves.
+		CIWatchEvery: -1,
 	}
 	for _, f := range opts {
 		f(h, &o)

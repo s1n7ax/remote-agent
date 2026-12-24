@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 // One ticket end to end: idea → branching question round → design round →
 // build opens a PR → CI → verify attaches proof → in review → the user merges.
@@ -6,10 +6,16 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 const GH = 'http://127.0.0.1:17800';
 const token = 'e2e-login-token'; // written by start.sh
-const headers = { 'X-Requested-With': 'remote-agent', Authorization: `Bearer ${token}` };
+const headers = { 'X-Requested-With': 'sprintmind', Authorization: `Bearer ${token}` };
 
 async function ticket(request: APIRequestContext, id: number) {
   return (await (await request.get(`/api/tickets/${id}`, { headers })).json()).ticket;
+}
+
+/** The answers of a ticket's round `n`, as saved. */
+async function answers(request: APIRequestContext, id: number, n: number) {
+  const rounds = (await (await request.get(`/api/tickets/${id}`, { headers })).json()).rounds as { n: number; answers: Record<string, { text?: string }> }[];
+  return rounds.find((r) => r.n === n)!.answers;
 }
 
 async function github(request: APIRequestContext) {
@@ -18,7 +24,7 @@ async function github(request: APIRequestContext) {
 
 test('the API refuses calls without the login token', async ({ request }) => {
   expect((await request.get('/api/state')).status()).toBe(401);
-  const merge = await request.post('/api/projects/1/pulls/1/merge', { headers: { 'X-Requested-With': 'remote-agent' } });
+  const merge = await request.post('/api/projects/1/pulls/1/merge', { headers: { 'X-Requested-With': 'sprintmind' } });
   expect(merge.status()).toBe(401);
   expect((await request.get('/healthz')).status()).toBe(200);
 });
@@ -56,15 +62,29 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   // Settings shows one tab at a time; each tab has its own link.
   const settingsTabs = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(page).toHaveURL(/#\/settings\/accounts$/); // plain #/settings opens Accounts
-  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Project', 'Notifications', 'Appearance']);
+  expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Skills', 'Project', 'Notifications', 'Appearance']);
   await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
   const headings = page.locator('main h2');
   await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
   await expect(settingsTabs.getByRole('img')).toHaveCount(0); // no token or account has a problem
+  // An MCP server added in Settings: its header value never comes back, and
+  // the name of the app's own server is refused.
+  const mcpAdded = await request.post('/api/mcp/servers', {
+    headers,
+    data: { name: 'e2e-docs', kind: 'remote', url: 'http://127.0.0.1:9/mcp', headers: [{ name: 'Authorization', value: 'Bearer e2e-mcp-secret' }] },
+  });
+  expect(mcpAdded.status()).toBe(201);
+  const mcpList = await (await request.get('/api/mcp/servers', { headers })).text();
+  expect(mcpList).toContain('e2e-docs');
+  expect(mcpList).not.toContain('e2e-mcp-secret');
+  const mcpRefused = await request.post('/api/mcp/servers', { headers, data: { name: 'sprintmind', kind: 'remote', url: 'http://127.0.0.1:9/mcp' } });
+  expect(mcpRefused.status()).toBe(400);
   await page.getByPlaceholder('Max — personal').fill('Unsaved label');
   await settingsTabs.getByRole('link', { name: 'Runs' }).click();
   await expect(page).toHaveURL(/#\/settings\/runs$/);
-  await expect(headings).toHaveText(['Agent config repo', 'Limits']);
+  await expect(headings).toHaveText(['Agent config repo', 'MCP servers', 'Limits']);
+  await expect(page.getByText('e2e-docs')).toBeVisible();
+  expect((await request.delete('/api/mcp/servers/e2e-docs', { headers })).status()).toBe(200);
   await page.goBack();
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
   await expect(page.getByPlaceholder('Max — personal')).toHaveValue('Unsaved label');
@@ -114,7 +134,9 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
     JSON.stringify(Object.values((await (await request.get(`${GH}/_control/state`)).json()) as Record<string, object>).map((r) => ({ ...r, tokens: undefined })));
   const before = await writes();
   await page.goto('/#/settings/project');
-  await expect(headings).toHaveText(['other']);
+  await expect(headings).toHaveText(['other', 'CI watch']);
+  // CI watch is off for a new project, so GitHub's workflows are not read.
+  await expect(page.getByRole('checkbox', { name: /Open a ticket when a workflow fails/ })).not.toBeChecked();
   await page.getByRole('button', { name: 'Delete project' }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete other?' });
   await expect(confirm.getByText("This can't be undone.")).toBeVisible();
@@ -137,6 +159,36 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(names).toEqual(['app']);
   expect(await writes()).toBe(before);
 
+  // New project creates the repository on GitHub under the chosen owner (an
+  // organization here) and puts it on the board; GitHub's refusal is shown
+  // and adds nothing. What is left to set up comes with its links.
+  await page.getByRole('banner').getByRole('button', { name: /app/ }).click();
+  await sheet.getByRole('button', { name: 'New project' }).click();
+  const owners = sheet.getByRole('radiogroup', { name: 'Owner' });
+  await expect(owners.getByRole('radio')).toHaveText(['e2e', 'e2eorg']);
+  await owners.getByRole('radio', { name: 'e2eorg' }).click();
+  await sheet.getByLabel('Repository name').fill('app');
+  await sheet.getByRole('button', { name: 'Create repository' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('name already exists on this account');
+  expect((await (await request.get('/api/projects', { headers })).json()).map((p: { name: string }) => p.name)).toEqual(['app']);
+  await sheet.getByLabel('Repository name').fill('fresh');
+  await sheet.getByLabel('Description (optional)').fill('Made in the app');
+  await sheet.getByRole('button', { name: 'Create repository' }).click();
+  const made = sheet.getByRole('region', { name: 'New project' });
+  await expect(made).toContainText('e2eorg/fresh is on the board.');
+  expect(await made.getByRole('link', { name: 'Open on GitHub' }).evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href))).toEqual([
+    'https://github.com/e2eorg/fresh/settings/branches',
+    'https://github.com/e2eorg/fresh/settings/actions',
+  ]);
+  await made.getByRole('button', { name: 'Go to board' }).click();
+  await expect(page.getByRole('banner').getByRole('button', { name: /^fresh/ })).toBeVisible();
+  const fresh = (await (await request.get('/api/projects', { headers })).json()).find((p: { repo: string }) => p.repo === 'e2eorg/fresh');
+  expect(fresh).toMatchObject({ name: 'fresh', defaultBranch: 'main' });
+  await expect(page).toHaveURL(new RegExp(`#/p/${fresh.id}/board$`));
+  // Deleting it takes it off the board only: the repository stays on GitHub.
+  expect((await request.delete(`/api/projects/${fresh.id}`, { headers })).ok()).toBeTruthy();
+  expect(Object.keys(await (await request.get(`${GH}/_control/state`)).json())).toContain('e2eorg/fresh');
+
   // The demo project (fake agent) via the API.
 
   const res = await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } });
@@ -156,11 +208,52 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(load).toContainText(/RAM\s*\d+%/);
   await expect(load).toContainText(/Disk\s*[\d.]+ (GB|TB)? ?\/ [\d.]+ (GB|TB)/);
   await page.getByRole('button', { name: 'New ticket' }).click();
-  await page.getByPlaceholder(/What should change/).fill('Add a greeting to the README');
+  // The idea box formats markdown as you type, in the box itself: `# Hello`
+  // is a big heading, a ```js block is coloured, and the markdown symbols
+  // hide except on the line being edited (here the last one).
+  const idea =
+    'Add a **greeting** to the README\nlike #1 did, not `#2`\n\n# Hello\n\n- [docs](https://example.com)\n\n```js\nconst greeting = "hi"\n```\n\n<img src="x" onerror="window.__xss = 1">';
+  const newTicket = page.getByRole('dialog', { name: 'New ticket' });
+  const ideaBox = newTicket.getByRole('textbox', { name: 'Rough idea' });
+  await ideaBox.fill(idea);
+  await expect(newTicket.getByRole('radio', { name: 'Preview' })).toHaveCount(0);
+  const heading = ideaBox.locator('.cm-md-h1');
+  await expect(heading).toHaveText('Hello');
+  expect(await heading.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThan(20);
+  await expect(ideaBox.locator('.cm-md-strong', { hasText: 'greeting' })).toBeVisible();
+  await expect(ideaBox.locator('.cm-md-code')).toHaveText('#2');
+  await expect(ideaBox.locator('.cm-md-lang')).toHaveText('js');
+  const code = ideaBox.locator('.cm-md-codeblock');
+  await expect(code.locator('.cm-tok-keyword')).toHaveText('const');
+  await expect(code.locator('.cm-tok-string')).toHaveText('"hi"');
+  const colour = (l: typeof heading) => l.evaluate((el) => getComputedStyle(el).color);
+  expect(await colour(code.locator('.cm-tok-keyword'))).not.toBe(await colour(code.locator('.cm-tok-string')));
+  await expect(ideaBox).not.toContainText('**');
+  await expect(ideaBox).not.toContainText('```');
   await page.getByRole('button', { name: 'Create & start' }).click();
   await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/t/\\d+/log`));
   const id = Number(/\/t\/(\d+)\//.exec(page.url())![1]);
   expect((await ticket(request, id)).issue).toBeGreaterThan(0);
+  expect((await ticket(request, id)).idea).toBe(idea); // created with exactly the typed text
+
+  // The agent's messages in the Log tab show as markdown.
+  await expect(page.locator('.ev.text strong', { hasText: 'the idea' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.ev.text')).not.toContainText('**');
+
+  // The Idea on the ticket page shows as markdown: line breaks kept, #1
+  // linked, links out open a new tab, and no HTML runs.
+  await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Requirement/ }).click();
+  const ideaPanel = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Idea' }) });
+  await expect(ideaPanel.locator('strong')).toHaveText('greeting');
+  await expect(ideaPanel.locator('p').first().locator('br')).toHaveCount(1);
+  await expect(ideaPanel.getByRole('link', { name: '#1' })).toHaveAttribute('href', `#/p/${project.id}/t/1`);
+  await expect(ideaPanel.locator('p code')).toHaveText('#2');
+  await expect(ideaPanel.getByRole('heading', { name: 'Hello' })).toBeVisible();
+  await expect(ideaPanel.locator('pre code')).toHaveText('const greeting = "hi"');
+  await expect(ideaPanel.locator('li').getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank');
+  await expect(ideaPanel).not.toContainText('**');
+  await expect(ideaPanel.locator('[onerror]')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as { __xss?: number }).__xss)).toBeUndefined();
 
   // The header's ID badge copies the ticket ID, not the issue number.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -178,10 +271,15 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   const submit = page.getByRole('button', { name: 'Submit', exact: true });
   await expect(submit).toBeDisabled();
   // Typed text unlocks Submit before it is saved, and tapping Submit saves it.
-  await page.getByRole('textbox', { name: 'Which file name?' }).fill('HELLO.md');
+  // The answer box is the same live markdown editor: on the line being
+  // edited the backticks show, styled as code.
+  const fileNameBox = page.getByRole('textbox', { name: 'Which file name?' });
+  await fileNameBox.fill('`HELLO.md`');
   await expect(submit).toBeEnabled();
+  await expect(fileNameBox.locator('.cm-md-code')).toHaveText('`HELLO.md`');
   expect((await ticket(request, id)).status).toBe('needs_input');
   await submit.click();
+  await expect.poll(async () => (await answers(request, id, 1)).filename?.text).toBe('`HELLO.md`');
 
   // Round 2 (design) arrives once round 1 is submitted.
   await expect(page.getByText('Build it as described?')).toBeVisible({ timeout: 30_000 });
@@ -190,12 +288,17 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   // what goes, round 2 goes, and the design stage runs again.
   await page.reload();
   await page.locator('details.past', { hasText: 'Round 1' }).locator('summary').click();
+  // A submitted typed answer shows as markdown.
+  await expect(page.locator('details.past [data-q="filename"] code')).toHaveText('HELLO.md');
   await page.getByRole('button', { name: 'Change answers' }).click();
   const rewind = page.getByRole('dialog', { name: 'Change round 1?' });
   await expect(rewind.getByText('Round 2 · Confirm')).toBeVisible();
   await expect(rewind.getByText('The requirement draft')).toBeVisible();
   await rewind.getByRole('button', { name: 'Change round 1' }).click();
-  await expect(page.getByRole('textbox', { name: 'Which file name?' })).toHaveValue('HELLO.md');
+  // Off the edited line the backticks hide; the saved text keeps them.
+  await expect(fileNameBox).toHaveText('HELLO.md');
+  await expect(fileNameBox.locator('.cm-md-code')).toHaveText('HELLO.md');
+  expect((await answers(request, id, 1)).filename?.text).toBe('`HELLO.md`');
   await expect(page.getByText('Build it as described?')).toHaveCount(0);
   expect((await ticket(request, id)).status).toBe('needs_input');
   await submit.click();
@@ -240,9 +343,9 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(inline).toHaveJSProperty('complete', true);
   expect(await inline.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.report table').getByText('Screenshot unavailable')).toBeVisible();
-  // The verdict comes first and the report right after it (only the Merge
-  // control sits between them). The report shows every attached screenshot,
-  // so no screenshot section repeats them, and no image draws outside it.
+  // The verdict comes first and the report right after it. The report shows
+  // every attached screenshot, so no screenshot section repeats them, and no
+  // image draws outside it.
   await expect(page.locator('.proof > :first-child')).toHaveClass(/verdict/);
   await expect(page.locator('.proof > section:not([aria-label="Merge"])').first().locator('.report')).toBeVisible();
   await expect(page.getByRole('heading', { name: /screenshots/i })).toHaveCount(0);
@@ -267,12 +370,58 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(comment).toContain(`/#/p/${project.id}/t/${id}/proof`);
   expect(comment).not.toContain('![');
 
+  // Merge… and Request changes… stay on screen while the report scrolls: on a
+  // phone just above the floating nav (which stays whole), on a desktop near the
+  // window's bottom edge. Scrolled to the end, the bar settles after the report,
+  // so the last line of the page is not under it.
+  const bar = page.getByRole('region', { name: 'Merge' });
+  const scrollTo = (where: 'middle' | 'end') =>
+    page.evaluate((w) => {
+      const max = document.documentElement.scrollHeight - innerHeight;
+      if (max < 200) throw new Error(`the proof page is too short to scroll (${max}px)`);
+      scrollTo(0, w === 'middle' ? max / 2 : max);
+    }, where);
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const phone = page.viewportSize()!;
+  for (const size of [null, { width: 1200, height: 800 }]) {
+    if (size) await page.setViewportSize(size);
+    const vh = page.viewportSize()!.height;
+    await scrollTo('middle');
+    await expect(bar.getByRole('button', { name: 'Merge…' })).toBeInViewport({ ratio: 1 });
+    await expect(bar.getByRole('button', { name: 'Request changes…' })).toBeInViewport({ ratio: 1 });
+    const b = await box(bar);
+    const nav = page.locator('nav.bottomnav');
+    if (await nav.isVisible()) {
+      const n = await box(nav);
+      expect(n.y + n.height).toBeLessThanOrEqual(vh);
+      expect(b.y + b.height).toBeLessThanOrEqual(n.y);
+    } else {
+      expect(b.y + b.height).toBeLessThanOrEqual(vh);
+      expect(b.y + b.height).toBeGreaterThan(vh - 24);
+    }
+    await page.screenshot({ path: `test-results/proof-bar-${size ? 'desktop' : 'phone'}.png` });
+    await scrollTo('end');
+    const last = await box(page.locator('.proof .files li').last());
+    expect(last.y + last.height).toBeLessThanOrEqual((await box(bar)).y);
+    await expect(page.locator('.proof .files li').last()).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize(phone);
+  // From mid-report, Request changes… opens its sheet as before.
+  await scrollTo('middle');
+  await bar.getByRole('button', { name: 'Request changes…' }).click();
+  const changes = page.getByRole('dialog', { name: 'Request changes' });
+  await expect(changes).toBeVisible();
+  await changes.getByRole('button', { name: 'Close' }).click();
+  await expect(changes).toHaveCount(0);
+
   // The PR tab keeps its Merge… button and checks list.
   await page.goto(`/#/p/${project.id}/t/${id}/pr`);
   await expect(page.getByRole('button', { name: 'Merge…' })).toBeEnabled();
 
-  // The user merges right from the Proof tab, under the verdict, and stays on the ticket.
+  // The user merges right from the Proof tab, scrolled mid-report, and stays on the ticket.
   await page.goto(`/#/p/${project.id}/t/${id}/proof`);
+  await expect(page.getByText('Greeting present')).toBeVisible();
+  await scrollTo('middle');
   const mergeBox = page.getByRole('region', { name: 'Merge' });
   await expect(mergeBox.getByTitle(/^CI /)).toBeVisible();
   await mergeBox.getByRole('button', { name: 'Merge…' }).click();
@@ -282,16 +431,23 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect.poll(async () => (await ticket(request, id)).status).toBe('done');
   await expect(page).toHaveURL(new RegExp(`/t/${id}/proof$`));
   await expect(page.getByRole('button', { name: 'Merge…' })).toHaveCount(0);
+  // Once the ticket is not In review, the Proof tab has no bar.
+  await expect(mergeBox).toHaveCount(0);
 });
 
-test('the Skills tab shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
+test('the Skills tab of Settings shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
   await page.goto(`/#/login?token=${token}`);
-  await page.goto('/#/skills');
+  await page.goto('/#/settings');
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Skills' }).click();
+  await expect(page).toHaveURL(/#\/settings\/skills$/);
+  await expect(page.getByRole('button', { name: 'Run benchmark' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Imported skills' }).getByRole('button', { name: 'Add' })).toBeVisible();
   await expect(page.getByText('The built-in skills of this app version.')).toBeVisible();
   const skill = page.getByRole('link', { name: /todo-comments/ });
   await expect(skill).toBeVisible();
   await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
   await skill.click();
+  await expect(page).toHaveURL(/#\/settings\/skills\/todo-comments$/);
   await expect(page.getByLabel('Contents of SKILL.md')).toContainText('name: todo-comments');
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /commit/i })).toHaveCount(0);
@@ -310,7 +466,15 @@ test('the Skills tab shows the built-in skills read-only, and the API refuses ed
   expect(part('agents').files).toContain('worker.md');
   expect(part('instructions').files).toEqual([]);
   expect(part('commands').files).toEqual([]);
+  // Old links to Skills open the same thing inside Settings.
+  const current = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Skills' });
+  await page.goto('/#/skills/todo-comments');
+  await expect(page.getByLabel('Contents of SKILL.md')).toContainText('name: todo-comments');
+  await expect(current).toHaveAttribute('aria-current', 'page');
+  await page.goto('/#/skills/~agents/worker.md');
+  await expect(page.getByLabel('Contents of worker.md')).toContainText('name: worker');
   await page.goto('/#/skills');
+  await expect(current).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: /Subagents/ }).click();
   await expect(page.getByLabel('Contents of acceptance-tester.md')).toContainText('name: acceptance-tester');
   const worker = await request.get('/api/skills/Subagents/files/worker.md?kind=agents', { headers });
@@ -361,6 +525,107 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
   expect(t.stage).toBe('explore');
   expect(t.wontDoAt).toBeUndefined();
   expect((await github(request)).issues[created.issue].state).toBe('open');
+
+  // Reopened, it is on the Backlog tab and no longer on the board.
+  await page.getByRole('link', { name: 'Backlog', exact: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`#/p/${project!.id}/backlog$`));
+  await expect(page.getByRole('link', { name: /Translate the README/ })).toBeVisible();
+  await page.goto(`/#/p/${project!.id}/board`);
+  await expect(page.getByRole('region', { name: 'Needs input' }).getByText('Loading…')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Translate the README/ })).toHaveCount(0);
+});
+
+test('the Backlog tab holds the tickets not started, and the board the rest', async ({ page, request }) => {
+  // Its own project, so the backlog starts out empty.
+  const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/backlog`);
+  await expect(page.getByText('The backlog is empty.')).toBeVisible();
+
+  // New ticket opens the same form here and on the board.
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New ticket' });
+  await sheet.getByRole('textbox', { name: 'Rough idea' }).fill('Water the plants');
+  await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  const card = page.getByRole('link', { name: /Water the plants/ });
+  await expect(card).toBeVisible();
+
+  // The board has seven columns, none for the backlog, and not this ticket.
+  const pill = page.getByRole('navigation', { name: 'Main' }).last();
+  const openBacklog = async () => {
+    await pill.getByRole('button', { name: /^More/ }).click();
+    await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Backlog' }).click();
+  };
+  await pill.getByRole('link', { name: 'Board' }).click();
+  await expect(page.locator('.col h2')).toHaveText(['Needs input', 'Ready', 'Working', 'Waiting', 'In review', 'Done', 'Failed']);
+  await expect(page.locator('.col').getByText('Loading…')).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  await expect(sheet.getByRole('textbox', { name: 'Rough idea' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  // Its back link leads to the Backlog tab. Started elsewhere, it leaves that tab without a reload.
+  await openBacklog();
+  await card.click();
+  const id = Number(/\/t\/(\d+)/.exec(page.url())![1]);
+  await page.locator('a.back').click();
+  await expect(page).toHaveURL(/\/backlog$/);
+  await expect(card).toBeVisible();
+  await request.post(`/api/tickets/${id}/start`, { headers });
+  await expect(card).toHaveCount(0);
+  await pill.getByRole('link', { name: 'Board' }).click();
+  await expect(card).toBeAttached();
+
+  // One stopped while its first run works is back on the Backlog tab, and not on the board.
+  const stopped = await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea: 'Feed the cat', agent: 'fake' } })).json();
+  await request.post(`/api/tickets/${stopped.id}/start`, { headers });
+  // Stop is refused until the run is there, and the fake run takes only 0.3 seconds: ask often.
+  await expect.poll(async () => (await request.post(`/api/tickets/${stopped.id}/stop`, { headers })).ok(), { intervals: [20] }).toBe(true);
+  await expect.poll(async () => (await ticket(request, stopped.id)).status).toBe('backlog');
+  const cat = page.getByRole('link', { name: /Feed the cat/ });
+  await expect(cat).toHaveCount(0);
+  await openBacklog();
+  await expect(cat).toBeVisible();
+  await expect(card).toHaveCount(0);
+
+  // An old link to the GitHub tab opens the board.
+  await page.goto(`/#/p/${project.id}/github`);
+  await expect(page.locator('.col')).toHaveCount(7);
+  await expect(pill.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
+  await request.delete(`/api/projects/${project.id}`, { headers });
+});
+
+// A rename on GitHub, which sends the old name on to the new one: tickets
+// carry on, and the project takes the new name on the page that is open.
+test('a project follows its repository to a new name', async ({ page, request }) => {
+  const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await expect(page.getByRole('banner').getByRole('button', { name: /^other/ })).toBeVisible();
+  await page.goto('/#/settings/project');
+  await expect(page.getByText('e2e/other · the project open now')).toBeVisible();
+  await page.getByLabel('Run time limit (minutes)').fill('77'); // not saved
+
+  expect((await request.post(`${GH}/_control/rename`, { data: { repo: 'e2e/other', name: 'renamed' } })).ok()).toBeTruthy();
+  const repo = async () => (await (await request.get(`${GH}/_control/state`)).json())['e2e/renamed'];
+  const add = async (idea: string) => await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea, agent: 'fake' } })).json();
+  const early = await add('Made before the app noticed');
+  expect((await repo()).issues[early.issue].title).toBe('Made before the app noticed');
+
+  // The app looks every 5 minutes, and at once when the CI watch changed.
+  expect((await request.patch(`/api/projects/${project.id}`, { headers, data: { ciWatch: false } })).ok()).toBeTruthy();
+  await expect(page.getByRole('banner').getByRole('button', { name: /^renamed/ })).toBeVisible();
+  await expect(page.locator('main h2').first()).toHaveText('renamed');
+  await expect(page.getByText('e2e/renamed · the project open now')).toBeVisible();
+  await expect(page.getByLabel('Run time limit (minutes)')).toHaveValue('77');
+
+  await page.goto(`/#/p/${project.id}/t/${early.id}`);
+  await expect(page.getByRole('link', { name: `issue #${early.issue}` })).toHaveAttribute('href', `https://github.com/e2e/renamed/issues/${early.issue}`);
+  const late = await add('Made after it');
+  expect((await repo()).issues[late.issue].title).toBe('Made after it');
+  expect((await request.delete(`/api/projects/${project.id}`, { headers })).ok()).toBeTruthy();
 });
 
 // Runs after the tests above, which add the e2e/demo project.
@@ -377,7 +642,7 @@ test('images go on a ticket and stay on the board', async ({ page, request }) =>
   await page.goto(`/#/p/${project.id}/board`);
   await page.getByRole('button', { name: 'New ticket' }).click();
   const sheet = page.getByRole('dialog', { name: 'New ticket' });
-  await sheet.getByPlaceholder(/What should change/).fill('The logo is blurry, see image 2');
+  await sheet.getByRole('textbox', { name: 'Rough idea' }).fill('The logo is blurry, see image 2');
   await sheet.locator('input[type=file]').setInputFiles([file('a.png'), file('b.png')]);
   await expect(sheet.getByRole('list', { name: 'Images' }).getByRole('listitem')).toHaveCount(2);
   await sheet.locator('input[type=file]').setInputFiles({ name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') });
@@ -466,7 +731,7 @@ test('the Model picker picks where a run goes, then its model', async ({ page, r
   await runsOn.getByRole('radio', { name: 'ChatGPT plan' }).click();
   await expect(models.getByRole('radio', { name: 'gpt-5.5', exact: true })).toHaveAttribute('aria-checked', 'true');
   await efforts.getByRole('radio', { name: 'high', exact: true }).click();
-  await sheet.getByPlaceholder(/What should change/).fill('Run this one on the ChatGPT plan');
+  await sheet.getByRole('textbox', { name: 'Rough idea' }).fill('Run this one on the ChatGPT plan');
   await sheet.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(sheet).toBeHidden();
 
@@ -475,6 +740,83 @@ test('the Model picker picks where a run goes, then its model', async ({ page, r
   const created = await ticket(request, id);
   expect({ agent: created.agent, model: created.model, effort: created.effort }).toEqual({ agent: 'pi', model: 'chatgpt/gpt-5.5', effort: 'high' });
   expect((await request.delete(`/api/tickets/${id}`, { headers })).ok()).toBeTruthy();
+});
+
+test('on a phone, the live markdown editor keeps the typed text in order', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New ticket' });
+  const box = sheet.getByRole('textbox', { name: 'Rough idea' });
+  // Tap, then type key by key straight away, as on a phone keyboard. Each
+  // Enter moves the caret to a new line, so the markdown symbols of the line
+  // left behind hide; the text has to stay where it was typed. (CodeMirror
+  // applies an Enter on Android one frame later, so it is held a little.)
+  await box.tap();
+  const lines = ['# Hello', 'Some **bold** text', '```js', 'const a = "b"', '```'];
+  for (const [i, line] of lines.entries()) {
+    if (i) await page.keyboard.press('Enter', { delay: 150 });
+    await page.keyboard.type(line, { delay: 60 });
+  }
+  await expect(box.locator('.cm-md-h1')).toHaveText('Hello');
+  await expect(box.locator('.cm-md-strong')).toHaveText('bold');
+  await expect(box.locator('.cm-tok-keyword')).toHaveText('const');
+  const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/projects/${project.id}/tickets`));
+  await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+  const { id } = (await (await created).json()) as { id: number };
+  expect((await ticket(request, id)).idea).toBe(lines.join('\n'));
+  expect((await request.delete(`/api/tickets/${id}`, { headers })).ok()).toBeTruthy();
+});
+
+test('on a phone, an empty markdown box with a wrapping placeholder has one one-line caret', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  await page.goto(`/#/login?token=${token}`);
+  await page.goto(`/#/p/${project.id}/board`);
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  const box = page.getByRole('dialog', { name: 'New ticket' }).getByRole('textbox', { name: 'Rough idea' });
+  const placeholder = box.locator('.cm-placeholder');
+  await box.tap();
+  await expect(placeholder).toHaveText('What should change, and why? The agent will ask what it needs. Markdown works.');
+  // The browser draws its own caret as tall as the box beside it. Laid out
+  // inline, the wrapped placeholder is one fragment per line, so the caret
+  // beside its first fragment is one line tall; as an inline-block it was one
+  // tall box, and the caret ran through every line of it.
+  const layout = await placeholder.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const rects = [...el.getClientRects()].map((r) => ({ left: r.left, top: r.top, height: r.height }));
+    return { display: style.display, color: style.color, muted: style.getPropertyValue('--muted'), rects, line: parseFloat(getComputedStyle(el.closest('.cm-line')!).lineHeight) };
+  });
+  expect(layout.display).toBe('inline');
+  expect(layout.rects.length).toBeGreaterThan(1);
+  for (const r of layout.rects) expect(r.height).toBeLessThan(layout.line * 1.5);
+  // Its colour is still the muted ink.
+  const muted = await page.evaluate((v) => {
+    const probe = document.createElement('span');
+    probe.style.color = v;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, layout.muted);
+  expect(layout.color).toBe(muted);
+  // Typed text starts where the placeholder (and the caret) was; clearing the
+  // box brings the placeholder back.
+  await page.keyboard.type('Hi');
+  await expect(placeholder).toHaveCount(0);
+  const text = await box.locator('.cm-line').first().evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getClientRects()[0];
+    return { left: r.left, top: r.top };
+  });
+  expect(Math.abs(text.left - layout.rects[0].left)).toBeLessThan(2);
+  expect(Math.abs(text.top - layout.rects[0].top)).toBeLessThan(4);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await expect(placeholder).toBeVisible();
 });
 
 // Runs after the first test, which leaves the "Add a greeting" ticket in Done.
@@ -574,6 +916,13 @@ test('selected text is read aloud with Alt+O or the tap control', async ({ page,
   // A rendered heading is read as its words, without the markdown "#".
   await select(heading);
   await expect(readBtn).toBeVisible();
+  // On a phone it stays at the bottom centre, above the navigation pill.
+  const place = await readBtn.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { middle: r.left + r.width / 2 - innerWidth / 2, below: innerHeight - r.bottom };
+  });
+  expect(Math.abs(place.middle)).toBeLessThan(1);
+  expect(place.below).toBeCloseTo(152, 0);
   await page.keyboard.press('Alt+KeyO');
   expect((await speech()).spoken).toEqual(['Add a greeting']);
   await expect(stopBtn).toBeVisible();
@@ -604,8 +953,8 @@ test('selected text is read aloud with Alt+O or the tap control', async ({ page,
   const cancels = (await speech()).cancels;
   await page.getByRole('navigation', { name: 'Ticket sections' }).getByRole('link', { name: /Log/ }).click();
   await page.getByRole('navigation', { name: 'Main' }).last().getByRole('button', { name: 'More' }).click();
-  await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Skills' }).click();
-  await expect(page).toHaveURL(/#\/skills/);
+  await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/#\/settings/);
   await expect(stopBtn).toBeVisible();
   expect((await speech()).cancels).toBe(cancels);
   // With nothing selected while reading, Alt+O stops it.
@@ -616,12 +965,12 @@ test('selected text is read aloud with Alt+O or the tap control', async ({ page,
   // Text selected in a field is read, and the key types nothing into it.
   await page.goto(`/#/p/${project.id}/board`);
   await page.getByRole('button', { name: 'New ticket' }).click();
-  const field = page.getByRole('dialog', { name: 'New ticket' }).getByPlaceholder(/What should change/);
+  const field = page.getByRole('dialog', { name: 'New ticket' }).getByRole('textbox', { name: 'Rough idea' });
   await field.fill('Read this field');
-  await field.evaluate((el: HTMLTextAreaElement) => el.select());
+  await page.keyboard.press('ControlOrMeta+KeyA');
   await page.keyboard.press('Alt+KeyO');
   expect((await speech()).spoken.at(-1)).toBe('Read this field');
-  await expect(field).toHaveValue('Read this field');
+  await expect(field).toHaveText('Read this field');
   // Esc stops the reading and still closes the sheet.
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'New ticket' })).toBeHidden();
@@ -635,12 +984,299 @@ test('a browser without speech says it cannot read aloud', async ({ page }) => {
   });
   await page.goto(`/#/login?token=${token}`);
   await page.goto('/#/skills');
-  const title = page.getByRole('heading', { name: 'Skills', level: 1 });
+  const title = page.getByRole('heading', { name: 'Skills', exact: true });
   await title.evaluate((node) => getSelection()!.selectAllChildren(node));
   await page.keyboard.press('Alt+KeyO');
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
   await page.getByRole('button', { name: /^Read aloud/ }).tap();
   await expect(page.getByRole('alert').filter({ hasText: "This browser can't read aloud" })).toBeVisible();
+});
+
+// The app runs on its built-in mock data here (?mock): only the browser matters.
+test.describe('on a computer, Read aloud shows next to the selected text', () => {
+  const { defaultBrowserType: _, ...chrome } = devices['Desktop Chrome'];
+  test.use({ ...chrome, viewport: { width: 1280, height: 800 } });
+
+  type Rect = { left: number; top: number; right: number; bottom: number };
+  const read = (page: Page) => page.getByRole('button', { name: /^Read aloud/ });
+  const stop = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
+  const box = async (l: Locator): Promise<Rect> => {
+    const b = (await l.boundingBox())!;
+    return { left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height };
+  };
+  /** The box around the selected text itself. */
+  const selectionBox = (page: Page) =>
+    page.evaluate(() => {
+      const r = [...getSelection()!.getRangeAt(0).getClientRects()].filter((c) => c.width > 0);
+      return { left: Math.min(...r.map((c) => c.left)), top: Math.min(...r.map((c) => c.top)), right: Math.max(...r.map((c) => c.right)), bottom: Math.max(...r.map((c) => c.bottom)) };
+    });
+  /** Where a phrase is on the screen. */
+  const phrase = (l: Locator, words: string) =>
+    l.evaluate((el, w) => {
+      const node = el.firstChild as Text;
+      const at = node.data.indexOf(w);
+      const r = document.createRange();
+      r.setStart(node, at);
+      r.setEnd(node, at + w.length);
+      const { left, top, right, bottom } = r.getBoundingClientRect();
+      return { left, top, right, bottom };
+    }, words);
+  const middle = (r: Rect) => (r.top + r.bottom) / 2;
+  const distance = (r: Rect, x: number, y: number) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+  const spoken = (page: Page) => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+  /** Lets the app handle the last input, and draws it. */
+  const settle = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
+
+  async function drag(page: Page, from: [number, number], to: [number, number]) {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+    await page.mouse.move(...to);
+    await settle(page);
+    await expect(read(page)).toBeHidden(); // it does not chase the cursor
+    await page.mouse.up();
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { spoken: string[] };
+      w.spoken = [];
+      Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u: SpeechSynthesisUtterance) => w.spoken.push(u.text), cancel() {} }, configurable: true });
+    });
+    await page.goto('/?mock#/p/1/t/101/requirement');
+    // Known text: one sentence, a paragraph of many lines, and enough after it to scroll.
+    await page.locator('.md').first().evaluate((el) => {
+      const long = 'These words fill a paragraph of several lines on every screen. '.repeat(12);
+      el.innerHTML = `<p>Before it all.</p><p>One short sentence to select.</p><p>${long}</p>` + '<p>Some more text after that.</p>'.repeat(60);
+    });
+  });
+
+  test('after dragging, double-clicking and triple-clicking', async ({ page }) => {
+    const short = page.locator('.md p').nth(1);
+    const long = page.locator('.md p').nth(2);
+
+    // Downwards: below the text, close to the cursor.
+    let from = await phrase(short, 'short');
+    let to = await phrase(long, 'fill');
+    await drag(page, [from.left, middle(from)], [to.right, middle(to)]);
+    await expect(read(page)).toBeVisible();
+    let button = await box(read(page));
+    expect(button.top).toBeGreaterThanOrEqual((await selectionBox(page)).bottom);
+    expect(distance(button, to.right, middle(to))).toBeLessThan(60);
+
+    // Upwards: above it.
+    from = await phrase(long, 'fill');
+    to = await phrase(short, 'short');
+    await page.mouse.click(5, 790);
+    await expect(read(page)).toHaveCount(0); // cleared with the selection
+    await drag(page, [from.right, middle(from)], [to.left, middle(to)]);
+    await expect(read(page)).toBeVisible();
+    button = await box(read(page));
+    expect(button.bottom).toBeLessThanOrEqual((await selectionBox(page)).top);
+    expect(distance(button, to.left, middle(to))).toBeLessThan(60);
+
+    // A double-click selects a word.
+    await page.mouse.click(5, 790);
+    await page.mouse.dblclick((to.left + to.right) / 2, middle(to));
+    await expect(read(page)).toBeVisible();
+    expect((await page.evaluate(() => getSelection()!.toString())).trim()).toBe('short');
+    button = await box(read(page));
+    expect(button.top).toBeGreaterThanOrEqual(to.bottom);
+    expect(distance(button, to.right, middle(to))).toBeLessThan(60);
+
+    // A triple-click selects the whole paragraph: here one sentence.
+    await page.mouse.click(5, 790);
+    await page.mouse.click((to.left + to.right) / 2, middle(to), { clickCount: 3 });
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    button = await box(read(page));
+    const sentence = await box(short);
+    expect(button.top).toBeGreaterThanOrEqual(sentence.bottom);
+    expect(button.top - sentence.bottom).toBeLessThan(20);
+    expect(distance(button, to.right, middle(to))).toBeLessThan(60);
+    await read(page).click();
+    expect(await spoken(page)).toEqual(['One short sentence to select.']);
+    await stop(page).click();
+
+    // With several lines, the button goes below the last of them, not over them.
+    const line = await phrase(long, 'fill');
+    await page.mouse.click(5, 790);
+    await page.mouse.click(line.left + 5, middle(line), { clickCount: 3 });
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    button = await box(read(page));
+    const paragraph = await box(long);
+    expect(paragraph.bottom - paragraph.top).toBeGreaterThan(60);
+    expect(button.top).toBeGreaterThanOrEqual(paragraph.bottom);
+    expect(button.top - paragraph.bottom).toBeLessThan(20);
+
+    // Alt+O on other text while reading moves Stop next to that text.
+    await read(page).click();
+    const other = await phrase(long, 'several');
+    const x = other.left + 5;
+    await page.mouse.dblclick(x, middle(other));
+    await settle(page);
+    expect((await box(stop(page))).top).toBeCloseTo(button.top, 0);
+    await page.keyboard.press('Alt+KeyO');
+    await settle(page);
+    const moved = await box(stop(page));
+    expect(moved.top).toBeGreaterThanOrEqual(other.bottom);
+    expect(distance(moved, x, middle(other))).toBeLessThan(60);
+    expect((moved.left + moved.right) / 2).toBeCloseTo(x, 0);
+  });
+
+  test('a click that clears the selection never leaves the button in the way', async ({ page }) => {
+    const at = await phrase(page.locator('.md p').nth(1), 'short');
+    await page.mouse.dblclick(at.left + 5, middle(at));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const old = await box(read(page));
+    // The browser may tell the app about the cleared selection only after the next click,
+    // which must reach the page: look at what is there as soon as the mouse is released.
+    await page.evaluate(([x, y]) => {
+      window.addEventListener('selectionchange', (e) => e.stopImmediatePropagation(), true);
+      window.addEventListener('mouseup', () => (document.title = document.elementFromPoint(x, y)!.closest('button') ? 'button' : 'page'), true);
+    }, [(old.left + old.right) / 2, middle(old)] as const);
+    await page.mouse.click(5, 790);
+    await expect(page).toHaveTitle('page');
+    await settle(page);
+    await expect(read(page)).toBeHidden();
+  });
+
+  test('follows the text as it scrolls, while Stop stays put', async ({ page }) => {
+    const word = page.locator('.md p').nth(20);
+    await word.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const at = await phrase(word, 'more');
+    await page.mouse.dblclick(at.left + 5, middle(at));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const before = await box(read(page));
+    await page.evaluate(() => scrollBy(0, 100));
+    await settle(page);
+    expect((await box(read(page))).top).toBeCloseTo(before.top - 100, 0);
+    await page.evaluate(() => scrollBy(0, 600));
+    await expect(read(page)).toBeHidden();
+    await page.evaluate(() => scrollBy(0, -700));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    expect((await box(read(page))).top).toBeCloseTo(before.top, 0);
+
+    // Stop takes the exact place of Read aloud, through scrolling, clearing and another screen,
+    // also when the text has moved without a scroll, as in a sheet that is still sliding open.
+    await word.evaluate((el) => Object.assign(el.style, { position: 'relative', top: '10px' }));
+    await page.mouse.move(before.right - 6, middle(before));
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(stop(page)).toBeVisible();
+    const same = async () => {
+      await settle(page);
+      const now = await box(stop(page));
+      for (const side of ['left', 'top', 'right', 'bottom'] as const) expect(now[side]).toBeCloseTo(before[side], 0);
+    };
+    await same();
+    await page.evaluate(() => scrollBy(0, 300));
+    await same();
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await same();
+    await page.evaluate(() => (location.hash = '#/settings/skills'));
+    await expect(page.getByRole('heading', { name: 'Skills', exact: true })).toBeVisible();
+    await same();
+    // The cursor has not moved: one more click stops it.
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(stop(page)).toHaveCount(0);
+  });
+
+  test('is hidden while the text is behind a bar that stays on top of the page', async ({ page }) => {
+    const word = page.locator('.md p').nth(20);
+    await word.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const at = await phrase(word, 'more');
+    await page.mouse.dblclick(at.left + 5, middle(at));
+    await expect(read(page)).toBeVisible();
+    // The ticket's tabs are pinned just below the app's bar.
+    const tabs = await box(page.getByRole('navigation', { name: 'Ticket sections' }));
+    expect(tabs.top).toBeGreaterThan(0);
+    await page.evaluate((by) => scrollBy(0, by), middle(at) - middle(tabs));
+    await expect(read(page)).toBeHidden();
+    await page.evaluate((by) => scrollBy(0, -by), tabs.bottom - tabs.top);
+    await expect(read(page)).toBeVisible();
+  });
+
+  test('stays inside the window at every edge', async ({ page }) => {
+    await page.evaluate(() => {
+      document.querySelector('.md')!.innerHTML = [
+        'left:0;top:56px', 'right:0;top:56px', 'left:0;bottom:0', 'right:0;bottom:0',
+      ].map((at) => `<p style="position:fixed;margin:0;z-index:5;${at}">corner</p>`).join('');
+    });
+    for (const corner of await page.locator('.md').first().locator('p').all()) {
+      const at = await box(corner);
+      await page.mouse.dblclick((at.left + at.right) / 2, middle(at));
+      await expect(read(page)).toBeVisible();
+      await settle(page);
+      const button = await box(read(page));
+      expect(button.left).toBeGreaterThanOrEqual(0);
+      expect(button.top).toBeGreaterThanOrEqual(0);
+      expect(button.right).toBeLessThanOrEqual(1280);
+      expect(button.bottom).toBeLessThanOrEqual(800);
+      expect(button.top >= at.bottom || button.bottom <= at.top).toBe(true);
+    }
+  });
+
+  test('after selecting with the keyboard, on the page and in a text box', async ({ page }) => {
+    const short = page.locator('.md p').nth(1);
+    await short.evaluate((el) => getSelection()!.setBaseAndExtent(el.firstChild!, 4, el.firstChild!, 5));
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const word = await phrase(short, 'short');
+    let button = await box(read(page));
+    expect(button.top).toBeGreaterThanOrEqual(word.bottom);
+    expect(distance(button, word.right, word.bottom)).toBeLessThan(20);
+
+    // A plain text box, scrolled inside: the moving end is the start of the selection.
+    await page.goto('/?mock#/p/1/manager');
+    const field = page.getByRole('textbox', { name: 'Ask the Manager' });
+    await field.fill(`${'a line of the question\n'.repeat(20)}the end`);
+    await field.press('ControlOrMeta+End');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    button = await box(read(page));
+    const area = await box(field);
+    // The last line is at the bottom of the box, one short word from its left edge.
+    expect(button.bottom).toBeLessThan(area.bottom - 20);
+    expect(button.bottom).toBeGreaterThan(area.bottom - 60);
+    expect(button.left).toBeLessThan(area.left + 60);
+    await read(page).click();
+    expect(await spoken(page)).toEqual(['end']);
+    await expect(field).toBeFocused();
+  });
+
+  test('inside a sheet, where it can be clicked, and Stop outlives the sheet', async ({ page }) => {
+    await page.goto('/?mock#/p/1/board');
+    await page.getByRole('button', { name: 'New ticket' }).first().click();
+    const sheet = page.getByRole('dialog', { name: 'New ticket' });
+    const field = sheet.getByRole('textbox', { name: 'Rough idea' });
+    await field.fill('Read this field');
+    const line = await box(field.locator('.cm-line').first());
+    await page.mouse.dblclick(line.left + 60, middle(line));
+    await expect(read(page)).toBeVisible();
+    await settle(page);
+    const before = await box(read(page));
+    expect(distance(before, line.left + 60, middle(line))).toBeLessThan(60);
+    await read(page).click(); // fails when the sheet covers it
+    expect((await spoken(page)).map((t) => t.trim())).toEqual(['this']);
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(stop(page)).toBeVisible();
+    expect((await box(stop(page))).top).toBeCloseTo(before.top, 0);
+    // A sheet opened while reading does not block Stop either.
+    await page.getByRole('button', { name: 'New ticket' }).first().click();
+    await expect(sheet).toBeVisible();
+    await stop(page).click();
+    await expect(stop(page)).toHaveCount(0);
+  });
 });
 
 // A stream opened before the pairing link signs in is refused, and its retry
@@ -665,25 +1301,32 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
       data: { idea: 'A_very_long_unbreakable_ticket_title_that_would_push_the_page_wider_than_any_phone_screen_ever_is', agent: 'fake' },
     })
   ).json();
+  // One more of them stays in the backlog.
+  await request.post(`/api/projects/${project.id}/tickets`, {
+    headers,
+    data: { idea: 'Another_very_long_unbreakable_ticket_title_that_would_push_the_page_wider_than_any_phone_screen', agent: 'fake' },
+  });
   // The first test leaves "Add a greeting" in Done; its requirement holds a wide code block and table.
   const columns = (await (await request.get(`/api/projects/${project.id}/board`, { headers })).json()).columns as Record<string, { id: number; title: string }[]>;
   const greeting = Object.values(columns).flat().find((t) => t.title === 'Add a greeting')!.id;
   // Started, the fake agent posts round 1, whose intro, question text and option preview each hold a wide code block.
   await request.post(`/api/tickets/${created.id}/start`, { headers });
+  await expect.poll(async () => (await ticket(request, created.id)).status, { timeout: 30_000 }).toBe('needs_input');
   await page.goto(`/#/login?token=${token}`);
   await page.goto(`/#/p/${project.id}/t/${created.id}/questions`);
   await expect(page.getByText('Where should the greeting go?')).toBeVisible({ timeout: 30_000 });
 
   const screens = [
     `/#/p/${project.id}/board`,
+    `/#/p/${project.id}/backlog`,
     `/#/p/${project.id}/t/${created.id}/requirement`,
     `/#/p/${project.id}/t/${created.id}/questions`,
     `/#/p/${project.id}/t/${greeting}/requirement`,
     `/#/p/${project.id}/manager`,
-    `/#/p/${project.id}/github`,
     `/#/p/${project.id}/schedules`,
-    '/#/skills',
     '/#/settings',
+    '/#/settings/skills',
+    '/#/settings/skills/todo-comments',
     '/#/settings/runs',
     '/#/settings/notifications',
     '/#/settings/appearance',
@@ -701,18 +1344,30 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
       }));
       expect(m, `${screen} at ${width}px`).toEqual({ scroll: width, header: width, inner: width });
     }
+    // Every item of the pill is fully on the screen, its text whole and inside it.
+    const items = await page.locator('.bottomnav > *').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const t = (el.querySelector('span') ?? el).getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && t.left >= r.left && t.right <= r.right && t.top >= r.top && t.bottom <= r.bottom;
+      }),
+    );
+    expect(items, `pill at ${width}px`).toEqual([true, true, true]);
     // Each wide block stays inside its card and scrolls sideways to the end of its line.
+    // (The greeting's Idea holds a short code block, which is left out.)
     for (const screen of [`/#/p/${project.id}/t/${created.id}/questions`, `/#/p/${project.id}/t/${greeting}/requirement`]) {
       await page.goto(screen);
       const blocks = page.locator('.md pre, .md table');
       await expect(blocks.first()).toBeVisible();
       const all = await blocks.evaluateAll((els) =>
-        els.map((el) => {
-          el.scrollLeft = el.scrollWidth;
-          const r = el.getBoundingClientRect();
-          const card = el.closest('fieldset, section')!.getBoundingClientRect();
-          return { inCard: r.left >= card.left && r.right <= card.right, wide: el.scrollWidth > el.clientWidth, scrolled: el.scrollLeft > 0 };
-        }),
+        els
+          .filter((el) => el.closest('section')?.querySelector('h2')?.textContent !== 'Idea')
+          .map((el) => {
+            el.scrollLeft = el.scrollWidth;
+            const r = el.getBoundingClientRect();
+            const card = el.closest('fieldset, section')!.getBoundingClientRect();
+            return { inCard: r.left >= card.left && r.right <= card.right, wide: el.scrollWidth > el.clientWidth, scrolled: el.scrollLeft > 0 };
+          }),
       );
       expect(all.length, screen).toBeGreaterThanOrEqual(screen.endsWith('questions') ? 3 : 2);
       for (const b of all) expect(b, `${screen} at ${width}px`).toEqual({ inCard: true, wide: true, scrolled: true });
@@ -725,12 +1380,12 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
     expect(side!.width).toBeCloseTo(box!.width, 0);
   }
 
-  // Bigger text, and a pill of at most three items with big labels.
+  // Bigger text, and a pill of two tabs and the dots, with big labels.
   await page.goto(`/#/p/${project.id}/board`);
   const px = (sel: string) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(await px('body')).toBeGreaterThanOrEqual(16);
   const pill = page.getByRole('navigation', { name: 'Main' }).last();
-  await expect(pill.locator(':scope > *')).toHaveCount(3);
+  await expect(pill.locator(':scope > *')).toHaveText(['Board', 'Manager', '']);
   expect(await px('.bottomnav a')).toBeGreaterThanOrEqual(13);
 
   // Board and Manager: one tap, the active one marked.
@@ -743,21 +1398,21 @@ test('on a phone every screen fits the width, and the pill reaches every tab', a
 
   // The other tabs: two taps, through More, which then shows where you are.
   for (const [label, url] of [
-    ['GitHub', /\/github/],
+    ['Backlog', /\/backlog$/],
     ['Jobs', /\/schedules/],
-    ['Skills', /#\/skills/],
     ['Settings', /#\/settings/],
   ] as const) {
     await pill.getByRole('button', { name: /^More/ }).click();
+    await expect(page.getByRole('dialog', { name: 'More' }).getByRole('listitem')).toHaveText(['Backlog', 'Jobs', 'Settings']);
     await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: label }).click();
     await expect(page).toHaveURL(url);
     await expect(page.getByRole('dialog', { name: 'More' })).toBeHidden();
     await expect(pill.getByRole('button', { name: `More (${label})` })).toBeVisible();
   }
 
-  // Desktop is unchanged: tabs in the top bar, no bottom bar, 15px text.
+  // Desktop: tabs in the top bar, no bottom bar, 15px text.
   await page.setViewportSize({ width: 1200, height: 800 });
   await expect(page.locator('nav.bottomnav')).toBeHidden();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(6);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Board', 'Manager', 'Backlog', 'Jobs', 'Settings']);
   expect(await px('body')).toBe(15);
 });

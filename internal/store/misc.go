@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 const scheduleCols = `id, project_id, name, cron, prompt, agent, model, effort, enabled, last_run_at, next_run_at, created_at`

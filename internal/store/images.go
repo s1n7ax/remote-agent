@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // ErrTooManyImages is returned when a ticket already has

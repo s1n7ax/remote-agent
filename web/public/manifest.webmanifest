@@ -1,6 +1,6 @@
 {
-  "name": "remote-agent",
-  "short_name": "Agents",
+  "name": "Sprintmind",
+  "short_name": "Sprintmind",
   "description": "Kanban boards where coding agents work your tickets.",
   "start_url": "/",
   "scope": "/",

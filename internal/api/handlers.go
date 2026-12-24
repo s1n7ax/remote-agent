@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/skills"
-	"github.com/s1n7ax/remote-agent/internal/store"
-	"github.com/s1n7ax/remote-agent/internal/sysstat"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/sysstat"
 )
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -264,6 +264,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 		RunTimeout    *int              `json:"runTimeoutMinutes"`
 		ManagerChecks *bool             `json:"managerChecks"`
 		CheckHours    *int              `json:"managerCheckHours"`
+		CIWatch       *bool             `json:"ciWatch"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -282,10 +283,53 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 	setIf(&p.Model, in.Model)
 	setIf(&p.Effort, in.Effort)
 	setIf(&p.Agent, in.Agent)
+	setIf(&p.CIWatch, in.CIWatch)
 	if err := s.Store.UpdateProject(r.Context(), p); err != nil {
 		return err
 	}
+	if in.CIWatch != nil {
+		s.Orch.CIWatchChanged(p.ID)
+	}
 	return ok(w, p)
+}
+
+// ciWorkflows lists the project's GitHub Actions workflows with their CI
+// watch switches, read from GitHub now.
+func (s *Server) ciWorkflows(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	ws, err := s.Orch.CIWorkflows(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"workflows": ws})
+}
+
+// setCIWorkflow sets one workflow's CI watch switch: {"watch": bool}.
+func (s *Server) setCIWorkflow(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	wid, err := pathID(r, "wid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Watch *bool `json:"watch"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Watch == nil {
+		return badRequest("watch is required")
+	}
+	if err := s.Orch.SetCIWorkflow(r.Context(), id, wid, *in.Watch); err != nil {
+		return err
+	}
+	return ok(w, map[string]bool{"watch": *in.Watch})
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {
@@ -390,8 +434,18 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// The files agents attached to rounds (a workflow patch), by id, so a
+	// round can name its download links.
+	roundFiles := map[string]domain.Artifact{}
+	for _, rd := range rounds {
+		for _, aid := range rd.Files {
+			if a, err := s.Store.Artifact(ctx, aid); err == nil {
+				roundFiles[aid] = a
+			}
+		}
+	}
 	out := map[string]any{"ticket": t, "rounds": rounds, "runs": runs, "prototypes": protos, "links": links, "images": images,
-		"changeRequests": changes}
+		"changeRequests": changes, "roundFiles": roundFiles}
 	// Whether the title and idea can still be edited: the same check the
 	// edit itself makes.
 	switch err := s.Orch.EditRefusal(ctx, t); {
@@ -469,6 +523,8 @@ func (s *Server) ticketAction(action string) func(w http.ResponseWriter, r *http
 			_, err = s.Orch.StartTicket(ctx, id)
 		case "retry":
 			_, err = s.Orch.RetryTicket(ctx, id)
+		case "reverify":
+			_, err = s.Orch.Reverify(ctx, id)
 		case "pause":
 			err = s.Orch.Pause(ctx, id)
 		case "resume":
@@ -710,7 +766,11 @@ func (s *Server) artifact(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", mt)
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", a.Name))
+	disposition := "inline"
+	if r.URL.Query().Get("download") == "1" {
+		disposition = "attachment" // a round's file, such as a workflow patch
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, a.Name))
 	http.ServeContent(w, r, a.Name, a.CreatedAt, f)
 	return nil
 }
@@ -731,22 +791,8 @@ func (s *Server) projectGitHub(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("list pulls: %w", err)
 	}
-	issues, err := s.GitHub.ListIssues(ctx, p.Repo)
-	if err != nil {
-		return fmt.Errorf("list issues: %w", err)
-	}
-	tickets, err := s.Store.ProjectTickets(ctx, id)
-	if err != nil {
-		return err
-	}
-	byPR := map[int]int64{}
-	for _, t := range tickets {
-		if t.PR != 0 {
-			byPR[t.PR] = t.ID
-		}
-	}
 	sort.Slice(pulls, func(i, j int) bool { return pulls[i].Number > pulls[j].Number })
-	return ok(w, map[string]any{"repo": p.Repo, "pulls": pulls, "issues": issues, "ticketsByPr": byPR})
+	return ok(w, map[string]any{"repo": p.Repo, "pulls": pulls})
 }
 
 func (s *Server) merge(w http.ResponseWriter, r *http.Request) error {

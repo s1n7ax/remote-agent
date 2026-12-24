@@ -22,6 +22,9 @@ export const STATUSES: Status[] = [
   'failed',
 ];
 
+/** The board's columns: every status but backlog, whose tickets are on the Backlog tab. */
+export const BOARD_STATUSES = STATUSES.filter((s) => s !== 'backlog');
+
 export const STATUS_LABEL: Record<Status, string> = {
   backlog: 'Backlog',
   needs_input: 'Needs input',
@@ -55,6 +58,8 @@ export interface Project {
   /** The Manager's proactive board checks, every managerCheckHours hours. */
   managerChecks: boolean;
   managerCheckHours: number;
+  /** CI watch: the app opens a CI-failure ticket when a watched workflow fails on the default branch. */
+  ciWatch: boolean;
   createdAt: string;
 }
 
@@ -94,6 +99,16 @@ export interface Ticket {
   wontDoClosedPr?: boolean;
   /** Set on a Manager conversation a notice opened. */
   noticeKey?: string;
+  /** What created the ticket: `ci_watch` for a CI-failure ticket; absent for the user's. */
+  origin?: 'ci_watch';
+  /** The GitHub Actions workflow a CI-failure ticket was opened for. */
+  ciWorkflowId?: number;
+  /** The PR head the current fix started from. */
+  fixHeadSha?: string;
+  /** The loop guard's count: runs of loopStage in a row with the PR head at loopHead. */
+  loopStage?: Stage;
+  loopHead?: string;
+  loopRuns?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -208,6 +223,8 @@ export interface Option {
   description?: string;
   recommended?: boolean;
   preview?: Preview;
+  /** `reverify` on a fix round's "Run verify again" option. */
+  action?: 'reverify';
 }
 
 export interface Condition {
@@ -250,6 +267,8 @@ export interface Round {
   stage: Stage;
   tree: QuestionTree;
   answers: Record<string, Answer>;
+  /** Artifact ids the agent attached (a workflow patch), offered as downloads. */
+  files?: string[];
   completedAt?: string;
   createdAt: string;
 }
@@ -387,7 +406,8 @@ export type NotifyEvent =
   | 'merged'
   | 'manager_notice'
   | 'github_token'
-  | 'skills_update';
+  | 'skills_update'
+  | 'ci_failure';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -400,7 +420,25 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   manager_notice: 'Manager notices a problem',
   github_token: 'GitHub token problems',
   skills_update: 'Agent config repo could not be updated',
+  ci_failure: 'CI-failure ticket created',
 };
+
+/** What the "CI" badge of a CI-failure ticket says on hover. */
+export const CI_BADGE_TITLE = 'CI-failure ticket: CI watch opened it because a workflow failed on the default branch';
+
+/** One GitHub Actions workflow in a project's CI watch settings (GET /api/projects/{id}/ci-watch). */
+export interface CIWorkflow {
+  id: number;
+  name: string;
+  path: string;
+  url?: string;
+  /** GitHub has a scheduled run of it on the default branch. */
+  scheduled: boolean;
+  /** Its switch: the user's, or the default (on when scheduled). */
+  watched: boolean;
+  /** The user set the switch. */
+  custom: boolean;
+}
 
 // ---- API envelopes (internal/api/handlers.go) ----
 
@@ -526,20 +564,10 @@ export interface PullRequest {
   checks: Check[] | null;
 }
 
-export interface Issue {
-  number: number;
-  title: string;
-  url: string;
-  labels: string[] | null;
-  author: string;
-}
-
 /** GET /api/projects/{id}/github. */
 export interface GitHubView {
   repo: string;
   pulls: PullRequest[];
-  issues: Issue[];
-  ticketsByPr: Record<string, number>;
 }
 
 /** An image attached to a ticket; `n` is its number on the ticket (never reused). */
@@ -574,6 +602,8 @@ export interface TicketDetail {
   proof?: Proof;
   /** The stored records of the proof's files; a file whose record is gone is missing. */
   proofFiles?: Artifact[];
+  /** The stored records of the rounds' files, by artifact id. */
+  roundFiles?: Record<string, Artifact>;
   preview?: PreviewInfo;
   /** The Manager conversation the ticket was drafted in. */
   fromConversation?: number;
@@ -676,6 +706,32 @@ export interface ProjectInput {
   runTimeoutMinutes?: number;
   managerChecks?: boolean;
   managerCheckHours?: number;
+  ciWatch?: boolean;
+}
+
+/** POST /api/github/repos (New project): the repository to create and the defaults for new tickets. */
+export interface NewProjectInput {
+  /** One of the GitHub tokens' owners: the user's account or an organization. */
+  owner: string;
+  name: string;
+  description: string;
+  private: boolean;
+  agent: AgentKind;
+  model: string;
+  effort: string;
+}
+
+/** A repository setting still to do on GitHub after New project. */
+export interface SetupStep {
+  title: string;
+  detail: string;
+  url: string;
+}
+
+/** POST /api/github/repos: the project now on the board, and what is left to set up on GitHub. */
+export interface NewProjectResult {
+  project: Project;
+  todo: SetupStep[] | null;
 }
 
 export interface TicketInput {
@@ -748,4 +804,63 @@ export interface DeleteSummary {
   conversations: number;
   /** Runs working right now (Manager replies included); deleting stops them. */
   workingRuns: number;
+}
+
+/** How the app reaches an added MCP server. */
+export type McpKind = 'command' | 'remote' | 'sign_in';
+
+/** Where a sign-in server's login stands. */
+export type McpSignIn = 'needs_sign_in' | 'signed_in' | 'sign_in_expired';
+
+/** An MCP server added in Settings. Never its secrets: env and headers name only the values set. */
+export interface AddedMcpServer {
+  name: string;
+  kind: McpKind;
+  command?: string;
+  args: string[];
+  url?: string;
+  env: string[];
+  headers: string[];
+  clientId?: string;
+  clientSecretSet: boolean;
+  browser: boolean;
+  signIn?: McpSignIn;
+  signInError?: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An MCP server of the server config (NixOS module), shown read-only. */
+export interface ConfiguredMcpServer {
+  name: string;
+  kind: McpKind;
+  browser: boolean;
+}
+
+/** GET /api/mcp/servers. */
+export interface McpServerList {
+  configured: ConfiguredMcpServer[];
+  added: AddedMcpServer[];
+}
+
+/** One environment value or header in an add or edit; no value keeps the stored one. */
+export interface McpSecretInput {
+  name: string;
+  value?: string;
+}
+
+/** POST /api/mcp/servers, PUT /api/mcp/servers/{name}. env and headers are the whole new set. */
+export interface McpServerInput {
+  name: string;
+  kind: McpKind;
+  command: string;
+  args: string[];
+  url: string;
+  env: McpSecretInput[];
+  headers: McpSecretInput[];
+  clientId: string;
+  /** Absent keeps the stored client secret; empty removes it. */
+  clientSecret?: string;
+  browser: boolean;
 }

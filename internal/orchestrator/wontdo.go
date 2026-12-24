@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // wontDoMarker marks the issue comment that carries a won't-do reason, so a
 // second won't do edits it instead of adding another.
-const wontDoMarker = "<!-- remote-agent:wont-do -->"
+const wontDoMarker = markPrefix + "wont-do -->"
 
 // WontDo closes a ticket as won't do: it moves to done with its stage kept,
 // its open round is cancelled, an active run is stopped, its clone and
@@ -21,10 +21,22 @@ const wontDoMarker = "<!-- remote-agent:wont-do -->"
 // ticket it still watches. GitHub failures do not undo it; the status note
 // says what could not be closed.
 func (o *Orchestrator) WontDo(ctx context.Context, id int64, reason string) (domain.Ticket, error) {
+	return o.wontDo(ctx, id, reason, nil)
+}
+
+// wontDo is WontDo with a guard: when guard is set, it decides on the
+// ticket's current row, under tmu, and an error it returns leaves the
+// ticket as it is and is returned.
+func (o *Orchestrator) wontDo(ctx context.Context, id int64, reason string, guard func(*domain.Ticket) error) (domain.Ticket, error) {
 	reason = strings.TrimSpace(reason)
 	t, err := o.update(ctx, id, func(t *domain.Ticket) error {
 		if t.Status == domain.StatusDone {
 			return invalid("ticket is done; only a ticket that is not done can be closed as won't do")
+		}
+		if guard != nil {
+			if err := guard(t); err != nil {
+				return err
+			}
 		}
 		now := o.now()
 		t.Status = domain.StatusDone
@@ -95,7 +107,7 @@ func (o *Orchestrator) closeOnGitHub(ctx context.Context, t domain.Ticket, reaso
 	}
 	if t.Issue != 0 {
 		if reason != "" {
-			body := wontDoMarker + "\nClosed as won't do on remote-agent: " + reason
+			body := wontDoMarker + "\nClosed as won't do on Sprintmind: " + reason
 			if err := o.gh.UpsertComment(ctx, p.Repo, t.Issue, wontDoMarker, body); err != nil {
 				o.log.Warn("won't do: post reason", "ticket", t.ID, "err", err)
 				problems = append(problems, fmt.Sprintf("could not post the reason on issue #%d: %v", t.Issue, err))

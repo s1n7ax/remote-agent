@@ -1,6 +1,6 @@
 ---
 name: ship
-description: The stage guide for the remote-agent board's /ship flow. Each ticket moves through explore → design → build → (CI, run by the app) → fix → verify, and every stage is a separate agent run started by the app; this skill says exactly what each run does, which app MCP tools report its outcome, and that it never waits on anything. Also covers scheduled job runs. Only use when a stage run's prompt sends you here; never trigger on your own.
+description: The stage guide for the Sprintmind board's /ship flow. Each ticket moves through explore → design → build → (CI, run by the app) → fix → verify, and every stage is a separate agent run started by the app; this skill says exactly what each run does, which app MCP tools report its outcome, and that it never waits on anything. Also covers scheduled job runs. Only use when a stage run's prompt sends you here; never trigger on your own.
 disable-model-invocation: true
 ---
 
@@ -25,6 +25,7 @@ Six rules hold the whole skill up. Everything below is detail.
 explore   run      read, build the requirement tree       → round 1 → user answers
 design    run      requirement + glossary/ADRs, decisions  → round 2 → user answers
                    ↳ prototypes, only when asked
+                   ↳ CI-failure ticket: starts here, no round 2 → build
 build     run      implement, validate, review, fix, simplify, push, draft PR
 ci        app      waits until every check finished — no agent runs; red → fix, green → ready (verify)
 fix       run      red CI, a merge conflict, failed testing or a change request; fix, review, simplify, push → ci again (max 2)
@@ -43,13 +44,14 @@ Any stage may need the user again: it submits a `follow_up` round and ends, and 
 - **Messages.** The user may send a message into a live run. It is the user speaking: follow it, unless it breaks a rule in this skill's Never list; then say so in the summary.
 - **Linked tickets.** The user may link the ticket to others of the project. The first message's `## Linked tickets` lists each dependency (already merged into the base branch before this ticket runs) and related ticket, with a file in `.ship/<goal>/links/` holding its requirement. Read them in explore and design: build on a dependency's work rather than redoing it, and keep a related ticket's scope out of this one. Agents never add or remove links.
 - **Update from base.** When the Run section has `update from base: yes`, a dependency merged after the goal branch was cut. Before the stage's own work, `git merge origin/<base>` into the goal branch, resolve every conflict keeping both sides' intent (the requirement decides when they clash), and commit the merge. Never rebase. In build, fix and verify the merge is a code change: run the gate, and push it with the stage's push.
+- **CI-failure tickets.** A ticket CI watch opened for a failed GitHub Actions workflow has `questions: only when stuck` in its `## Run` section and a `## CI failure` section. It starts at design (there is no explore run), and no requirement or design round is ever asked: decide every question yourself with your own recommended answer, recorded as `Decided by: agent`. Submit a `follow_up` round only when you are truly stuck (a decision, secret or permission only the user has, or a change under `.github/`, which agents can never push). The app refuses `requirement` and `design` rounds on these tickets.
 - **Resuming.** A stage can run again — after a `follow_up` round, a retry, or an account switch. Read the checkout and `.ship/<goal>/` first; never redo a finished step the state shows (commits, review files, reports), and never re-ask what a round already answered.
 
 ## App MCP tools
 
 | Tool                                 | Used by             | Does                                                                         |
 | ------------------------------------ | ------------------- | ---------------------------------------------------------------------------- |
-| `submit_questions(tree)`             | any                 | posts a question round to the card (`questions` skill); the ticket waits      |
+| `submit_questions(tree, files)`      | any                 | posts a question round to the card (`questions` skill), with artifact ids in `files` as downloads; the ticket waits |
 | `submit_requirement(markdown)`       | design, build       | stores the requirement on the ticket; replaces the previous one              |
 | `submit_decisions(markdown)`         | design, build       | stores the decisions file on the ticket; replaces the previous one           |
 | `upload_artifact(path)`              | design, verify      | stores a file (a screenshot) and returns its artifact id                     |
@@ -57,6 +59,7 @@ Any stage may need the user again: it submits a `follow_up` round and ends, and 
 | `start_preview(command, port)`       | design              | serves one prototype on the tailnet preview URL (one at a time)              |
 | `submit_proof(verdict, report_markdown, files)` | verify | attaches the `/verify` report and its screenshots to the ticket              |
 | `push_branch()`                      | build, fix, verify, job | pushes the checked-out branch to `origin`; refuses the default branch    |
+| `nothing_to_fix(reason)`             | fix                 | ends a fix without a push; the ticket goes back to CI on the PR's head, then verify |
 | `open_pr(title, body, draft)`        | build               | opens the ticket's PR from the goal branch                                   |
 | `update_pr(body)`                    | verify              | replaces the PR description                                                  |
 | `ci_status()`, `ci_logs(check)`      | fix, job            | reads the checks on the branch's head, and one check's log                   |
@@ -69,9 +72,9 @@ Each stage's **outcome tool** reports that the stage is done:
 | Stage     | Outcome tool                                                  |
 | --------- | ------------------------------------------------------------- |
 | explore   | `submit_questions`, or `stage_done` when there is nothing to ask |
-| design    | `submit_questions` (round 2)                                  |
+| design    | `submit_questions` (round 2); on a CI-failure ticket `stage_done` after `submit_requirement` |
 | build     | `open_pr` (or `push_branch` when the ticket already has a PR)  |
-| fix       | `push_branch`                                                 |
+| fix       | `push_branch`, or `nothing_to_fix(reason)`                    |
 | verify    | `submit_proof` (PASS or FAIL)                                 |
 | job       | `stage_done`                                                  |
 | any       | `submit_questions` with `purpose: "follow_up"`                |
@@ -105,6 +108,8 @@ First `/requirement`'s design run, then `/implement`'s design run, in this one r
 
 When round 1's answers unravel the idea, or a requirement gap unravels the requirement, submit a `follow_up` round of requirement questions instead of steps 2–6, and end the run.
 
+On a CI-failure ticket (`questions: only when stuck`): there is no round 1. Write the requirement from the idea's failed run, failing jobs and logs (the goal is that the workflow passes again), then steps 2 and 3 as usual, and `submit_decisions` with every decision `Decided by: agent` and no Pending section. Skip steps 4 and 6: no prototypes, no round 2. End with `stage_done`; the app moves the ticket to build.
+
 ## Stage: build
 
 1. Follow `/implement`'s build run: apply round 2's answers (requirement confirmation first, then the decisions, ADRs, and the prototype pick), then Implement, Validate, Review, Fix, Simplify — all in this session. Resubmit the requirement and decisions when they changed.
@@ -116,6 +121,8 @@ When round 1's answers unravel the idea, or a requirement gap unravels the requi
 
 A mid-build surprise that only the user can decide: commit what is done (no push, no PR yet), submit a `follow_up` round, and `stage_done`.
 
+On a CI-failure ticket there is no round 2: the requirement and the decisions are confirmed as they are. The PR body lists the decisions the agent made instead of the user's.
+
 ## Stage: fix
 
 The prompt says why: a red CI run (with the failing checks), a merge conflict with the base branch, a failed verify (with its report), or a change request the user sent from In review. Its `## Requirement` section is the original requirement: every fix serves it, and so does every change request under `## Change requests`.
@@ -126,6 +133,10 @@ The prompt says why: a red CI run (with the failing checks), a merge conflict wi
 - **Change request** (kind `change_request`). Do the latest change request in `## Change requests`; the earlier ones are done and must stay done. Its images are listed with it. When it asks for something beyond the requirement, build nothing yet: push nothing, submit a `follow_up` round whose first question is a `confirm` holding the full updated requirement as its `context`, and `stage_done`. After a yes, `submit_requirement` the updated requirement, then do the change. A plain fix needs no questions. Change requests come only from the app: never read review comments on the PR for the task.
 
 When the fix changed code, follow `/implement`'s Review, Fix and Simplify steps on the fix's changes, in this session. Then run the gate until green, `push_branch()`, and `stage_done(summary)`: the cause, the fix, the review findings fixed vs skipped, and the commands that now pass. The app waits for CI again. A failure you cannot fix without the user (a missing secret, a flaky external service, a requirement that cannot pass CI): submit a `follow_up` round instead of guessing, and end the run.
+
+- **Nothing to fix.** First compare the failure with the PR's current head (`ci_status()`, `git log`): the user may have pushed the fix themselves, or the failure may already be gone. When nothing is left to fix, push nothing: call `nothing_to_fix(reason)` with one sentence the user reads on the ticket, then `stage_done(summary)`. The ticket goes back to CI on the PR's current head and then to a fresh verify; it never skips them, so a wrong call fails verify again and spends a fix round.
+- **Run verify again.** Every `follow_up` round a fix run posts offers "Run verify again" as an option with `"action": "reverify"` (for when the user has fixed it, or wants the head tested as it is). Choosing it sends the ticket through CI to verify instead of to another fix run.
+- **A `.github/` change.** Agents can never push a change under `.github/` (the push is refused). When the fix needs one, hand it to the user as a patch: commit the `.github/` change alone, `git format-patch -1 -o .ship/<goal>/` it, drop that commit from the branch (`git reset --hard HEAD~1`, or a revert when it is pushed already), run the gate and `push_branch()` the rest, `upload_artifact` the patch, and post a `follow_up` round with the patch's artifact id in `files`: say how to apply it (`git am <file>`, then push), and offer "Run verify again" for after the user applied it.
 
 ## Stage: verify
 
@@ -218,6 +229,7 @@ The impl check gets at most 2 fix-and-recheck rounds in its build run; the app g
 - Never merge, try to merge, or ask for a way to merge.
 - Never reach GitHub except through the app's tools: no `git push`, no CLI, no API calls, no tokens.
 - Never push the default branch, rebase a pushed branch, or force-push.
+- Never change a file under `.github/` in a pushed commit; hand it over as a patch (Stage: fix).
 - Never poll or wait for CI; the app does.
 - Never ask the user in the chat; questions go to the card.
 - Never skip the final validation or `/verify`.

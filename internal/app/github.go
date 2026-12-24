@@ -2,10 +2,11 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/github"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
 )
 
 // GitHub adapts the REST client and the git helper to the orchestrator.
@@ -25,27 +26,23 @@ func (g *GitHub) DefaultBranch(ctx context.Context, repo string) (string, error)
 	return r.DefaultBranch, nil
 }
 
+// RepoName implements orchestrator.GitHub: GitHub redirects a renamed
+// repository's old name, and its answer has the new one.
+func (g *GitHub) RepoName(ctx context.Context, repo string) (string, error) {
+	r, err := g.C.GetRepo(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(ownerOf(r.FullName), ownerOf(repo)) {
+		return repo, nil
+	}
+	return r.FullName, nil
+}
+
 // CreateIssue implements orchestrator.GitHub.
 func (g *GitHub) CreateIssue(ctx context.Context, repo, title, body string) (int, error) {
 	is, err := g.C.CreateIssue(ctx, repo, title, body)
 	return is.Number, err
-}
-
-// ListIssues implements orchestrator.GitHub.
-func (g *GitHub) ListIssues(ctx context.Context, repo string) ([]orchestrator.Issue, error) {
-	is, err := g.C.ListIssues(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]orchestrator.Issue, 0, len(is))
-	for _, i := range is {
-		labels := make([]string, 0, len(i.Labels))
-		for _, l := range i.Labels {
-			labels = append(labels, l.Name)
-		}
-		out = append(out, orchestrator.Issue{Number: i.Number, Title: i.Title, URL: i.HTMLURL, Labels: labels, Author: i.User.Login})
-	}
-	return out, nil
 }
 
 // UpdateIssueBody implements orchestrator.GitHub.
@@ -183,6 +180,45 @@ func (g *GitHub) FailedLogs(ctx context.Context, repo string, c orchestrator.Che
 		return "this check is a commit status without logs; see " + c.URL, nil
 	}
 	return g.C.FailedLogs(ctx, repo, c.ID)
+}
+
+// Workflows implements orchestrator.GitHub.
+func (g *GitHub) Workflows(ctx context.Context, repo string) ([]orchestrator.Workflow, error) {
+	ws, err := g.C.Workflows(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]orchestrator.Workflow, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, orchestrator.Workflow{ID: w.ID, Name: w.Name, Path: w.Path, State: w.State, URL: w.HTMLURL})
+	}
+	return out, nil
+}
+
+// WorkflowRuns implements orchestrator.GitHub.
+func (g *GitHub) WorkflowRuns(ctx context.Context, repo string, workflowID int64, branch, event string, n int) ([]orchestrator.WorkflowRun, error) {
+	rs, err := g.C.WorkflowRuns(ctx, repo, workflowID, branch, event, n)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]orchestrator.WorkflowRun, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, orchestrator.WorkflowRun{ID: r.ID, Event: r.Event, Conclusion: r.Conclusion, HeadSHA: r.HeadSHA, URL: r.HTMLURL})
+	}
+	return out, nil
+}
+
+// RunJobs implements orchestrator.GitHub.
+func (g *GitHub) RunJobs(ctx context.Context, repo string, runID int64) ([]orchestrator.WorkflowJob, error) {
+	js, err := g.C.RunJobs(ctx, repo, runID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]orchestrator.WorkflowJob, 0, len(js))
+	for _, j := range js {
+		out = append(out, orchestrator.WorkflowJob{ID: j.ID, Name: j.Name, Conclusion: j.Conclusion, URL: j.HTMLURL})
+	}
+	return out, nil
 }
 
 // Clone implements orchestrator.GitHub.

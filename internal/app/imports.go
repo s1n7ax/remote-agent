@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/s1n7ax/remote-agent/internal/github"
-	"github.com/s1n7ax/remote-agent/internal/skills"
+	"github.com/s1n7ax/sprintmind/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/skills"
 )
 
 // githubURL is the host imported skills on GitHub come from; tokens are

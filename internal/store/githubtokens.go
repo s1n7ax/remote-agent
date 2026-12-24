@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/s1n7ax/remote-agent/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // ErrDuplicate is returned when a GitHub token is already stored.

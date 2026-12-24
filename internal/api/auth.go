@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/s1n7ax/sprintmind/internal/addedmcp"
 )
 
 // Agents share the host network, so they can reach the API like the user
@@ -24,6 +26,9 @@ type Auth struct {
 	Token string
 	// Secret signs session cookies.
 	Secret []byte
+	// TokenFile is where Token is kept on the server. It is no secret: every
+	// refused request names it, so the sign-in screen can say where to look.
+	TokenFile string
 }
 
 // session is the cookie value. It is bound to the login token, so replacing
@@ -49,12 +54,16 @@ func (a *Auth) ok(r *http.Request) bool {
 }
 
 // public lists what needs no credentials: liveness, the idle probe the
-// deploy timer polls, login itself, and the static SPA.
+// deploy timer polls, login itself, an MCP server's sign-in redirect, and
+// the static SPA.
 func public(r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/api/idle"):
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == "/api/login":
+		return true
+	case r.Method == http.MethodGet && r.URL.Path == addedmcp.CallbackPath:
+		// The OAuth provider's redirect: its state is the credential.
 		return true
 	}
 	return !strings.HasPrefix(r.URL.Path, "/api/")
@@ -63,7 +72,7 @@ func public(r *http.Request) bool {
 func (a *Auth) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !public(r) && !a.ok(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in with the login token"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in with the login token", "loginTokenFile": a.TokenFile})
 			return
 		}
 		next.ServeHTTP(w, r)

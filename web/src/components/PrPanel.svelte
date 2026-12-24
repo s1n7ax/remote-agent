@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { isOpen } from '../lib/merge';
-  import { href } from '../lib/router.svelte';
   import type { Check, PullRequest } from '../lib/types';
   import CiBadge from './CiBadge.svelte';
   import MergeButton from './MergeButton.svelte';
@@ -9,14 +8,12 @@
   let {
     pr,
     projectId,
-    ticketId,
     onmerged,
     merge = true,
     actions,
   }: {
     pr: PullRequest;
     projectId: number;
-    ticketId?: number;
     onmerged: () => void;
     /** Whether Merge… is offered; a ticket's PR offers it only while the ticket is In review. */
     merge?: boolean;
@@ -37,10 +34,7 @@
   <div class="top">
     <div class="grow">
       <a class="title" href={pr.url} target="_blank" rel="noopener noreferrer">#{pr.number} {pr.title}</a>
-      <p class="muted small">
-        <span class="mono">{pr.branch}</span>
-        {#if ticketId}· <a href={href({ name: 'ticket', projectId, ticketId, tab: 'pr' })}>ticket</a>{/if}
-      </p>
+      <p class="muted small"><span class="mono">{pr.branch}</span></p>
     </div>
     <CiBadge ci={pr.ci} />
   </div>

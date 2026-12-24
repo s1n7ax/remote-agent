@@ -7,7 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // projectStopTimeout is how long a project delete waits for the project's
@@ -36,6 +37,30 @@ func (o *Orchestrator) DeleteSummary(ctx context.Context, projectID int64) (Dele
 		return DeleteSummary{}, err
 	}
 	return DeleteSummary{ProjectCounts: c, WorkingRuns: len(o.projectRuns(projectID))}, nil
+}
+
+// followRename lets p take the name its repository has on GitHub now, tells
+// the open pages, and returns the project as it then is. When GitHub or the
+// store fails, it returns p, and the project's next check tries again: until
+// then GitHub redirects the old name. Runs that started under the old name
+// use it to their end.
+func (o *Orchestrator) followRename(ctx context.Context, p domain.Project) domain.Project {
+	repo, err := o.gh.RepoName(ctx, p.Repo)
+	if err != nil {
+		o.log.Warn("read the repository's name", "project", p.ID, "repo", p.Repo, "err", err)
+		return p
+	}
+	if repo == p.Repo {
+		return p
+	}
+	renamed, err := o.st.RenameRepo(ctx, p.ID, p.Repo, repo)
+	if err != nil {
+		o.log.Warn("follow the renamed repository", "project", p.ID, "repo", p.Repo, "err", err)
+		return p
+	}
+	o.log.Info("the project follows its renamed repository", "project", p.ID, "old", p.Repo, "repo", renamed.Repo)
+	o.bus.Publish(Message{Type: "board", ProjectID: p.ID})
+	return renamed
 }
 
 // projectRuns returns the project's active runs.

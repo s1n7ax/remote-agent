@@ -6,16 +6,17 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/s1n7ax/remote-agent/internal/config"
-	"github.com/s1n7ax/remote-agent/internal/domain"
-	"github.com/s1n7ax/remote-agent/internal/github"
-	"github.com/s1n7ax/remote-agent/internal/orchestrator"
-	"github.com/s1n7ax/remote-agent/internal/store"
+	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/github"
+	"github.com/s1n7ax/sprintmind/internal/orchestrator"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // expiryWarning is how long before a token expires the user is warned.
@@ -124,6 +125,15 @@ func (t *Tokens) Do(ctx context.Context, repo string, f func(*GitHub) error) err
 	cands, err := t.candidates(ctx, repo)
 	if err != nil {
 		return err
+	}
+	if len(cands) > 1 {
+		// No token lists repo: the one that reaches it may list it under a
+		// new name its owner gave it.
+		if listed, _ := reaches(cands[0], repo); !listed {
+			if name, err := t.RepoName(ctx, repo); err == nil && name != repo {
+				return t.Do(ctx, name, f)
+			}
+		}
 	}
 	if len(cands) == 0 && t.missRefresh() {
 		t.RefreshAll(ctx)
@@ -238,23 +248,23 @@ func mainOwner(repos []string) string {
 }
 
 // refresh asks GitHub about one token and records the answer, then warns
-// when it expires soon.
-func (t *Tokens) refresh(ctx context.Context, tok domain.GitHubToken) error {
+// when it expires soon. It returns the token as recorded.
+func (t *Tokens) refresh(ctx context.Context, tok domain.GitHubToken) (domain.GitHubToken, error) {
 	secret, err := t.St.GitHubTokenSecret(ctx, tok.ID)
 	if err != nil {
-		return err
+		return tok, err
 	}
 	info, err := t.client(secret).C.TokenInfo(ctx)
 	if github.IsUnauthorized(err) {
 		t.markBroken(ctx, tok.ID, err)
-		return err
+		return tok, err
 	}
 	if err != nil {
-		return err
+		return tok, err
 	}
 	t.record(&tok, info)
 	t.warnExpiry(ctx, &tok)
-	return t.St.UpdateGitHubToken(ctx, tok)
+	return tok, t.St.UpdateGitHubToken(ctx, tok)
 }
 
 // record copies what GitHub said into tok, marking it working.
@@ -294,7 +304,7 @@ func (t *Tokens) RefreshAll(ctx context.Context) {
 		return
 	}
 	for _, tok := range toks {
-		if err := t.refresh(ctx, tok); err != nil && !github.IsUnauthorized(err) {
+		if _, err := t.refresh(ctx, tok); err != nil && !github.IsUnauthorized(err) {
 			t.Log.Warn("github token check", "label", tok.Label, "err", err)
 		}
 	}
@@ -439,6 +449,51 @@ func (t *Tokens) Repos(ctx context.Context) ([]domain.GitHubRepoGroup, error) {
 	return out, nil
 }
 
+// RepoName implements orchestrator.GitHub. It asks with every token that may
+// reach repo until one does: once the lists were read after a rename, none
+// has the old name. In a list from before it, the new name takes the old
+// one's place, so the token that reaches the repository serves both names.
+func (t *Tokens) RepoName(ctx context.Context, repo string) (string, error) {
+	cands, err := t.candidates(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	err = &NoTokenError{Owner: ownerOf(repo)}
+	for _, tok := range cands {
+		var secret, name string
+		if secret, err = t.St.GitHubTokenSecret(ctx, tok.ID); err != nil {
+			continue
+		}
+		if name, err = t.client(secret).RepoName(ctx, repo); err == nil {
+			return name, t.relist(ctx, repo, name)
+		}
+	}
+	return "", err
+}
+
+// relist puts a repository's new name in the place of its old one in the
+// tokens' lists.
+func (t *Tokens) relist(ctx context.Context, old, name string) error {
+	if name == old {
+		return nil
+	}
+	toks, err := t.St.GitHubTokens(ctx)
+	if err != nil {
+		return err
+	}
+	for _, tok := range toks {
+		i := slices.IndexFunc(tok.Repos, func(r string) bool { return strings.EqualFold(r, old) })
+		if i < 0 {
+			continue
+		}
+		tok.Repos[i] = name
+		if err := t.St.UpdateGitHubToken(ctx, tok); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // The orchestrator.GitHub methods, each with the token of its repository.
 
 // DefaultBranch implements orchestrator.GitHub.
@@ -450,12 +505,6 @@ func (t *Tokens) DefaultBranch(ctx context.Context, repo string) (b string, err 
 // CreateIssue implements orchestrator.GitHub.
 func (t *Tokens) CreateIssue(ctx context.Context, repo, title, body string) (n int, err error) {
 	err = t.Do(ctx, repo, func(g *GitHub) (err error) { n, err = g.CreateIssue(ctx, repo, title, body); return })
-	return
-}
-
-// ListIssues implements orchestrator.GitHub.
-func (t *Tokens) ListIssues(ctx context.Context, repo string) (is []orchestrator.Issue, err error) {
-	err = t.Do(ctx, repo, func(g *GitHub) (err error) { is, err = g.ListIssues(ctx, repo); return })
 	return
 }
 
@@ -523,6 +572,24 @@ func (t *Tokens) Pull(ctx context.Context, repo string, number int) (p orchestra
 // FailedLogs implements orchestrator.GitHub.
 func (t *Tokens) FailedLogs(ctx context.Context, repo string, c orchestrator.Check) (s string, err error) {
 	err = t.Do(ctx, repo, func(g *GitHub) (err error) { s, err = g.FailedLogs(ctx, repo, c); return })
+	return
+}
+
+// Workflows implements orchestrator.GitHub.
+func (t *Tokens) Workflows(ctx context.Context, repo string) (ws []orchestrator.Workflow, err error) {
+	err = t.Do(ctx, repo, func(g *GitHub) (err error) { ws, err = g.Workflows(ctx, repo); return })
+	return
+}
+
+// WorkflowRuns implements orchestrator.GitHub.
+func (t *Tokens) WorkflowRuns(ctx context.Context, repo string, workflowID int64, branch, event string, n int) (rs []orchestrator.WorkflowRun, err error) {
+	err = t.Do(ctx, repo, func(g *GitHub) (err error) { rs, err = g.WorkflowRuns(ctx, repo, workflowID, branch, event, n); return })
+	return
+}
+
+// RunJobs implements orchestrator.GitHub.
+func (t *Tokens) RunJobs(ctx context.Context, repo string, runID int64) (js []orchestrator.WorkflowJob, err error) {
+	err = t.Do(ctx, repo, func(g *GitHub) (err error) { js, err = g.RunJobs(ctx, repo, runID); return })
 	return
 }
 

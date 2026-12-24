@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS projects (
 	run_timeout_minutes INTEGER NOT NULL DEFAULT 0,
 	manager_checks INTEGER NOT NULL DEFAULT 1,
 	manager_check_hours INTEGER NOT NULL DEFAULT 24,
+	ci_watch INTEGER NOT NULL DEFAULT 0,
 	created_at TIMESTAMP NOT NULL
 );
 
@@ -44,8 +45,17 @@ CREATE TABLE IF NOT EXISTS tickets (
 	wont_do_closed_issue INTEGER NOT NULL DEFAULT 0,
 	wont_do_closed_pr INTEGER NOT NULL DEFAULT 0,
 	notice_key TEXT NOT NULL DEFAULT '',
+	-- What created the ticket: '' (the user) or 'ci_watch'.
+	origin TEXT NOT NULL DEFAULT '',
+	ci_workflow_id INTEGER NOT NULL DEFAULT 0,
 	-- When the ticket entered Ready; NULL outside Ready.
 	queued_at TIMESTAMP,
+	-- The PR head the current fix started from.
+	fix_head_sha TEXT NOT NULL DEFAULT '',
+	-- The loop guard: runs of loop_stage in a row with the PR head at loop_head.
+	loop_stage TEXT NOT NULL DEFAULT '',
+	loop_head TEXT NOT NULL DEFAULT '',
+	loop_runs INTEGER NOT NULL DEFAULT 0,
 	created_at TIMESTAMP NOT NULL,
 	updated_at TIMESTAMP NOT NULL
 );
@@ -77,6 +87,8 @@ CREATE TABLE IF NOT EXISTS rounds (
 	stage TEXT NOT NULL,
 	tree TEXT NOT NULL,
 	answers TEXT NOT NULL DEFAULT '{}',
+	-- Artifact ids attached to the round, as a JSON array.
+	files TEXT NOT NULL DEFAULT '[]',
 	completed_at TIMESTAMP,
 	created_at TIMESTAMP NOT NULL,
 	PRIMARY KEY (ticket_id, n)
@@ -282,3 +294,32 @@ CREATE TABLE IF NOT EXISTS ticket_draft_links (
 );
 CREATE INDEX IF NOT EXISTS ticket_draft_links_draft ON ticket_draft_links(draft_id);
 CREATE INDEX IF NOT EXISTS ticket_draft_links_ticket ON ticket_draft_links(to_ticket);
+
+-- MCP servers added in Settings (ADR 0017). config holds what Settings
+-- shows; secrets and oauth hold MCP secrets, which no API returns. version
+-- goes up on every edit, not on a token refresh.
+CREATE TABLE IF NOT EXISTS mcp_servers (
+	name TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	config TEXT NOT NULL,
+	secrets TEXT NOT NULL DEFAULT '{}',
+	oauth TEXT NOT NULL DEFAULT '',
+	sign_in_error TEXT NOT NULL DEFAULT '',
+	version INTEGER NOT NULL DEFAULT 1,
+	created_at TIMESTAMP NOT NULL,
+	updated_at TIMESTAMP NOT NULL
+);
+
+-- CI watch's record of one GitHub Actions workflow of a project. watch is
+-- the user's switch for it: NULL follows the default (on for a workflow
+-- with scheduled runs), 0 is off, 1 is on. run_id is the newest failed run
+-- that made a CI-failure ticket, and ticket_id that ticket: no new ticket
+-- while it is open, and after it only for a newer failed run.
+CREATE TABLE IF NOT EXISTS ci_workflows (
+	project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	workflow_id INTEGER NOT NULL,
+	watch INTEGER,
+	run_id INTEGER NOT NULL DEFAULT 0,
+	ticket_id INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (project_id, workflow_id)
+);
