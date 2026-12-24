@@ -1954,9 +1954,28 @@ test.describe('the Manager panel', () => {
     const id = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ra-manager-shown')!)[1].conversationId as number);
     await page.getByRole('button', { name: 'Back to conversations' }).click();
     await page.getByRole('button', { name: 'Close the Manager' }).click();
+    // The screen under it is neither built anew nor scrolled.
+    const heading = page.getByRole('heading', { level: 1 });
+    await heading.evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true));
+    await page.addStyleTag({ content: 'main { min-height: 3000px }' });
+    await page.evaluate(() => scrollTo(0, 150));
     await go(page, `#/p/1/manager/${id}`);
     await expect(panel(page).getByRole('heading', { level: 3 }).first()).toHaveText(title!);
     await expect(page).toHaveURL(/\/t\/101\/log$/);
+    expect(await heading.evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true);
+    expect(await page.evaluate(() => scrollY)).toBe(150);
+  });
+
+  test('a Manager link of another project switches to it', async ({ page }) => {
+    for (const start of ['#/', '#/p/1/backlog', '#/settings/runs']) {
+      await page.goto('/?mock#/p/1/board');
+      await expect(toggle(page)).toBeVisible();
+      await go(page, start);
+      await go(page, '#/p/2/manager');
+      await expect(ask(page)).toBeVisible();
+      await expect(page.locator('.pname')).not.toHaveText('sprintmind');
+      await page.goto('about:blank');
+    }
   });
 
   test('the board comes back to the same place from every screen', async ({ page }) => {

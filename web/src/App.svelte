@@ -29,7 +29,19 @@
     switching = true;
     void (form === 'add' ? switcher?.startAdd() : switcher?.startNew());
   }
-  const route = $derived(router.route);
+  // A Manager link (an old one, or a notification's) opens the panel over the
+  // screen the user was on, which stays as it is and gets its address back.
+  type Screen = Exclude<Route, { name: 'manager' }>;
+  let screen: Screen | undefined;
+  const route = $derived.by((): Screen => {
+    const r = router.route;
+    let next: Screen;
+    if (r.name !== 'manager') next = r;
+    else next = screen && screen.name !== 'home' && (!('projectId' in screen) || screen.projectId === r.projectId) ? screen : { name: 'board', projectId: r.projectId };
+    // The same object for the same address, so nothing on the screen reloads.
+    if (!screen || href(next) !== href(screen)) screen = next;
+    return screen;
+  });
   let lastProject = $state<number | null>(readLast());
 
   function readLast(): number | null {
@@ -46,10 +58,12 @@
   const fallback = $derived(project ?? app.state?.projects[0]);
 
   $effect(() => {
-    if ('projectId' in route) {
-      lastProject = route.projectId;
+    // The address's own route: a Manager link over Settings names a project too.
+    const r = router.route;
+    if ('projectId' in r) {
+      lastProject = r.projectId;
       try {
-        localStorage.setItem(LAST, String(route.projectId));
+        localStorage.setItem(LAST, String(r.projectId));
       } catch {
         // storage unavailable
       }
@@ -96,20 +110,13 @@
     window.scrollTo(0, 0);
   });
 
-  // A Manager link (an old one, or a notification's) opens the panel over the
-  // screen the user was on, and gives the address back to that screen.
-  let under: Route | undefined;
   $effect(() => {
-    // Read once: it is another route after the redirect.
-    const r = route;
-    if (r.name !== 'manager') {
-      under = r;
-      return;
-    }
-    const { projectId } = r;
-    const back = under && (!('projectId' in under) || under.projectId === projectId) ? under : undefined;
-    router.go(back ?? { name: 'board', projectId }, true);
-    untrack(() => managerPanel.show(projectId, r));
+    const link = router.route;
+    if (link.name !== 'manager') return;
+    untrack(() => {
+      router.go(route, true);
+      managerPanel.show(link.projectId, link);
+    });
   });
 
   /** Links that meet the panel: one to a conversation opens there, and any other closes the sheet covering the page. */

@@ -85,11 +85,15 @@
     else await load();
   }
 
+  // The newest change heard since the last load began: its answer may be older.
+  let heard: Partial<Conversation> | undefined;
+
   async function load() {
     if (id === undefined) return;
+    heard = undefined;
     try {
       const d = await api.conversation(id);
-      conv = d.conversation;
+      conv = Object.assign(d.conversation, heard);
       drafts = d.drafts ?? [];
       const last = d.events.at(-1)?.id ?? 0;
       events = d.events.concat(events.filter((x) => x.id > last));
@@ -130,6 +134,7 @@
       }
       if (ev.type === 'conversation') {
         // No data: it was deleted, and the outbox takes it off the panel.
+        if (ev.data) heard = ev.data;
         if (ev.data && conv) Object.assign(conv, ev.data);
         return;
       }
