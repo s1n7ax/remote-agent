@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { api, subscribe } from '../lib/api';
-  import { app } from '../lib/app.svelte';
   import { clock, duration, errorText, workingMs } from '../lib/format';
+  import { editText, placeOf, type Target } from '../lib/outbox';
+  import { outbox } from '../lib/outbox.svelte';
   import type { Run, RunEvent } from '../lib/types';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
+  import UnsentMessage from './UnsentMessage.svelte';
 
-  let { ticketId, runs }: { ticketId: number; runs: Run[] } = $props();
+  let { projectId, ticketId, runs }: { projectId: number; ticketId: number; runs: Run[] } = $props();
 
   const ordered = $derived([...runs].sort((a, b) => b.id - a.id));
   const live = $derived(ordered.find((r) => ['queued', 'running', 'paused'].includes(r.status)));
@@ -34,9 +36,25 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let message = $state('');
-  let sending = $state(false);
   let box = $state<HTMLElement>();
   let stick = true;
+
+  const to = $derived<Target>({ kind: 'run', ticketId, runId: runId ?? 0 });
+  const place = $derived(placeOf(to));
+  const unsent = $derived(outbox.at(place, events));
+  $effect(() => outbox.show(place));
+  $effect(() => outbox.settle(place, events));
+  $effect(() => {
+    void unsent;
+    void tick().then(scrollEnd);
+  });
+  // A notice about a message that was not sent opens its run.
+  $effect(() => {
+    const open = outbox.openRun;
+    if (open === null || !ordered.some((r) => r.id === open)) return;
+    selected = open;
+    outbox.openRun = null;
+  });
 
   const PAGE = 500;
   const TAIL = 300;
@@ -100,19 +118,18 @@
     if (box) stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   }
 
-  async function send(e: SubmitEvent) {
+  function send(e: SubmitEvent) {
     e.preventDefault();
     const text = message.trim();
     if (!text) return;
-    sending = true;
-    const ok = await app.attempt(async () => {
-      await api.message(ticketId, text);
-      return true;
-    });
-    sending = false;
-    if (!ok) return;
     message = '';
     stick = true;
+    outbox.send(projectId, to, text);
+  }
+
+  function editUnsent(text: string) {
+    // One line: the box would drop a line break.
+    message = editText(text, message, ' ');
   }
 
   function firstLine(s: string) {
@@ -129,7 +146,7 @@
         {#each ordered as r (r.id)}
           {@const ms = worked.get(r.id)}
           <button class={{ on: r.id === runId }} type="button" role="tab" aria-selected={r.id === runId} onclick={() => (selected = r.id)}>
-            {r.stage}<span class="muted"> · {r.status}{#if ms !== undefined} · {duration(ms)}{/if}</span>
+            {r.stage}<span class="muted"> · {r.status}{#if ms !== undefined} · {duration(ms)}{/if}</span>{#if outbox.failedAt(placeOf({ kind: 'run', ticketId, runId: r.id }))}<span class="unsent"> · not sent</span>{/if}
           </button>
         {/each}
       </div>
@@ -163,6 +180,9 @@
       {:else}
         {#if !loading}<p class="ev system">Nothing logged yet.</p>{:else}<p class="ev system">Loading the log…</p>{/if}
       {/each}
+      {#each unsent as m (m.key)}
+        <UnsentMessage {m} onedit={live?.id === runId && !m.ended ? editUnsent : undefined} />
+      {/each}
       {#if run.status === 'running'}<div class="working" aria-label="Agent is working"><span></span><span></span><span></span></div>{/if}
     </div>
   {/if}
@@ -170,7 +190,7 @@
   {#if live && live.id === runId}
     <form class="send" onsubmit={send}>
       <input type="text" bind:value={message} placeholder="Message the agent" aria-label="Message the agent" enterkeyhint="send" />
-      <button class="btn primary" type="submit" disabled={sending || !message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
+      <button class="btn primary" type="submit" disabled={!message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
     </form>
   {/if}
 </div>
@@ -211,6 +231,10 @@
   }
   .runs button.on {
     border-color: var(--ink);
+  }
+  .unsent {
+    color: var(--bad);
+    font-weight: 600;
   }
   .log {
     display: grid;

@@ -867,6 +867,224 @@ test('a Manager draft is created with Create or Create & start', async ({ page, 
   expect((await ticket(request, startedId)).status).not.toBe('backlog');
 });
 
+test.describe('messages show as sent at once', () => {
+  const bubble = (page: Page, text: string) => page.locator('.user, .unsent').filter({ hasText: text });
+  const box = (page: Page) => page.getByRole('textbox', { name: 'Message the Manager' });
+  const idle = (page: Page) => expect(page.getByLabel('The Manager is answering')).toHaveCount(0, { timeout: 30_000 });
+  const CLOCK = /\d\d?:\d\d/;
+
+  async function demo(request: APIRequestContext) {
+    const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+    const known = projects.find((p) => p.repo === 'e2e/demo');
+    return known ?? ((await (await request.post('/api/projects', { headers, data: { repo: 'e2e/demo' } })).json()) as { id: number });
+  }
+
+  async function conversation(request: APIRequestContext, projectId: number, text: string) {
+    return (await (await request.post(`/api/projects/${projectId}/manager`, { headers, data: { text } })).json()) as { id: number };
+  }
+
+  /** The texts of the user's messages the server has in a conversation. */
+  async function logged(request: APIRequestContext, id: number) {
+    const { events } = (await (await request.get(`/api/manager/${id}`, { headers })).json()) as { events: { kind: string; text: string }[] };
+    return events.filter((e) => e.kind === 'user').map((e) => e.text);
+  }
+
+  async function conversations(request: APIRequestContext, projectId: number, title: string) {
+    const v = (await (await request.get(`/api/projects/${projectId}/manager`, { headers })).json()) as { conversations: { id: number; title: string }[] };
+    return v.conversations.filter((c) => c.title === title);
+  }
+
+  /** Holds the requests to a URL back until the returned function is called. */
+  async function hold(page: Page, url: RegExp) {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(url, async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.fallback();
+    });
+    return release;
+  }
+
+  test.beforeEach(async ({ page, request }) => {
+    const project = await demo(request);
+    await page.goto(`/#/login?token=${token}`);
+    await page.goto(`/#/p/${project.id}/manager`);
+    await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
+  });
+
+  test('a new conversation opens at once and keeps its screen when it gets its address', async ({ page, request }) => {
+    const project = await demo(request);
+    const release = await hold(page, /\/api\/projects\/\d+\/manager$/);
+    await page.goto(`/#/p/${project.id}/manager`);
+    await page.getByRole('textbox', { name: 'Ask the Manager' }).fill('Opens at once');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(page).toHaveURL(/\/manager\/new-[0-9a-f]+$/);
+    await expect(bubble(page, 'Opens at once')).toContainText('Sending…');
+    await box(page).fill('typed meanwhile');
+    await box(page).evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true));
+
+    release();
+    await expect(page).toHaveURL(/\/manager\/\d+$/);
+    await expect(bubble(page, 'Opens at once')).toHaveCount(1);
+    await expect(bubble(page, 'Opens at once')).toContainText(CLOCK);
+    await expect(box(page)).toHaveValue('typed meanwhile');
+    expect(await box(page).evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true); // not remounted
+    expect(await conversations(request, project.id, 'Opens at once')).toHaveLength(1);
+    await page.goBack();
+    await expect(page.getByRole('textbox', { name: 'Ask the Manager' })).toBeVisible();
+  });
+
+  test('follow-ups leave the box at once and arrive in order', async ({ page, request }) => {
+    const project = await demo(request);
+    const conv = await conversation(request, project.id, 'Order please');
+    await page.goto(`/#/p/${project.id}/manager/${conv.id}`);
+    await idle(page);
+    const release = await hold(page, /\/messages$/);
+    for (const text of ['first one', 'second one']) {
+      await box(page).fill(text);
+      await page.getByRole('button', { name: 'Send' }).click();
+      await expect(box(page)).toHaveValue('');
+      await expect(bubble(page, text)).toContainText('Sending…');
+    }
+    release();
+    for (const text of ['first one', 'second one']) {
+      await expect(bubble(page, text)).toContainText(CLOCK);
+      await expect(bubble(page, text)).toHaveCount(1);
+    }
+    expect(await logged(request, conv.id)).toEqual(['Order please', 'first one', 'second one']);
+  });
+
+  test('a failed message says why, survives a reload, and is sent once by Retry', async ({ page, request }) => {
+    const project = await demo(request);
+    const conv = await conversation(request, project.id, 'Fail please');
+    await page.goto(`/#/p/${project.id}/manager/${conv.id}`);
+    await idle(page);
+
+    // The server gets the message, but its answer is lost.
+    let posts = 0;
+    await page.route(/\/api\/events$/, (route) => route.abort()); // no live log either
+    await page.reload();
+    await idle(page);
+    await page.route(/\/messages$/, async (route) => {
+      posts++;
+      await route.fetch();
+      await route.abort();
+    });
+    await box(page).fill('answer lost');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const lost = bubble(page, 'answer lost');
+    await expect(lost.getByRole('alert')).toContainText('Could not reach the server');
+    await expect(lost.getByRole('button')).toHaveText(['Retry', 'Edit', 'Delete']);
+    await page.unroute(/\/messages$/);
+    await lost.getByRole('button', { name: 'Retry' }).click();
+    await expect(lost).toContainText(CLOCK);
+    await expect(lost).toHaveCount(1);
+    expect(await logged(request, conv.id)).toEqual(['Fail please', 'answer lost']);
+    expect(posts).toBe(1);
+    await page.unroute(/\/api\/events$/);
+
+    // The server refuses the next one; the one after it is still sent.
+    await page.reload();
+    await idle(page);
+    await page.route(/\/messages$/, async (route) => {
+      if (route.request().postDataJSON().text !== 'refused') return route.fallback();
+      await route.fulfill({ status: 503, json: { error: 'the app is about to restart' } });
+    });
+    for (const text of ['refused', 'goes through']) {
+      await box(page).fill(text);
+      await page.getByRole('button', { name: 'Send' }).click();
+    }
+    const refused = bubble(page, 'refused');
+    await expect(refused.getByRole('alert')).toHaveText('Not sent: the app is about to restart');
+    await expect(bubble(page, 'goes through')).toContainText(CLOCK);
+    posts = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/messages')) posts++;
+    });
+    await page.reload();
+    await expect(refused.getByRole('alert')).toHaveText('Not sent: the app is about to restart');
+    await idle(page);
+    expect(posts).toBe(0); // never on its own
+
+    // The list marks the conversation; Edit and Delete take the bubble away.
+    await page.goto(`/#/p/${project.id}/manager`);
+    const row = page.locator('.conv').filter({ hasText: 'Fail please' });
+    await expect(row).toContainText('Message not sent');
+    await row.getByRole('link').click();
+    await box(page).fill('already typed');
+    await refused.getByRole('button', { name: 'Edit' }).click();
+    await expect(refused).toHaveCount(0);
+    await expect(box(page)).toHaveValue('refused\n\nalready typed');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(bubble(page, 'already typed')).toContainText(CLOCK);
+    await box(page).fill('refused');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const again = page.locator('.unsent.failed');
+    await again.getByRole('button', { name: 'Delete' }).click();
+    await expect(again).toHaveCount(0);
+  });
+
+  test('a message that fails while another screen is open gives a notice that opens it', async ({ page, request }) => {
+    const project = await demo(request);
+    let fail = () => {};
+    const held = new Promise<void>((r) => (fail = r));
+    await page.route(/\/api\/projects\/\d+\/manager$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await held;
+      await route.fulfill({ status: 500, json: { error: 'start fake: no such program' } });
+    });
+    await page.goto(`/#/p/${project.id}/manager`);
+    await page.getByRole('textbox', { name: 'Ask the Manager' }).fill('Fails elsewhere');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(bubble(page, 'Fails elsewhere')).toContainText('Sending…');
+    await page.goto(`/#/p/${project.id}/board`);
+    await expect(page).toHaveURL(/\/board$/);
+    fail();
+    await expect(page.locator('.toast')).toContainText('Message not sent: start fake: no such program');
+    await page.locator('.toast').getByRole('button', { name: 'Open' }).click();
+    const failed = bubble(page, 'Fails elsewhere');
+    await expect(failed.getByRole('alert')).toBeVisible();
+    await page.goto(`/#/p/${project.id}/manager`);
+    await expect(page.locator('.conv').filter({ hasText: 'Fails elsewhere' })).toContainText('Message not sent');
+
+    // Retry, also after a reload, opens the conversation.
+    await page.unroute(/\/api\/projects\/\d+\/manager$/);
+    await page.locator('.conv').filter({ hasText: 'Fails elsewhere' }).getByRole('link').click();
+    await page.reload();
+    await failed.getByRole('button', { name: 'Retry' }).click();
+    await expect(page).toHaveURL(/\/manager\/\d+$/);
+    await expect(failed).toContainText(CLOCK);
+    await expect(failed).toHaveCount(1);
+  });
+
+  test('in the Log tab a message shows at once, and one to an ended run cannot be retried', async ({ page, request }) => {
+    const project = await demo(request);
+    const made = (await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea: 'Talk to the agent', start: true } })).json()) as { id: number };
+    const detail = async () => (await (await request.get(`/api/tickets/${made.id}`, { headers })).json()) as { runs: { id: number; status: string }[] | null };
+    await expect.poll(async () => (await detail()).runs?.[0]?.status, { timeout: 30_000 }).toBe('succeeded');
+    // The page still believes the run is going, as in the moment before it hears.
+    await page.route(new RegExp(`/api/tickets/${made.id}$`), async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+      json.runs[0].status = 'running';
+      await route.fulfill({ response: res, json });
+    });
+    const release = await hold(page, /\/message$/);
+    await page.goto(`/#/p/${project.id}/t/${made.id}/log`);
+    const field = page.getByRole('textbox', { name: 'Message the agent' });
+    await field.fill('too late');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(field).toHaveValue('');
+    const late = bubble(page, 'too late');
+    await expect(late).toContainText('Sending…');
+    release();
+    await expect(late.getByRole('alert')).toContainText('this run has ended');
+    await expect(late.getByRole('button')).toHaveText(['Copy', 'Delete']);
+    await late.getByRole('button', { name: 'Delete' }).click();
+    await expect(late).toHaveCount(0);
+  });
+});
+
 test('selected text is read aloud with Alt+O or the tap control', async ({ page, request }) => {
   // The browser's speech is faked: it records what is spoken and finishes on demand.
   await page.addInitScript(() => {

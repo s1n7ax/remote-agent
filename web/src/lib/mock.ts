@@ -18,6 +18,7 @@ import type {
   BenchmarkResult,
   ChangeRequest,
   EventKind,
+  MessageData,
   NewProjectResult,
   NotifyEvent,
   PreviewInfo,
@@ -1166,8 +1167,8 @@ on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/rewind', (m) => {
 });
 on('POST', '/api/tickets/(\\d+)/message', (m, b) => {
   const run = activeRun(+m[1]);
-  if (!run) throw new ApiError(409, 'no active run');
-  const e = ev(run.id, 'user', b.text, 0);
+  if (!run || run.id !== b.runId) throw new ApiError(409, 'this run has ended, so no agent is there to read the message', undefined, 'run_ended');
+  const e: RunEvent = { ...ev(run.id, 'user', b.text, 0), data: { key: b.key } };
   runEvents.get(run.id)?.push(e);
   emit({ type: 'run_event', projectId: 1, ticketId: +m[1], data: e });
   return { sent: true };
@@ -1615,12 +1616,12 @@ const lastMessageAt = (c: Conversation) => convEvents[c.id]?.filter((e) => e.kin
 on('GET', '/api/projects/(\\d+)/manager', (m) => ({
   conversations: conversations
     .filter((c) => c.projectId === +m[1])
-    .map((c) => ({ ...c, lastMessageAt: lastMessageAt(c) }))
+    .map((c) => ({ ...c, lastMessageAt: lastMessageAt(c), key: (convEvents[c.id]?.find((e) => e.kind === 'user')?.data as MessageData | undefined)?.conversation }))
     .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)),
   checks: { on: find(projects, (p) => p.id === +m[1], 'project').managerChecks, hours: find(projects, (p) => p.id === +m[1], 'project').managerCheckHours, nextAt: new Date(Date.now() + 6 * 3600e3).toISOString() },
 }));
-function mockReply(c: Conversation, text: string) {
-  const user: RunEvent = { id: ++eventId, runId: 990, kind: 'user', text, createdAt: new Date().toISOString() };
+function mockReply(c: Conversation, text: string, data: MessageData) {
+  const user: RunEvent = { id: ++eventId, runId: 990, kind: 'user', text, data, createdAt: new Date().toISOString() };
   (convEvents[c.id] ??= []).push(user);
   c.status = 'working';
   c.answering = true;
@@ -1649,7 +1650,7 @@ on('POST', '/api/projects/(\\d+)/manager', (m, b) => {
     answering: false,
   };
   conversations.push(c);
-  mockReply(c, b.text);
+  mockReply(c, b.text, { key: b.key, conversation: b.conversationKey });
   return c;
 });
 on('GET', '/api/manager/(\\d+)', (m) => ({
@@ -1707,7 +1708,7 @@ on('POST', '/api/projects/(\\d+)/manager/delete', (m, b) => {
   return { deleted: gone.length };
 });
 on('POST', '/api/manager/(\\d+)/messages', (m, b) => {
-  mockReply(find(conversations, (c) => c.id === +m[1], 'conversation'), b.text);
+  mockReply(find(conversations, (c) => c.id === +m[1], 'conversation'), b.text, { key: b.key });
   return { sent: true };
 });
 on('POST', '/api/manager/(\\d+)/stop', () => ({ stopped: true }));

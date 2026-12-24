@@ -28,6 +28,14 @@ describe('project pages', () => {
   });
 });
 
+describe('Manager links', () => {
+  it('opens a conversation by its id, or by its key before it has one', () => {
+    expect(parse('#/p/1/manager/12')).toEqual({ name: 'manager', projectId: 1, conversationId: 12 });
+    expect(parse('#/p/1/manager/new-0a1f')).toEqual({ name: 'manager', projectId: 1, conversationKey: '0a1f' });
+    for (const h of ['#/p/1/manager', '#/p/1/manager/12', '#/p/1/manager/new-0a1f']) expect(href(parse(h))).toBe(h);
+  });
+});
+
 describe('skills links', () => {
   it('opens the list, a skill and a file of a skill in Settings, from new and old links', () => {
     for (const base of ['#/settings/skills', '#/skills']) {

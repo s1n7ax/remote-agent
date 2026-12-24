@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { clock, errorText } from '../lib/format';
   import { chatItems, type ChatItem } from '../lib/manager';
   import { linkTickets } from '../lib/markdown';
+  import { editText, placeOf, type Choice, type Target } from '../lib/outbox';
+  import { outbox } from '../lib/outbox.svelte';
   import { href, router } from '../lib/router.svelte';
   import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
   import ModelPicker from './ModelPicker.svelte';
@@ -13,18 +15,37 @@
   import DraftCard from './DraftCard.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
+  import UnsentMessage from './UnsentMessage.svelte';
 
-  let { project, id }: { project: Project; id: number } = $props();
+  // Opened by its id, or by its key while the server has not created it yet;
+  // the id then takes the key's place without this screen being remounted.
+  let { project, id: givenId, conversationKey }: { project: Project; id?: number; conversationKey?: string } = $props();
+  const id = $derived(givenId ?? (conversationKey === undefined ? undefined : outbox.created[conversationKey]));
 
   let conv = $state<Conversation | null>(null);
   let events = $state<RunEvent[]>([]);
   let drafts = $state<TicketDraft[]>([]);
   let error = $state<string | null>(null);
   let message = $state('');
-  let sending = $state(false);
   let stick = true;
   let deleting = $state(false);
   let box = $state<HTMLTextAreaElement>();
+
+  // What a conversation not created yet is opened with: as picked on the
+  // Manager screen, kept when its first message is edited or deleted.
+  let choice = $state.raw<Choice>(untrack(() => ({ agent: project.agent, model: project.model, effort: project.effort })));
+  const to = $derived<Target>(id !== undefined ? { kind: 'conversation', id } : { kind: 'new', conversationKey: conversationKey ?? '', ...choice });
+  const place = $derived(placeOf(to));
+  const unsent = $derived(outbox.at(place, events));
+  const first = untrack(() => unsent[0]?.to);
+  if (first?.kind === 'new') choice = { agent: first.agent, model: first.model, effort: first.effort };
+
+  $effect(() => outbox.show(place));
+  $effect(() => outbox.settle(place, events));
+  $effect(() => {
+    void unsent;
+    void tick().then(scrollEnd);
+  });
 
   // The message box grows with its text (up to its CSS max-height, then it
   // scrolls) and shrinks back when the text is sent or deleted.
@@ -34,6 +55,11 @@
     box.style.height = 'auto';
     box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
   });
+
+  // The messages and the text box also show before the server has answered:
+  // for a conversation not created yet, and for one with unsent messages.
+  const byKey = untrack(() => conversationKey !== undefined);
+  const opening = $derived(byKey || unsent.length > 0);
 
   const answering = $derived(conv?.status === 'working');
 
@@ -51,12 +77,15 @@
   }
 
   async function createDraft(d: TicketDraft, start: boolean) {
-    const res = await app.attempt(() => api.createFromDraft(id, d.id, start), start ? 'Ticket created and started' : 'Ticket created in backlog');
+    if (id === undefined) return;
+    const cid = id;
+    const res = await app.attempt(() => api.createFromDraft(cid, d.id, start), start ? 'Ticket created and started' : 'Ticket created in backlog');
     if (res) putDraft(res);
     else await load();
   }
 
   async function load() {
+    if (id === undefined) return;
     try {
       const d = await api.conversation(id);
       conv = d.conversation;
@@ -71,10 +100,26 @@
     }
   }
 
+  $effect(() => {
+    if (id !== undefined) untrack(() => void load());
+  });
+
+  /** The address of a conversation not created yet, with none of its messages here: it exists by now, or never will. */
+  async function findByKey(key: string) {
+    const v = await app.attempt(() => api.manager(project.id));
+    const c = v?.conversations?.find((x) => x.key === key);
+    if (c) outbox.adopt(key, c.id);
+    else leave();
+  }
+
+  function leave() {
+    router.go({ name: 'manager', projectId: project.id }, true);
+  }
+
   onMount(() => {
-    load();
+    if (id === undefined && conversationKey !== undefined && !unsent.length) void findByKey(conversationKey);
     return subscribe(async (ev) => {
-      if (ev.ticketId !== id) return;
+      if (id === undefined || ev.ticketId !== id) return;
       if (ev.type === 'draft') {
         putDraft(ev.data);
         await tick();
@@ -83,7 +128,7 @@
       }
       if (ev.type === 'conversation') {
         if (!ev.data) {
-          router.go({ name: 'manager', projectId: project.id }, true);
+          leave();
           return;
         }
         if (conv) Object.assign(conv, ev.data);
@@ -104,27 +149,31 @@
     stick = document.body.scrollHeight - window.scrollY - window.innerHeight < 80;
   }
 
-  async function send(e: SubmitEvent) {
+  function send(e: SubmitEvent) {
     e.preventDefault();
     const text = message.trim();
-    if (!text || sending) return;
-    sending = true;
-    const ok = await app.attempt(async () => {
-      await api.askManager(id, text);
-      return true;
-    });
-    sending = false;
-    if (!ok) return;
+    if (!text) return;
     message = '';
     stick = true;
+    outbox.send(project.id, to, text);
   }
 
-  async function stop() {
-    await app.attempt(() => api.stopManager(id));
+  function editUnsent(text: string) {
+    message = editText(text, message);
+    box?.focus();
   }
 
-  async function setAgent(v: { agent: Conversation['agent']; model: string; effort: string }) {
-    const res = await app.attempt(() => api.patchConversation(id, v));
+  /** A conversation that never got a message is not one: back to the list. */
+  function deletedUnsent() {
+    if (id === undefined && !unsent.length) leave();
+  }
+
+  async function stop(cid: number) {
+    await app.attempt(() => api.stopManager(cid));
+  }
+
+  async function setAgent(cid: number, v: Choice) {
+    const res = await app.attempt(() => api.patchConversation(cid, v));
     if (res && conv) Object.assign(conv, { agent: res.agent, model: res.model, effort: res.effort });
   }
 
@@ -139,21 +188,25 @@
 <div class="page chat">
   <div class="row head">
     <a class="btn ghost small" href={href({ name: 'manager', projectId: project.id })} aria-label="Back to conversations"><Icon name="back" size={18} /></a>
-    <h1 class="grow">{conv?.title ?? 'Conversation'}</h1>
+    <h1 class="grow">{conv?.title ?? (unsent.length ? firstLine(unsent[0].text) : 'Conversation')}</h1>
     <button class="btn ghost small" type="button" disabled={!conv} onclick={() => (deleting = true)} aria-label="Delete conversation"><Icon name="trash" size={18} /></button>
   </div>
-  {#if conv}
+  {#if conv && id !== undefined}
+    {@const cid = id}
     <details class="pickers">
       <summary class="muted small">{app.agent(conv.agent)?.label ?? conv.agent} · {app.modelLabel(conv.agent, conv.model)} · {conv.effort}</summary>
-      <ModelPicker agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={setAgent} />
+      <ModelPicker agent={conv.agent} model={conv.model} effort={conv.effort} disabled={answering} onchange={(v) => setAgent(cid, v)} />
     </details>
+  {:else if id === undefined}
+    <p class="muted small">{app.agent(choice.agent)?.label ?? choice.agent} · {app.modelLabel(choice.agent, choice.model)} · {choice.effort}</p>
   {/if}
 
   {#if error}
     <div class="empty"><p>Could not load the conversation: {error}</p></div>
-  {:else if !conv}
+  {:else if !conv && !opening}
     <p class="muted">Loading…</p>
-  {:else}
+  {/if}
+  {#if conv || opening}
     <div class="msgs" aria-live="polite">
       {#each items as it (itemKey(it))}
         {#if it.kind === 'draft'}
@@ -174,7 +227,10 @@
           <p class="system">{it.ev.text}</p>
         {/if}
       {:else}
-        <p class="system">No messages yet.</p>
+        {#if !unsent.length}<p class="system">No messages yet.</p>{/if}
+      {/each}
+      {#each unsent as m (m.key)}
+        <UnsentMessage {m} onedit={editUnsent} ondelete={deletedUnsent} />
       {/each}
       {#if answering}<div class="working" aria-label="The Manager is answering"><span></span><span></span><span></span></div>{/if}
     </div>
@@ -191,10 +247,11 @@
           e.preventDefault();
           (e.currentTarget.form as HTMLFormElement).requestSubmit();
         }}></textarea>
-      {#if answering}
-        <button class="btn" type="button" onclick={stop} aria-label="Stop"><Icon name="stop" size={18} /></button>
+      {#if answering && id !== undefined}
+        {@const cid = id}
+        <button class="btn" type="button" onclick={() => stop(cid)} aria-label="Stop"><Icon name="stop" size={18} /></button>
       {/if}
-      <button class="btn primary" type="submit" disabled={sending || !message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
+      <button class="btn primary" type="submit" disabled={!message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
     </form>
   {/if}
 </div>
@@ -204,7 +261,7 @@
     bind:open={deleting}
     projectId={project.id}
     conversations={[conv]}
-    ondeleted={() => router.go({ name: 'manager', projectId: project.id }, true)} />
+    ondeleted={leave} />
 {/if}
 
 <style>

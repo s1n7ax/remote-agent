@@ -9,7 +9,8 @@ export type Route =
   /** An empty tab means the ticket's default tab (see defaultTab), picked once the ticket has loaded. */
   | { name: 'ticket'; projectId: number; ticketId: number; tab: string }
   | { name: 'schedules'; projectId: number }
-  | { name: 'manager'; projectId: number; conversationId?: number }
+  /** conversationKey names a conversation the server has not created yet (see the outbox). */
+  | { name: 'manager'; projectId: number; conversationId?: number; conversationKey?: string }
   /**
    * No tab means the first one (Accounts). skill and file belong to the Skills tab: skill names a skill, or
    * AGENTS.md, Subagents or Commands as ~instructions, ~agents, ~commands (no skill name starts with ~).
@@ -26,7 +27,11 @@ export function parse(hash: string): Route {
     if (c === 't' && d && /^\d+$/.test(d)) return { name: 'ticket', projectId, ticketId: +d, tab: e ?? '' };
     if (c === 'backlog') return { name: 'backlog', projectId };
     if (c === 'schedules') return { name: 'schedules', projectId };
-    if (c === 'manager') return { name: 'manager', projectId, conversationId: d && /^\d+$/.test(d) ? +d : undefined };
+    if (c === 'manager') {
+      const key = /^new-([0-9a-f]+)$/.exec(d ?? '')?.[1];
+      if (key) return { name: 'manager', projectId, conversationKey: key };
+      return { name: 'manager', projectId, conversationId: d && /^\d+$/.test(d) ? +d : undefined };
+    }
     // Any other page, such as the GitHub tab of older versions, is the board.
     return { name: 'board', projectId };
   }
@@ -54,6 +59,7 @@ export function href(r: Route): string {
     case 'schedules':
       return `#/p/${r.projectId}/schedules`;
     case 'manager':
+      if (r.conversationKey) return `#/p/${r.projectId}/manager/new-${r.conversationKey}`;
       return r.conversationId ? `#/p/${r.projectId}/manager/${r.conversationId}` : `#/p/${r.projectId}/manager`;
     case 'settings':
       return ['#/settings', r.tab, r.skill && encodeURIComponent(r.skill), r.file?.split('/').map(encodeURIComponent).join('/')].filter(Boolean).join('/');
