@@ -71,6 +71,14 @@ _Avoid_: blocked (a dependency blocks), attention needed, unread
 The note a ticket or job in Ready shows while its run has not started: the first thing stopping it (a restart, a dependency, a free run slot, the browser), with how long it has waited since it was queued.
 _Avoid_: hold note, blocker, queue status
 
+**Planned wait**:
+A pause between two runs of the same stage that the agent asked for, because of an outside limit or a task too big for one run; the app continues the ticket or job by itself at the time the agent gave, in a new conversation.
+_Avoid_: pause (a run the user paused), usage-limit wait (an account's quota), sleep, snooze, schedule
+
+**Handover note**:
+What an agent writes for the next run when it asks for a planned wait: what is done, what is left, how to continue and what it learned.
+_Avoid_: summary (every run's closing words), checkpoint, progress file
+
 **Dependency**:
 A link saying one ticket may not run any stage until another ticket of the same project is done (its PR merged); "B depends on A", "A blocks B".
 _Avoid_: blocker, prerequisite, parent
