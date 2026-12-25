@@ -391,6 +391,7 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 			switch {
 			case t.Status == domain.StatusBacklog && t.StartAt != nil && !t.StartAt.After(now):
 				t.StartAt = nil
+				t.NoProgressRuns = 0
 				queueStart(t)
 				if t.Status == domain.StatusReady {
 					t.StatusNote = "started on schedule"

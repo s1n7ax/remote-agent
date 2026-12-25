@@ -361,6 +361,31 @@ func TestNoProgressFails(t *testing.T) {
 	}
 }
 
+// A start on schedule counts as Start: the no-progress count starts again.
+func TestScheduledStartResetsTheCount(t *testing.T) {
+	h := newHarness(t, withoutRun())
+	at := h.clock.Now().Add(-time.Minute)
+	tk := h.newTicket(domain.Ticket{Status: domain.StatusBacklog, Stage: domain.StageBuild})
+	run, err := h.st.CreateRun(h.ctx, domain.Run{TicketID: tk.ID, Stage: domain.StageBuild, Agent: domain.AgentFake, Status: domain.RunStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := h.songs(300, 0)
+	w.TicketID, w.RunID, w.Stage = tk.ID, run.ID, domain.StageBuild
+	if w, err = h.st.AddPlannedWait(h.ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.o.mutate(h.ctx, tk.ID, func(t *domain.Ticket) { t.PlannedWait, t.NoProgressRuns, t.StartAt = &w, 2, &at }); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.o.releaseTimers(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.ticket(tk.ID); got.Status != domain.StatusReady || got.NoProgressRuns != 0 || got.PlannedWait == nil {
+		t.Fatalf("started = %s, %d runs without progress, note %v", got.Status, got.NoProgressRuns, got.PlannedWait)
+	}
+}
+
 // 300, 300, 300, 301 keeps waiting, and Continue now also starts the count
 // again.
 func TestProgressResetsTheCount(t *testing.T) {

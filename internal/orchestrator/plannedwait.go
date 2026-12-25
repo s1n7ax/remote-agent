@@ -24,6 +24,9 @@ const maxPlannedWait = 31 * 24 * time.Hour
 // wait without a higher done number before the ticket fails.
 const maxNoProgressRuns = 3
 
+// errPlanned refuses what a run may not do after continue_later.
+var errPlanned = invalid("this run already asked for a planned wait with continue_later; call stage_done and end your turn, and the next run goes on")
+
 // checkPlannedWait trims what an agent gave continue_later and returns an
 // ErrInvalid error saying what the agent must change.
 func checkPlannedWait(in *domain.PlannedWait, now time.Time) error {
@@ -67,7 +70,7 @@ func (o *Orchestrator) ToolContinueLater(ctx context.Context, runID int64, w dom
 	ar.mu.Lock()
 	switch {
 	case ar.planned != nil:
-		err = invalid("this run already asked for a planned wait; call stage_done and end your turn")
+		err = errPlanned
 	case ar.questions:
 		err = invalid("this run already posted a question round; the user's answers start the next run")
 	case ar.missingOutcome() == "":
@@ -99,10 +102,10 @@ func (o *Orchestrator) plannedText(w domain.PlannedWait) string {
 func (ar *activeRun) refusePlanned() error {
 	ar.mu.Lock()
 	defer ar.mu.Unlock()
-	if ar.planned == nil {
-		return nil
+	if ar.planned != nil {
+		return errPlanned
 	}
-	return invalid("this run already asked for a planned wait with continue_later; call stage_done and end your turn, and the next run goes on")
+	return nil
 }
 
 // startPlannedWait moves a ticket whose run ended in planned wait w to

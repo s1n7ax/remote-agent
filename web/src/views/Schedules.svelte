@@ -112,7 +112,7 @@
           {#if s.enabled && s.nextRunAt} · next {relative(s.nextRunAt)}{/if}
           {#if s.lastRunAt} · last {clock(s.lastRunAt)}{/if}
         </p>
-        {#if s.heldBy}
+        {#if s.enabled && s.heldBy}
           <p class="small">
             Skipped until <a href={href({ name: 'ticket', projectId: project.id, ticketId: s.heldBy.ticketId, tab: 'log' })}>{s.heldBy.title}</a> ends: this earlier job
             is spread over several runs and is not finished.

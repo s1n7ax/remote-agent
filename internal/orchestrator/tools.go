@@ -221,7 +221,7 @@ func (o *Orchestrator) ToolNothingToFix(ctx context.Context, runID int64, reason
 	case ar.pushed:
 		err = invalid("this run already pushed; a pushed fix goes to CI by itself")
 	case ar.planned != nil:
-		err = invalid("this run already asked for a planned wait with continue_later; call stage_done and end your turn")
+		err = errPlanned
 	case ar.questions:
 		err = invalid("this run already posted a question round; the user's answer decides what happens next")
 	default:
