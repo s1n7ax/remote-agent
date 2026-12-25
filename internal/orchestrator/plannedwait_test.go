@@ -101,6 +101,28 @@ func TestPlannedWaitContinuesInANewConversation(t *testing.T) {
 	}
 }
 
+// A Pi run is spread the same way, and a verify in a planned wait leaves the
+// browser to the next verify.
+func TestPlannedWaitOnPiFreesTheBrowser(t *testing.T) {
+	h := newHarness(t)
+	a := h.newTicket(domain.Ticket{Title: "A", Stage: domain.StageVerify, Agent: domain.AgentPi})
+	r := h.nextRun()
+	b := h.newTicket(domain.Ticket{Title: "B", Stage: domain.StageVerify})
+	h.noRun(50 * time.Millisecond)
+	h.plan(r, h.songs(300, 20*time.Hour))
+	h.inPlannedWait(a.ID)
+	rb := h.nextRun()
+	if rb.Info.TicketID != b.ID {
+		t.Fatalf("run for ticket %d, want B's verify", rb.Info.TicketID)
+	}
+	rb.Sess.Finish(agent.Event{Err: errors.New("done with the browser")})
+	h.waitState(b.ID, domain.StatusFailed, domain.StageVerify)
+	h.clock.Advance(21 * time.Hour)
+	if r := h.nextRun(); r.Info.TicketID != a.ID || !strings.Contains(r.Spec.Prompt, "## Handover") {
+		t.Fatalf("ticket %d continued without its note:\n%s", r.Info.TicketID, r.Spec.Prompt)
+	}
+}
+
 // Without a time the ticket goes straight back in the queue.
 func TestPlannedWaitWithoutATime(t *testing.T) {
 	h := newHarness(t)
