@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -34,6 +35,7 @@ const (
 	ToolGetTicket         = "get_ticket"
 	ToolCreateIssue       = "create_issue"
 	ToolNothingToFix      = "nothing_to_fix"
+	ToolContinueLater     = "continue_later"
 
 	// The Manager's tools.
 	ToolBoard  = "board"
@@ -54,7 +56,7 @@ var ToolNames = []string{
 	ToolSubmitQuestions, ToolSubmitRequirement, ToolSubmitDecisions, ToolSubmitPrototypes,
 	ToolStartPreview, ToolSubmitProof, ToolUploadArtifact, ToolPushBranch, ToolOpenPR,
 	ToolUpdatePR, ToolCIStatus, ToolCILogs, ToolGetIssue, ToolComment, ToolListPulls,
-	ToolGetTicket, ToolCreateIssue, ToolNothingToFix, ToolStageDone,
+	ToolGetTicket, ToolCreateIssue, ToolNothingToFix, ToolContinueLater, ToolStageDone,
 }
 
 // managerReadTools read the project's board and GitHub and change nothing.
@@ -124,6 +126,14 @@ type (
 		Purpose domain.Purpose      `json:"purpose"`
 		Tree    domain.QuestionTree `json:"tree"`
 		Files   []string            `json:"files"`
+	}
+	continueLaterIn struct {
+		Reason     string     `json:"reason"`
+		Done       *float64   `json:"done"`
+		Total      *float64   `json:"total"`
+		Unit       string     `json:"unit"`
+		Handover   string     `json:"handover"`
+		ContinueAt *time.Time `json:"continue_at"`
 	}
 	reasonIn struct {
 		Reason string `json:"reason"`
@@ -313,6 +323,25 @@ func (t *tools) defs() []toolDef {
 				return nil, err
 			}
 			return "recorded: nothing to fix. The ticket goes back to CI on the PR's current head, then to verify. Call stage_done and end your turn.", nil
+		}),
+		define(ToolContinueLater, descContinueLater, schemaContinueLater, false, func(ctx context.Context, in continueLaterIn) (any, error) {
+			if err := errors.Join(required("reason", in.Reason), required("handover", in.Handover)); err != nil {
+				return nil, err
+			}
+			if in.Done == nil {
+				return nil, errors.New("done is required: how much is finished so far, 0 when nothing is")
+			}
+			w, err := t.host.ContinueLater(ctx, t.run, domain.PlannedWait{Reason: in.Reason, Done: *in.Done, Total: in.Total,
+				Unit: in.Unit, Handover: in.Handover, ContinueAt: in.ContinueAt})
+			if err != nil {
+				return nil, err
+			}
+			at := "straight away"
+			if w.ContinueAt != nil {
+				at = "at " + w.ContinueAt.Format(time.RFC3339)
+			}
+			return "recorded (" + w.Progress() + "): once this run has ended, a new run continues this stage " + at +
+				" with your handover note. Call stage_done and end your turn now.", nil
 		}),
 		define(ToolStageDone, descStageDone, schemaStageDone, false, func(ctx context.Context, in summaryIn) (any, error) {
 			if err := required("summary", in.Summary); err != nil {

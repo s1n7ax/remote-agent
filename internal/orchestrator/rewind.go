@@ -99,6 +99,7 @@ func (o *Orchestrator) rewindLocked(ctx context.Context, ticketID int64, n int) 
 	t.Stage = askedBy(rd)
 	t.StatusNote = fmt.Sprintf("changing round %d", n)
 	t.StartAt, t.WaitUntil = nil, nil
+	t.PlannedWait = nil // its handover note rests on the old answers
 	if err := o.save(ctx, &t); err != nil {
 		return rw, err
 	}

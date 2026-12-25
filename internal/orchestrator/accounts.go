@@ -127,7 +127,7 @@ var sessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 // without its outcome, a timeout, a restart), or a Manager conversation's
 // previous reply, copying the transcript into the new
 // account's config dir (cfgRel under home) when the account changed. It
-// returns "" for a fresh start. home is agent-writable, so the copy goes
+// returns "" for a fresh start, as after a planned wait. home is agent-writable, so the copy goes
 // through the os.Root at it: a transcript that is a symlink out of home is
 // not read, and the destination is created afresh.
 func (o *Orchestrator) resumeSession(ctx context.Context, ar *activeRun, home *os.Root, cfgRel string) string {
@@ -155,6 +155,9 @@ func (o *Orchestrator) resumeSession(ctx context.Context, ar *activeRun, home *o
 				prev = &r
 			}
 			break
+		}
+		if w, err := o.st.PlannedWaitOf(ctx, r.ID); err != nil || w != nil {
+			return "" // it handed over: the next run starts afresh (ADR 0021)
 		}
 		continues := r.Status == domain.RunLimited || (r.Status == domain.RunFailed && leftUnfinished(r.Error))
 		if r.Stage == ar.ticket.Stage && continues && r.SessionID != "" && r.Agent == domain.AgentClaude {

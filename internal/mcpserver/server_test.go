@@ -114,6 +114,9 @@ func (h *fakeHost) CreateIssue(_ context.Context, r Run, title, body string) (gi
 func (h *fakeHost) NothingToFix(_ context.Context, r Run, reason string) error {
 	return h.record(r, ToolNothingToFix, reason)
 }
+func (h *fakeHost) ContinueLater(_ context.Context, r Run, w domain.PlannedWait) (domain.PlannedWait, error) {
+	return w, h.record(r, ToolContinueLater, w)
+}
 func (h *fakeHost) StageDone(_ context.Context, r Run, summary string) error {
 	return h.record(r, ToolStageDone, summary)
 }

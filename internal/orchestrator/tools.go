@@ -141,6 +141,9 @@ func (o *Orchestrator) ToolSubmitQuestions(ctx context.Context, runID int64, tre
 	if nothing != "" {
 		return 0, invalid("this run already ended its fix with nothing_to_fix; call stage_done and end your turn")
 	}
+	if err := ar.refusePlanned(); err != nil {
+		return 0, err
+	}
 	if err := questions.Validate(tree); err != nil {
 		return 0, invalid("%v", err)
 	}
@@ -217,6 +220,8 @@ func (o *Orchestrator) ToolNothingToFix(ctx context.Context, runID int64, reason
 	switch {
 	case ar.pushed:
 		err = invalid("this run already pushed; a pushed fix goes to CI by itself")
+	case ar.planned != nil:
+		err = invalid("this run already asked for a planned wait with continue_later; call stage_done and end your turn")
 	case ar.questions:
 		err = invalid("this run already posted a question round; the user's answer decides what happens next")
 	default:
@@ -401,6 +406,9 @@ func (o *Orchestrator) ToolSubmitProof(ctx context.Context, runID int64, verdict
 	if verdict != "PASS" && verdict != "FAIL" {
 		return nil, invalid("verdict must be PASS or FAIL")
 	}
+	if err := ar.refusePlanned(); err != nil {
+		return nil, err
+	}
 	resolve := func(p string) string {
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(ar.workdir, p)
@@ -519,6 +527,13 @@ func (o *Orchestrator) ToolPushBranch(ctx context.Context, runID int64) (string,
 	if nothing != "" {
 		return "", invalid("this run already ended its fix with nothing_to_fix; a push would contradict it")
 	}
+	// A push that finishes the stage contradicts a planned wait; a build
+	// without a PR yet and a job may still save their work on GitHub.
+	if ar.run.Stage == domain.StageFix || (ar.run.Stage == domain.StageBuild && ar.ticket.PR != 0) {
+		if err := ar.refusePlanned(); err != nil {
+			return "", err
+		}
+	}
 	branch, err := currentBranch(ctx, ar.workdir)
 	if err != nil {
 		return "", err
@@ -608,6 +623,11 @@ func (o *Orchestrator) ToolOpenPR(ctx context.Context, runID int64, title, body 
 	ar, err := o.stageRun(runID)
 	if err != nil {
 		return PullState{}, err
+	}
+	if ar.run.Stage != domain.StageJob {
+		if err := ar.refusePlanned(); err != nil {
+			return PullState{}, err
+		}
 	}
 	branch, err := o.ToolPushBranch(ctx, runID)
 	if err != nil {
