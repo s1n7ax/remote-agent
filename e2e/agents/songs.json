@@ -1,0 +1,12 @@
+[
+  {"log": "tagging songs"},
+  {"exec": "echo '[1]' > songs.json"},
+  {"mcp": {"tool": "continue_later", "args": {
+    "reason": "The daily quota of the music API is used up.",
+    "done": 300, "total": 2000, "unit": "songs",
+    "handover": "Songs 1 to 300 are in `songs.json`. Go on with song 301.",
+    "continue_at": "{{in 24h}}"
+  }}},
+  {"mcp": {"tool": "stage_done", "args": {"summary": "300 songs tagged"}}},
+  {"done": "300 songs tagged"}
+]

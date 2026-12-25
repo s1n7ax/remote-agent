@@ -235,3 +235,31 @@ func TestMCPCall(t *testing.T) {
 		t.Errorf("bad token err = %v", done.Err)
 	}
 }
+
+// A [script:name] in the prompt picks that script over the stage's.
+func TestScriptNamedInThePrompt(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"build": "stage", "songs": "named"} {
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(`[{"log":"`+text+`"}]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := map[string]string{EnvScriptDir: dir, EnvStage: "build"}
+	for prompt, want := range map[string]string{"Do it.": "stage", "Tag\n\n[script:songs]": "named"} {
+		steps, err := LoadScript(env, prompt)
+		if err != nil || len(steps) != 1 || steps[0].Log != want {
+			t.Errorf("%q plays %+v, %v; want %q", prompt, steps, err, want)
+		}
+	}
+}
+
+func TestFillTimes(t *testing.T) {
+	now := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	got, err := fillTimes(json.RawMessage(`{"at":"{{in 24h}}"}`), now)
+	if err != nil || string(got) != `{"at":"2026-03-02T09:00:00Z"}` {
+		t.Fatalf("got %s, %v", got, err)
+	}
+	if _, err := fillTimes(json.RawMessage(`"{{in 1week}}"`), now); err == nil {
+		t.Fatal("a bad duration was accepted")
+	}
+}

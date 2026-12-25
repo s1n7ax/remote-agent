@@ -26,7 +26,7 @@ var _ agent.Runner = Runner{}
 
 // Start loads the run's script and plays it in the background.
 func (r Runner) Start(ctx context.Context, spec agent.Spec) (agent.Session, error) {
-	steps, err := LoadScript(spec.Env)
+	steps, err := LoadScript(spec.Env, spec.Prompt)
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +195,11 @@ func (s *Session) waitMessage(ctx context.Context) {
 }
 
 func (s *Session) callMCP(ctx context.Context, call *MCPCall) error {
+	args, err := fillTimes(call.Args, s.now())
+	if err != nil {
+		return err
+	}
+	call = &MCPCall{Tool: call.Tool, Args: args}
 	data := map[string]any{"name": call.Tool, "input": call.Args}
 	s.em.Log(domain.EventToolCall, proc.ToolCallText(call.Tool, call.Args), data)
 	res, err := s.mcp.call(ctx, call)
