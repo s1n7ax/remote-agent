@@ -48,12 +48,25 @@ You cannot reach the user except through the app's MCP tools. Report the stage's
 - review effort: medium                     [or the ticket's level]
 [- questions: only when stuck               (CI-failure tickets)]
 [- update from base: yes — <#A, …> merged after this branch was cut; merge origin/<baseBranch> into the goal branch first]
-[- resumed: <reason: follow_up answered | retry after failure | account switch | user resume>]
+- time limit: <N> minutes for this run
+[- resumed: <reason: follow_up answered | retry after failure | account switch | user resume | planned wait>]
 
 [## Why the last run stopped
 
 Your previous run of this stage stopped before it finished: <the run's error>.
 Continue the stage from where it stopped; do not redo work the checkout and .ship/<goal>/ already show.]
+
+[## Handover
+
+This stage is spread over several runs. An earlier run of it ended with continue_later and left this … Go on from it, and do not redo finished work.
+
+- written: <date>
+- progress: <done> of <total> <unit> done
+- why it stopped: <reason>
+
+> <the handover note, quoted>
+
+If you must call continue_later again, count the same thing in done. …]
 
 [## CI failure
 
@@ -180,7 +193,8 @@ A run ends with its turn: the app starts Claude runs with background tasks disab
 - **A `follow_up` round** (`submit_questions` with `purpose: follow_up`) from any stage → `needs_input`, then `ready(<same stage>)` with `resumed: follow_up answered`.
 - **"Run verify again"** — an option of a fix run's `follow_up` round with `"action": "reverify"`. When the user picks it, the ticket goes to `waiting` (CI on the PR's current head) and then to verify, instead of `ready(fix)`. The fix-round count is kept. The user's **Re-verify** button does the same when no round is open.
 - **A push that is not the agent's** while the ticket is in fix (`ready`, or `needs_input` on a fix round) → the open round is cancelled and the ticket goes to `waiting` (CI on the new head). The fix-round count is kept.
-- **Loop guard** → the 4th run of build, fix or verify in a row that the agent ended with no new commit on the PR fails the ticket (`4 <stage> runs in a row with no new commit on the PR`). Runs ended by a usage limit, a restart, a Stop or the spend cap do not count. Retry, Re-verify, a new PR head and a stage change start the count again.
+- **Planned wait** (`continue_later`) from any stage or job → `waiting` until `continue_at` (none: straight away), then `ready(<same stage>)` in a new conversation with `## Handover` and `resumed: planned wait`. It happens however the run ends after the call; only the user's Stop overrides it (→ `backlog`; Start goes on with the note). The user's **Continue now** ends the wait early. After 3 continued runs in a row without a higher `done` → `failed`; Retry, Start and Continue now start that count again.
+- **Loop guard** → the 4th run of build, fix or verify in a row that the agent ended with no new commit on the PR fails the ticket (`4 <stage> runs in a row with no new commit on the PR`). Runs ended by a usage limit, a restart, a Stop, the spend cap or in a planned wait do not count. Retry, Re-verify, a new PR head and a stage change start the count again.
 - **No outcome** (a build that ends without a PR, a verify without a verdict, with no `follow_up` round) → the run failed: the app continues it once — the next Claude run resumes the same session, with `## Why the last run stopped` — and a second such end fails the ticket with the agent's last message. Retry resumes the session again.
 - **Crash, kill, usage limit** → the run did not finish: re-queue the same stage with `resumed: …`; the skills resume from the checkout's state.
 - **Time limit** → each run has one (the project's `runTimeoutMinutes`, else the server's `runTimeoutMinutes`, default 120; time paused does not count). A run that reaches it is stopped, and the ticket fails with `timed out after N minutes`.
@@ -198,7 +212,8 @@ The skills rely on these; they go beyond the tool list in `docs/architecture.md`
 6. **`nothing_to_fix(reason)`** is a fix run's outcome when there is nothing left to fix. It is refused outside fix runs, after `push_branch`, and in a run that posted a round; `push_branch` and `submit_questions` are refused after it.
 7. **`submit_questions(tree, purpose, files)`**: `files` are artifact ids of the ticket (from `upload_artifact`), shown on the round as download links and listed with the ticket's files. An option's `action: "reverify"` is accepted only in a fix run's `follow_up` round.
 8. **The `.github/` guard** refuses a push only when the agent's own commits change a file under `.github/`: a protected file that differs between the branch's head on GitHub and the pushed commit, unless it came in with a merge of the default branch (ADR 0019).
-9. **No merge tool**, and no tool that returns the GitHub token.
+9. **`continue_later`** is refused with a time in the past or more than 31 days ahead, without a reason or note, twice in a run, and after a question round or the stage's outcome. After it the app refuses `submit_questions` and the stage's outcome tools; `stage_done` is still allowed.
+10. **No merge tool**, and no tool that returns the GitHub token.
 
 ## Example — the first message of a design run
 
@@ -222,6 +237,7 @@ You cannot reach the user except through the app's MCP tools. End the run with s
 - prototypes: yes, 2–3
 - critical: no
 - review effort: medium
+- time limit: 120 minutes for this run
 
 ## Idea
 
