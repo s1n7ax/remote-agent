@@ -81,9 +81,20 @@ func (s *Store) UpdateSchedule(ctx context.Context, sc domain.Schedule) error {
 	return nil
 }
 
-// DeleteSchedule removes a schedule.
+// DeleteSchedule removes a schedule. The jobs it created forget it: SQLite
+// may give its id to the next schedule.
 func (s *Store) DeleteSchedule(ctx context.Context, id int64) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM schedules WHERE id = ?`, id); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("delete schedule: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{`UPDATE tickets SET schedule_id = 0 WHERE schedule_id = ?`, `DELETE FROM schedules WHERE id = ?`} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return fmt.Errorf("delete schedule: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("delete schedule: %w", err)
 	}
 	return nil

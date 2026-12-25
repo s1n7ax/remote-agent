@@ -15,16 +15,23 @@ const ticketCols = `id, project_id, kind, title, idea, status, stage, agent, mod
 	issue, branch, pr, verified_sha, requirement, decisions, status_note, start_at, wait_until, fix_rounds,
 	fix_trigger, spend_usd, spend_cap_usd, job_prompt, wont_do_at, wont_do_reason, wont_do_closed_issue,
 	wont_do_closed_pr, notice_key, origin, ci_workflow_id, queued_at, fix_head_sha, loop_stage, loop_head, loop_runs,
-	created_at, updated_at`
+	planned_wait_id, in_planned_wait, no_progress_runs, schedule_id, created_at, updated_at`
 
+// scanTicket reads ticketCols. Of the ticket's planned wait it has only the
+// id; attachPlannedWaits reads the rest.
 func scanTicket(r interface{ Scan(...any) error }) (domain.Ticket, error) {
 	var t domain.Ticket
+	var plannedWait int64
 	var startAt, waitUntil, wontDoAt, queuedAt sql.NullTime
 	err := r.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.Idea, &t.Status, &t.Stage, &t.Agent,
 		&t.Model, &t.Effort, &t.Prototypes, &t.Issue, &t.Branch, &t.PR, &t.VerifiedSHA, &t.Requirement, &t.Decisions,
 		&t.StatusNote, &startAt, &waitUntil, &t.FixRounds, &t.FixTrigger, &t.SpendUSD, &t.SpendCapUSD, &t.JobPrompt,
 		&wontDoAt, &t.WontDoReason, &t.WontDoClosedIssue, &t.WontDoClosedPR, &t.NoticeKey, &t.Origin, &t.CIWorkflowID, &queuedAt,
-		&t.FixHeadSHA, &t.LoopStage, &t.LoopHead, &t.LoopRuns, &t.CreatedAt, &t.UpdatedAt)
+		&t.FixHeadSHA, &t.LoopStage, &t.LoopHead, &t.LoopRuns, &plannedWait, &t.InPlannedWait, &t.NoProgressRuns,
+		&t.ScheduleID, &t.CreatedAt, &t.UpdatedAt)
+	if plannedWait != 0 {
+		t.PlannedWait = &domain.PlannedWait{ID: plannedWait}
+	}
 	t.StartAt = timePtr(startAt)
 	t.WontDoAt = timePtr(wontDoAt)
 	t.WaitUntil = timePtr(waitUntil)
@@ -47,13 +54,13 @@ func insertTicket(ctx context.Context, db execer, t domain.Ticket) (domain.Ticke
 	res, err := db.ExecContext(ctx, `INSERT INTO tickets(project_id, kind, title, idea, status, stage,
 		agent, model, effort, prototypes, issue, branch, pr, verified_sha, requirement, decisions, status_note, start_at,
 		wait_until, fix_rounds, fix_trigger, spend_usd, spend_cap_usd, job_prompt, notice_key, origin, ci_workflow_id,
-		queued_at, fix_head_sha, loop_stage, loop_head, loop_runs, created_at, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		queued_at, fix_head_sha, loop_stage, loop_head, loop_runs, schedule_id, created_at, updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ProjectID, t.Kind, t.Title, t.Idea, t.Status, t.Stage, t.Agent, t.Model, t.Effort, t.Prototypes,
 		t.Issue, t.Branch, t.PR, t.VerifiedSHA, t.Requirement, t.Decisions, t.StatusNote, nullTime(t.StartAt),
 		nullTime(t.WaitUntil), t.FixRounds, t.FixTrigger, t.SpendUSD, t.SpendCapUSD, t.JobPrompt, t.NoticeKey,
 		t.Origin, t.CIWorkflowID, nullTime(t.QueuedAt), t.FixHeadSHA, t.LoopStage, t.LoopHead, t.LoopRuns,
-		t.CreatedAt, t.UpdatedAt)
+		t.ScheduleID, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return t, fmt.Errorf("create ticket: %w", err)
 	}
@@ -67,7 +74,9 @@ func (s *Store) Ticket(ctx context.Context, id int64) (domain.Ticket, error) {
 	if err != nil {
 		return t, notFound(err, "ticket")
 	}
-	return t, nil
+	one := []domain.Ticket{t}
+	err = s.attachPlannedWaits(ctx, one)
+	return one[0], err
 }
 
 func (s *Store) tickets(ctx context.Context, where string, args ...any) ([]domain.Ticket, error) {
@@ -89,7 +98,12 @@ func (s *Store) queryTickets(ctx context.Context, query string, args ...any) ([]
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The next query needs the database's one connection.
+	rows.Close()
+	return out, s.attachPlannedWaits(ctx, out)
 }
 
 // onBoard leaves out Manager conversations, which are tickets only in the
@@ -205,19 +219,23 @@ type querier interface {
 
 func updateTicket(ctx context.Context, db querier, t *domain.Ticket) error {
 	t.UpdatedAt = now()
+	var plannedWait int64
+	if t.PlannedWait != nil {
+		plannedWait = t.PlannedWait.ID
+	}
 	// The CASE reads the row as it was before this update.
 	var queuedAt sql.NullTime
 	err := db.QueryRowContext(ctx, `UPDATE tickets SET title=?, idea=?, status=?, stage=?, agent=?, model=?,
 		effort=?, prototypes=?, issue=?, branch=?, pr=?, verified_sha=?, requirement=?, decisions=?, status_note=?, start_at=?,
 		wait_until=?, fix_rounds=?, fix_trigger=?, spend_usd=?, spend_cap_usd=?, job_prompt=?, wont_do_at=?,
 		wont_do_reason=?, wont_do_closed_issue=?, wont_do_closed_pr=?, fix_head_sha=?, loop_stage=?, loop_head=?,
-		loop_runs=?, queued_at = CASE WHEN ? != ? THEN NULL WHEN status = ? AND queued_at IS NOT NULL THEN queued_at ELSE ? END,
+		loop_runs=?, planned_wait_id=?, in_planned_wait=?, no_progress_runs=?, queued_at = CASE WHEN ? != ? THEN NULL WHEN status = ? AND queued_at IS NOT NULL THEN queued_at ELSE ? END,
 		updated_at=? WHERE id=? RETURNING queued_at`,
 		t.Title, t.Idea, t.Status, t.Stage, t.Agent, t.Model, t.Effort, t.Prototypes, t.Issue, t.Branch,
 		t.PR, t.VerifiedSHA, t.Requirement, t.Decisions, t.StatusNote, nullTime(t.StartAt), nullTime(t.WaitUntil),
 		t.FixRounds, t.FixTrigger, t.SpendUSD, t.SpendCapUSD, t.JobPrompt, nullTime(t.WontDoAt), t.WontDoReason,
 		t.WontDoClosedIssue, t.WontDoClosedPR, t.FixHeadSHA, t.LoopStage, t.LoopHead, t.LoopRuns,
-		t.Status, domain.StatusReady, domain.StatusReady, t.UpdatedAt,
+		plannedWait, t.InPlannedWait, t.NoProgressRuns, t.Status, domain.StatusReady, domain.StatusReady, t.UpdatedAt,
 		t.UpdatedAt, t.ID).Scan(&queuedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // deleted meanwhile: like any UPDATE, nothing to write

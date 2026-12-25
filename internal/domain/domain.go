@@ -5,6 +5,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -149,7 +150,19 @@ type Ticket struct {
 	StatusNote  string     `json:"statusNote,omitempty"`
 	StartAt     *time.Time `json:"startAt,omitempty"`
 	WaitUntil   *time.Time `json:"waitUntil,omitempty"`
-	FixRounds   int        `json:"fixRounds"`
+	// PlannedWait is the last planned wait of the ticket's current stage,
+	// whose handover note its next run gets; nil when the stage has none.
+	PlannedWait *PlannedWait `json:"plannedWait,omitempty"`
+	// InPlannedWait is set while the ticket waits for PlannedWait's time;
+	// a ticket waiting for a usage limit or for CI does not have it.
+	InPlannedWait bool `json:"inPlannedWait,omitempty"`
+	// NoProgressRuns is how many continued runs in a row ended in a planned
+	// wait whose done number was not higher than the one before.
+	NoProgressRuns int `json:"noProgressRuns,omitempty"`
+	// ScheduleID is the schedule that created a job; 0 for a ticket, and
+	// for a job whose schedule was deleted.
+	ScheduleID int64 `json:"scheduleId,omitempty"`
+	FixRounds  int   `json:"fixRounds"`
 	// FixTrigger says why the ticket went to fix: ci_failed | conflict |
 	// verify_failed | change_request.
 	FixTrigger string `json:"fixTrigger,omitempty"`
@@ -190,6 +203,52 @@ type Ticket struct {
 	Wait      *WaitReason `json:"wait,omitempty"`
 	CreatedAt time.Time   `json:"createdAt"`
 	UpdatedAt time.Time   `json:"updatedAt"`
+}
+
+// PlannedWait is a pause between two runs of the same stage that the agent
+// asked for, with what it leaves the next run (ADR 0021).
+type PlannedWait struct {
+	ID       int64 `json:"id"`
+	TicketID int64 `json:"ticketId"`
+	// RunID is the run that asked for it.
+	RunID int64 `json:"runId"`
+	Stage Stage `json:"stage"`
+	// Reason is why the agent cannot go on now.
+	Reason string `json:"reason"`
+	// Done is how many Units are done, of Total when it is known.
+	Done  float64  `json:"done"`
+	Total *float64 `json:"total,omitempty"`
+	Unit  string   `json:"unit,omitempty"`
+	// Handover is the handover note, markdown.
+	Handover string `json:"handover"`
+	// ContinueAt is when the app continues the ticket; nil for straight away.
+	ContinueAt *time.Time `json:"continueAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+// Progress says how much is done: "300 of 2,000 songs done".
+func (w PlannedWait) Progress() string {
+	s := groupDigits(w.Done)
+	if w.Total != nil {
+		s += " of " + groupDigits(*w.Total)
+	}
+	if w.Unit != "" {
+		s += " " + w.Unit
+	}
+	return s + " done"
+}
+
+// groupDigits renders n with a comma between every three digits of its whole
+// part: "2,000", "1,234.5".
+func groupDigits(n float64) string {
+	whole, frac, _ := strings.Cut(strconv.FormatFloat(n, 'f', -1, 64), ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if frac != "" {
+		whole += "." + frac
+	}
+	return whole
 }
 
 // Origin says what created a ticket.
@@ -581,6 +640,15 @@ type Schedule struct {
 	LastRunAt *time.Time `json:"lastRunAt,omitempty"`
 	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
+	// HeldBy is the unfinished job with a planned wait that makes the app
+	// skip the schedule's due times; never stored, worked out when listed.
+	HeldBy *ScheduleHold `json:"heldBy,omitempty"`
+}
+
+// ScheduleHold names the job that holds a schedule.
+type ScheduleHold struct {
+	TicketID int64  `json:"ticketId"`
+	Title    string `json:"title"`
 }
 
 // Artifact is a file a run produced: a screenshot, a report.
@@ -664,6 +732,8 @@ const (
 	NotifyToken     NotifyEvent = "github_token"
 	NotifySkills    NotifyEvent = "skills_update"
 	NotifyCIFailure NotifyEvent = "ci_failure"
+	// NotifyPlannedWait: a run ended in a planned wait.
+	NotifyPlannedWait NotifyEvent = "planned_wait"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -679,6 +749,8 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyToken:     true,
 	NotifySkills:    true,
 	NotifyCIFailure: true,
+
+	NotifyPlannedWait: false,
 }
 
 // Notice is a problem a board check reported. Key identifies the problem
