@@ -620,3 +620,41 @@ func TestAccountsBeforeKinds(t *testing.T) {
 		t.Fatal("a new credential did not clear the mark")
 	}
 }
+
+// Deleting a schedule frees its jobs: SQLite may give the next schedule the
+// same id, which the old job must not hold.
+func TestDeletedScheduleFreesItsJobs(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	p, err := s.CreateProject(ctx, domain.Project{Name: "demo", Repo: "o/demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := s.CreateSchedule(ctx, domain.Schedule{ProjectID: p.ID, Name: "a", Cron: "0 9 * * *", Prompt: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.CreateTicket(ctx, domain.Ticket{ProjectID: p.ID, Kind: domain.KindJob, Title: "job", Status: domain.StatusWaiting, ScheduleID: sc.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, domain.Run{TicketID: job.ID, Stage: domain.StageJob, Status: domain.RunSucceeded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddPlannedWait(ctx, domain.PlannedWait{TicketID: job.ID, RunID: run.ID, Stage: domain.StageJob, Reason: "r", Handover: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	if holds, err := s.ScheduleHolds(ctx); err != nil || holds[sc.ID].TicketID != job.ID {
+		t.Fatalf("holds = %+v, %v", holds, err)
+	}
+	if err := s.DeleteSchedule(ctx, sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if holds, err := s.ScheduleHolds(ctx); err != nil || len(holds) != 0 {
+		t.Fatalf("holds after the delete = %+v, %v", holds, err)
+	}
+	if got, err := s.Ticket(ctx, job.ID); err != nil || got.ScheduleID != 0 {
+		t.Fatalf("job = %+v, %v", got, err)
+	}
+}

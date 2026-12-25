@@ -37,6 +37,11 @@ func (h *Host) NothingToFix(ctx context.Context, run mcpserver.Run, reason strin
 	return h.O.ToolNothingToFix(ctx, run.ID, reason)
 }
 
+// ContinueLater implements mcpserver.Host.
+func (h *Host) ContinueLater(ctx context.Context, run mcpserver.Run, w domain.PlannedWait) (domain.PlannedWait, error) {
+	return h.O.ToolContinueLater(ctx, run.ID, w)
+}
+
 // SubmitRequirement implements mcpserver.Host.
 func (h *Host) SubmitRequirement(ctx context.Context, run mcpserver.Run, md string) error {
 	return h.O.ToolSubmitRequirement(ctx, run.ID, md)

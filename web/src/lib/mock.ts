@@ -54,6 +54,13 @@ export function mockRequested(): boolean {
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 const ahead = (min: number) => new Date(now + min * 60_000).toISOString();
+/** Tomorrow at a full hour, local time. */
+const tomorrowAt = (hour: number) => {
+  const d = new Date(now);
+  d.setDate(d.getDate() + 1);
+  d.setHours(hour, 0, 0, 0);
+  return d.toISOString();
+};
 
 const models: Partial<Record<AgentKind, string[]>> = {
   claude: ['opus', 'sonnet', 'haiku', 'fable'],
@@ -306,6 +313,30 @@ const tickets: Ticket[] = [
     status: 'done',
     stage: 'job',
     jobPrompt: 'Rebase open PRs with conflicts.',
+  }),
+  ticket({
+    id: 114,
+    title: 'Tag every song with its year',
+    kind: 'job',
+    status: 'waiting',
+    stage: 'job',
+    jobPrompt: 'Look up the release year of every song.',
+    waitUntil: tomorrowAt(9),
+    inPlannedWait: true,
+    statusNote: 'planned wait: The daily quota of the music API is used up.',
+    plannedWait: {
+      id: 1,
+      ticketId: 114,
+      runId: 0,
+      stage: 'job',
+      reason: 'The daily quota of the music API is used up.',
+      done: 300,
+      total: 2000,
+      unit: 'songs',
+      handover: '**Done:** songs 1 to 300, in `years.json`.\n\n**Next:** go on with song 301. The API allows 300 lookups a day and resets at midnight UTC.',
+      continueAt: tomorrowAt(9),
+      createdAt: ago(40),
+    },
   }),
   ticket({
     id: 111,
@@ -669,6 +700,7 @@ let scheduleId = 3;
 const schedules: Schedule[] = [
   { id: 1, projectId: 1, name: 'Fix merge conflicts', cron: '0 9 * * *', prompt: 'Rebase every open PR that has merge conflicts onto main and push.', agent: 'claude', model: 'sonnet', effort: 'medium', enabled: true, lastRunAt: ago(60 * 5), nextRunAt: ahead(60 * 19), createdAt: ago(60 * 24 * 7) },
   { id: 2, projectId: 1, name: 'Weekly dependency notes', cron: '0 8 * * 1', prompt: 'Summarise open dependency PRs and their CI status as an issue comment.', agent: 'pi', model: 'deepseek/deepseek-v4.1-flash', effort: 'low', enabled: false, createdAt: ago(60 * 24 * 7) },
+  { id: 3, projectId: 1, name: 'Tag songs', cron: '0 3 * * *', prompt: 'Look up the release year of every song.', agent: 'claude', model: 'sonnet', effort: 'medium', enabled: true, lastRunAt: ago(60 * 24), nextRunAt: ahead(60 * 10), createdAt: ago(60 * 24 * 7), heldBy: { ticketId: 114, title: 'Tag every song with its year' } },
 ];
 
 const skillFiles: Record<string, Record<string, string>> = {
@@ -708,6 +740,7 @@ const notify: Record<string, boolean> = {
   github_token: true,
   skills_update: true,
   ci_failure: true,
+  planned_wait: false,
 };
 
 // ---------- event bus ----------
@@ -884,7 +917,7 @@ on('GET', '/api/state', (): AppState => ({
     }
     return w;
   }, {}),
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true, planned_wait: false },
   system,
   working: workingList(),
 }));
@@ -1018,7 +1051,14 @@ function unpause(run: Run) {
   delete run.pausedAt;
 }
 
-on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry|reverify)', (m) => {
+/** Ends a planned wait; the handover note stays for the next run. */
+function endPlannedWait(t: Ticket) {
+  if (!t.inPlannedWait) return;
+  delete t.inPlannedWait;
+  delete t.waitUntil;
+}
+
+on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|continue|retry|reverify)', (m) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   const run = activeRun(t.id);
   switch (m[2]) {
@@ -1048,6 +1088,13 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|retry|reverify)', (m) =
       }
       t.status = 'backlog';
       t.statusNote = 'Stopped by you.';
+      endPlannedWait(t);
+      break;
+    case 'continue':
+      if (!t.inPlannedWait) throw new ApiError(400, 'only a ticket in a planned wait can be continued now');
+      t.status = 'ready';
+      t.statusNote = 'continued before its time';
+      endPlannedWait(t);
       break;
     case 'retry':
       t.status = 'ready';

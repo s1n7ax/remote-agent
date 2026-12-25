@@ -326,6 +326,7 @@ func (o *Orchestrator) StartTicket(ctx context.Context, id int64) (domain.Ticket
 		}
 		t.StartAt = nil
 		t.StatusNote = ""
+		t.NoProgressRuns = 0
 		queueStart(t)
 		return nil
 	})
@@ -341,9 +342,10 @@ func (o *Orchestrator) StartTicket(ctx context.Context, id int64) (domain.Ticket
 
 // queueStart moves a ticket that is being started to ready, or to waiting
 // for CI when it has a PR and stopped at CI or verify (a reopened ticket,
-// say): CI then sends it to testing or review.
+// say): CI then sends it to testing or review. A verify with a handover note
+// goes on with its verify.
 func queueStart(t *domain.Ticket) {
-	if t.PR != 0 && (t.Stage == domain.StageCI || t.Stage == domain.StageVerify) {
+	if t.PR != 0 && t.PlannedWait == nil && (t.Stage == domain.StageCI || t.Stage == domain.StageVerify) {
 		t.Stage, t.Status = domain.StageCI, domain.StatusWaiting
 		t.StatusNote = "waiting for CI"
 		return
@@ -361,7 +363,7 @@ func (o *Orchestrator) RetryTicket(ctx context.Context, id int64) (domain.Ticket
 		if t.Stage == domain.StageFix || t.Stage == domain.StageCI {
 			t.FixRounds = 0
 		}
-		t.LoopRuns = 0
+		t.LoopRuns, t.NoProgressRuns = 0, 0
 		if t.Stage == domain.StageCI {
 			t.Status = domain.StatusWaiting
 		} else {

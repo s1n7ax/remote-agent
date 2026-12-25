@@ -25,7 +25,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	ar.mu.Lock()
 	stop, shutdown, capped, limit, timedOut := ar.stopRequested, ar.shutdown, ar.capped, ar.limit, ar.timedOut
 	questions, prOpened, proof, summary := ar.questions, ar.prOpened, ar.proof, ar.summary
-	nothing, reverify := ar.nothingToFix, ar.reverify
+	nothing, reverify, planned := ar.nothingToFix, ar.reverify, ar.planned
 	missing := ar.missingOutcome()
 	ar.mu.Unlock()
 	if summary == "" {
@@ -56,7 +56,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		o.finishRunRecord(ctx, ar, domain.RunLimited, signInStopped)
 	case capped != "":
 		o.finishRunRecord(ctx, ar, domain.RunCapped, capped)
-		askCap = true
+		askCap = planned == nil // else the next run asks, once the wait is over
 	case final.Err != nil:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, final.Err.Error())
 	case missing != "":
@@ -69,7 +69,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	}
 	// The loop guard counts the runs the agent ended; it needs the PR head
 	// at the run's end, as does a fix run that ended without pushing.
-	counted := !shutdown && !stop && limit == nil && !signInLost && capped == "" && loopWatched(ar.run.Stage)
+	counted := planned == nil && !shutdown && !stop && limit == nil && !signInLost && capped == "" && loopWatched(ar.run.Stage)
 	var head string
 	headKnown := false
 	if counted {
@@ -135,7 +135,16 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	if t.StatusNote == laneNote {
 		t.StatusNote = "" // the lane is a fact of the working run only
 	}
+	if stop && planned != nil {
+		// The user's Stop cancels the wait; the handover note is kept for
+		// when the ticket is started again.
+		t.PlannedWait = planned
+	}
 	switch {
+	case planned != nil && !stop:
+		// However the run ended: cut off by a restart, a limit, its time or
+		// an error, it had already handed over.
+		o.startPlannedWait(&t, *planned, queue)
 	case shutdown:
 		t.Status = domain.StatusReady
 		t.StatusNote = "will resume after the restart"
@@ -443,10 +452,10 @@ const unfinishedPrefix = "the run ended without "
 const interruptedPrefix = "interrupted by "
 
 // missingOutcome names the tool calls the run still owes its stage, or ""
-// when it delivered: a question round, or its stage's outcome tool —
+// when it delivered: a question round, a planned wait, or its stage's outcome tool —
 // stage_done for explore and job, which have no other. Callers hold ar.mu.
 func (ar *activeRun) missingOutcome() string {
-	if ar.questions {
+	if ar.questions || ar.planned != nil {
 		return ""
 	}
 	switch ar.run.Stage {

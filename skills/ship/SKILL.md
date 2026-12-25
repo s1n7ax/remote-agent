@@ -14,7 +14,7 @@ Six rules hold the whole skill up. Everything below is detail.
 
 1. **One stage per run, reported by its outcome tool.** Do exactly your stage's work, report it with its outcome tool (below), and end with `stage_done(summary)`. The outcome tool is what finishes the stage; `stage_done` adds the summary. Never start the next stage's work; a new run does it.
 2. **The stage skills do the work.** This skill never re-implements a stage. Each stage reads its skill file and follows it in full, except where this skill overrides it.
-3. **Never wait, never delegate.** Do every step in this session: no subagents, no background tasks, no ending a turn to wait for something. When your turn ends, the run ends, and whatever you were waiting for is lost. Work that takes time outside the run (CI, the user, the next stage) is the app's to wait for.
+3. **Never wait, never delegate.** Do every step in this session: no subagents, no background tasks, no ending a turn to wait for something. When your turn ends, the run ends, and whatever you were waiting for is lost. Work that takes time outside the run (CI, the user, the next stage) is the app's to wait for. An outside limit on your own stage's work has one tool: `continue_later` (Spreading a stage over several runs).
 4. **The user is reached only through `submit_questions`.** No chat, no waiting for a reply. A run that needs the user submits a round and ends.
 5. **GitHub only through the app.** You hold no GitHub credential. Pushing, PRs, CI, issues and comments go through the app's MCP tools; nothing else can reach GitHub, so never try.
 6. **Never merge.** There is no merge tool, and there never will be. Only the user merges, from the app, after review. Never try another way.
@@ -65,6 +65,7 @@ Any stage may need the user again: it submits a `follow_up` round and ends, and 
 | `ci_status()`, `ci_logs(check)`      | fix, job            | reads the checks on the branch's head, and one check's log                   |
 | `get_issue()`, `comment(body)`       | explore, any        | reads the ticket's issue; comments on it                                     |
 | `list_pulls()`                       | job                 | lists the project's open PRs                                                 |
+| `continue_later(reason, done, total, unit, handover, continue_at)` | any | ends the run in a planned wait; a new run continues the stage at that time |
 | `stage_done(summary)`                | every run, last     | the run's summary for the card; the only outcome of explore and job runs      |
 
 Each stage's **outcome tool** reports that the stage is done:
@@ -77,9 +78,20 @@ Each stage's **outcome tool** reports that the stage is done:
 | fix       | `push_branch`, or `nothing_to_fix(reason)`                    |
 | verify    | `submit_proof` (PASS or FAIL)                                 |
 | job       | `stage_done`                                                  |
-| any       | `submit_questions` with `purpose: "follow_up"`                |
+| any       | `submit_questions` with `purpose: "follow_up"`, or `continue_later` |
 
-A run that ends without its outcome is continued once, in the same conversation, with a `## Why the last run stopped` section in its prompt; pick up where it stopped. A second such end fails the ticket. Every run also has a time limit set per project; a run that reaches it is stopped and the ticket fails.
+A run that ends without its outcome is continued once, in the same conversation, with a `## Why the last run stopped` section in its prompt; pick up where it stopped. A second such end fails the ticket. Every run also has a time limit set per project; a run that reaches it is stopped and the ticket fails. The `time limit` line under `## Run` says how long yours is.
+
+## Spreading a stage over several runs
+
+Use `continue_later` only when a real outside limit stops the work (a daily quota, a rate limit, data that comes later), or when the task is too big for one run's time limit. Never use it to put off work you can do now, or to wait for CI or the user.
+
+1. Do as much as the limit allows. For a task that is too big, stop well before the time limit.
+2. Save every result in files in the checkout: the next run starts a new conversation and has only the files, your note and your progress. Files stay between runs, committed or not.
+3. Call `continue_later`. `handover` says what is done, what is left, where the results are, how to go on, and what you learned that the next run must not find out again. `done` (with `total` and `unit`) is the progress the user sees; count the same thing in every run. `continue_at` is when the limit is over, at most 31 days ahead; leave it out to continue straight away.
+4. Call `stage_done(summary)` and end your turn. The stage's own outcome tool is for the run that finishes the stage.
+
+A run whose prompt has a `## Handover` section is such a continuation: read it first, go on from there, and do not redo finished work. When the limit still holds, call `continue_later` again. After 3 continued runs in a row in which `done` did not go up, the ticket fails.
 
 No tool waits for CI. Never poll it: after `open_pr` or a push, end the run; the app watches CI and starts the next run.
 

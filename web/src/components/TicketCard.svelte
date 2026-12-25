@@ -3,6 +3,7 @@
   import { clock, relative } from '../lib/format';
   import { inQuestionLane, LANE_TITLE } from '../lib/lane';
   import { now } from '../lib/now.svelte';
+  import { plannedNote } from '../lib/plannedWait';
   import { waitNote } from '../lib/queue';
   import { defaultTab, href } from '../lib/router.svelte';
   import { CI_BADGE_TITLE, type Ticket } from '../lib/types';
@@ -10,6 +11,7 @@
   let { t }: { t: Ticket } = $props();
   const attention = $derived(t.status === 'needs_input');
   const wait = $derived(waitNote(t, now.ms));
+  const planned = $derived(plannedNote(t, now.ms));
 </script>
 
 <a class={['card', { attention }]} data-ticket={t.id} href={href({ name: 'ticket', projectId: t.projectId, ticketId: t.id, tab: defaultTab(t.status) })}>
@@ -31,6 +33,9 @@
   </div>
   {#if wait}
     <p class="note">{wait}</p>
+  {:else if planned}
+    <p class="note">{planned}</p>
+    <p class="note why">{t.plannedWait?.reason}</p>
   {:else if t.waitUntil}
     <p class="note">Resumes {relative(t.waitUntil)} <span class="muted">({clock(t.waitUntil)})</span></p>
   {:else if t.startAt && t.status === 'backlog'}
@@ -86,6 +91,9 @@
   }
   .note.bad {
     color: var(--bad);
+  }
+  .note.bad,
+  .note.why {
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;

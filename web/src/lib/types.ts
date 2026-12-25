@@ -84,6 +84,10 @@ export interface Ticket {
   statusNote?: string;
   startAt?: string;
   waitUntil?: string;
+  /** The last planned wait of the current stage, with the handover note; absent when it has none. */
+  plannedWait?: PlannedWait;
+  /** Set while the ticket waits for plannedWait's time, not for a usage limit or CI. */
+  inPlannedWait?: boolean;
   /** When the ticket entered Ready; absent outside Ready. */
   queuedAt?: string;
   /** Why a ticket in Ready has not started yet; absent once its run starts. */
@@ -111,6 +115,24 @@ export interface Ticket {
   loopRuns?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A pause between two runs of a stage that the agent asked for, and what it left the next run. */
+export interface PlannedWait {
+  id: number;
+  ticketId: number;
+  runId: number;
+  stage: Stage;
+  reason: string;
+  done: number;
+  total?: number;
+  /** What done and total count, e.g. songs. */
+  unit?: string;
+  /** The handover note, markdown. */
+  handover: string;
+  /** Absent when the ticket continued straight away. */
+  continueAt?: string;
+  createdAt: string;
 }
 
 /** The first thing stopping a queued ticket's run, and since when it has waited. */
@@ -383,6 +405,8 @@ export interface Schedule {
   lastRunAt?: string;
   nextRunAt?: string;
   createdAt: string;
+  /** The unfinished job with a planned wait that makes the app skip this schedule's times. */
+  heldBy?: { ticketId: number; title: string };
 }
 
 export interface Artifact {
@@ -423,7 +447,8 @@ export type NotifyEvent =
   | 'manager_notice'
   | 'github_token'
   | 'skills_update'
-  | 'ci_failure';
+  | 'ci_failure'
+  | 'planned_wait';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -437,6 +462,7 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   github_token: 'GitHub token problems',
   skills_update: 'Agent config repo could not be updated',
   ci_failure: 'CI-failure ticket created',
+  planned_wait: 'Agent will continue later (planned wait)',
 };
 
 /** What the "CI" badge of a CI-failure ticket says on hover. */

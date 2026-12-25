@@ -312,6 +312,12 @@ func (o *Orchestrator) recover(ctx context.Context) error {
 		if domain.OnChatGPT(run.Agent, run.Model) {
 			o.dropStaleChatGPT(ctx, run)
 		}
+		switch planned, err := o.recoverPlannedWait(ctx, run); {
+		case err != nil && !errors.Is(err, store.ErrNotFound):
+			return err
+		case planned:
+			continue
+		}
 		_, err = o.update(ctx, run.TicketID, func(t *domain.Ticket) error {
 			if t.Status != domain.StatusWorking {
 				return errUnchanged
@@ -385,6 +391,7 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 			switch {
 			case t.Status == domain.StatusBacklog && t.StartAt != nil && !t.StartAt.After(now):
 				t.StartAt = nil
+				t.NoProgressRuns = 0
 				queueStart(t)
 				if t.Status == domain.StatusReady {
 					t.StatusNote = "started on schedule"
@@ -392,6 +399,9 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 			case t.Status == domain.StatusWaiting && t.Stage != domain.StageCI && t.WaitUntil != nil && !t.WaitUntil.After(now):
 				t.WaitUntil = nil
 				t.StatusNote = "usage limit reset"
+				if t.InPlannedWait {
+					t.StatusNote = "the planned wait is over"
+				}
 				t.Status = domain.StatusReady
 			default:
 				return errUnchanged
@@ -579,6 +589,7 @@ func (o *Orchestrator) stopAll() {
 
 // save writes a ticket and tells the UI.
 func (o *Orchestrator) save(ctx context.Context, t *domain.Ticket) error {
+	tidyPlannedWait(t)
 	if err := o.st.UpdateTicket(ctx, t); err != nil {
 		return err
 	}

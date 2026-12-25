@@ -21,6 +21,7 @@
   import { linkTickets } from '../lib/markdown';
   import { app } from '../lib/app.svelte';
   import { now } from '../lib/now.svelte';
+  import { plannedNote, progressText } from '../lib/plannedWait';
   import { waitNote } from '../lib/queue';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
@@ -110,6 +111,7 @@
   const t = $derived(detail?.ticket);
   // A queued ticket's wait reason shows above its status note.
   const wait = $derived(t && waitNote(t, now.ms));
+  const planned = $derived(t && plannedNote(t, now.ms));
 
   // Adding images: the panel's button, or a paste or drop anywhere on the
   // ticket, even while the panel is tucked away.
@@ -364,7 +366,10 @@
         {#if t.issue}<a class="badge" href="https://github.com/{project.repo}/issues/{t.issue}" target="_blank" rel="noopener noreferrer">issue #{t.issue}</a>{/if}
         {#if t.agent === 'pi'}<span class="badge">{usd(t.spendUsd)}{t.spendCapUsd > 0 ? ` of ${usd(t.spendCapUsd)}` : ' spent'}</span>{/if}
       </div>
-      {#if t.waitUntil}
+      {#if planned}
+        <p class="note">{planned}</p>
+        <p class="note">{t.plannedWait?.reason}</p>
+      {:else if t.waitUntil}
         <p class="note">Waiting until {clock(t.waitUntil)} ({relative(t.waitUntil)}). It resumes by itself.</p>
       {:else if t.startAt && t.status === 'backlog'}
         <p class="note">Scheduled to start {clock(t.startAt)} ({relative(t.startAt)}).</p>
@@ -377,7 +382,7 @@
         <p class="note"><a href={href({ name: 'manager', projectId: project.id, conversationId: detail.fromConversation })}>From a Manager conversation</a></p>
       {/if}
       {#if wait}<p class="note">{wait}</p>{/if}
-      {#if t.statusNote && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
+      {#if t.statusNote && !planned && !(t.wontDoAt && t.statusNote === "won't do")}<p class={['note', { bad: t.status === 'failed' }]}>{t.statusNote}</p>{/if}
     </header>
 
     <div class="controls">
@@ -396,6 +401,9 @@
         {/if}
         {#if live?.status === 'paused'}
           <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.resume(ticketId), 'Resumed')}><Icon name="play" size={16} /> Resume</button>
+        {/if}
+        {#if t.inPlannedWait}
+          <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.continueNow(ticketId), 'Continuing')}><Icon name="play" size={16} /> Continue now</button>
         {/if}
         {#if live || ['ready', 'working', 'waiting'].includes(t.status)}
           <button class="btn danger" type="button" disabled={busy} onclick={() => act(() => api.stop(ticketId), 'Stopped')}><Icon name="stop" size={16} /> Stop</button>
@@ -417,6 +425,13 @@
         {/if}
       </div>
     </div>
+
+    {#if t.plannedWait}
+      <details class="panel handover" open={t.inPlannedWait}>
+        <summary><h2>Handover note</h2> <span class="small muted">{progressText(t.plannedWait)} · written {clock(t.plannedWait.createdAt)}</span></summary>
+        <Markdown src={t.plannedWait.handover} />
+      </details>
+    {/if}
 
     <nav class="tabs" aria-label="Ticket sections">
       {#each tabs as x (x.id)}
@@ -681,6 +696,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .handover summary {
+    cursor: pointer;
+  }
+  .handover h2 {
+    display: inline;
   }
   .actions:empty {
     display: none;

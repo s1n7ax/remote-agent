@@ -289,10 +289,40 @@ const schemaNothingToFix = `{
   "properties": {"reason": {"type": "string", "minLength": 1, "description": "Why there is nothing to fix."}}
 }`
 
+const descContinueLater = `Spread this stage over several runs: end this run now and let the app start
+the same stage again at continue_at, as often as needed. Use it only when a real outside
+limit stops the work (a daily quota, a rate limit, data that comes later) or the task is too
+big for one run's time limit (the "time limit" line of your run instructions; stop well
+before it). Never use it to put off work you can do now, to wait for CI, or to wait for the
+user (submit_questions does that).
+
+The next run is a NEW conversation: it gets your handover note, your progress and the files
+in your working directory, and nothing else you know. So first save every result in files
+there, then write in handover what is done, what is left, where the results are, how to go
+on, and what you learned that the next run must not find out again.
+
+done, total and unit are the progress the user sees ("300 of 2,000 songs done"). Count the
+same thing every time: after 3 continued runs in a row in which done did not go up, the
+ticket fails. One call per run, and not after submit_questions or the stage's outcome tool.
+Then call stage_done and end your turn.`
+
+const schemaContinueLater = `{
+  "type": "object",
+  "required": ["reason", "done", "handover"],
+  "properties": {
+    "reason": {"type": "string", "minLength": 1, "description": "One short sentence the user reads: why the work cannot go on now."},
+    "done": {"type": "number", "minimum": 0, "description": "How much is finished so far, over all runs."},
+    "total": {"type": "number", "minimum": 0, "description": "How much there is in all; leave out when it is not known."},
+    "unit": {"type": "string", "description": "What done and total count, in the plural, e.g. songs."},
+    "handover": {"type": "string", "minLength": 1, "description": "Markdown note for the next run."},
+    "continue_at": {"type": "string", "format": "date-time", "description": "When to continue: RFC 3339 with an offset, e.g. 2026-03-02T09:00:00+01:00; at most 31 days ahead. Leave out to continue straight away, when only this run's time is the limit."}
+  }
+}`
+
 const descStageDone = `Record this run's summary. summary (markdown) tells the user and the next stage
 what was done, what is left, and anything surprising. The stage's outcome tool (open_pr,
-push_branch, nothing_to_fix, submit_proof, submit_questions) is what finishes it; call this last, then end
-your turn.`
+push_branch, nothing_to_fix, submit_proof, submit_questions) is what finishes it, or continue_later
+when the stage goes on in a later run; call this last, then end your turn.`
 
 const schemaStageDone = `{
   "type": "object",
@@ -302,7 +332,8 @@ const schemaStageDone = `{
 
 const descBoard = `Every ticket and job on this project's board: id, kind, title, status, stage,
 issue and PR numbers, status note, fix rounds, last update and the link that opens it
-in the app. Start here for "what's on the board?" questions.`
+in the app. plannedWait (reason, progress, continuesAt) is there only on a ticket whose
+agent chose to continue later: it waits on purpose and starts by itself. Start here for "what's on the board?" questions.`
 
 const descTicket = `Everything on one ticket or job of this project: idea, requirement, decisions,
 every question round with the user's answers, its runs (id, stage, status, summary,

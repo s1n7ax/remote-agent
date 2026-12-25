@@ -71,6 +71,8 @@ type activeRun struct {
 	requirement bool
 	// nothingToFix is the reason a fix run gave for ending without a push.
 	nothingToFix string
+	// planned is the planned wait the run asked for with continue_later.
+	planned *domain.PlannedWait
 
 	// Set by the orchestrator or the user.
 	stopRequested bool
@@ -895,8 +897,7 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 		// Every job firing gets a fresh clone: drop it once the job ended.
 		// A ticket closed as won't do during the run loses its folders now
 		// that the run no longer writes there.
-		jobEnded := t.Kind == domain.KindJob && (t.Status == domain.StatusDone || t.Status == domain.StatusFailed)
-		if jobEnded || (t.Kind == domain.KindTicket && t.Status == domain.StatusDone) {
+		if finished(t) {
 			o.freeWorkspace(ctx, t)
 		}
 	}
@@ -1036,11 +1037,12 @@ func (ar *activeRun) pauseTimeout(pause bool) {
 	ar.timeout.Reset(ar.left)
 }
 
-// Stop ends a ticket's run; the ticket returns to the backlog.
+// Stop ends a ticket's run, or its planned wait; the ticket returns to the
+// backlog.
 func (o *Orchestrator) Stop(ctx context.Context, ticketID int64) error {
 	ar := o.activeFor(ticketID)
 	if ar == nil {
-		return ErrNotActive
+		return o.stopPlannedWait(ctx, ticketID)
 	}
 	ar.mu.Lock()
 	ar.stopRequested = true

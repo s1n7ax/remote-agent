@@ -531,6 +531,8 @@ func (s *Server) ticketAction(action string) func(w http.ResponseWriter, r *http
 			err = s.Orch.Resume(ctx, id)
 		case "stop":
 			err = s.Orch.Stop(ctx, id)
+		case "continue":
+			_, err = s.Orch.ContinueNow(ctx, id)
 		case "reopen":
 			_, err = s.Orch.Reopen(ctx, id)
 		}
@@ -831,6 +833,15 @@ func (s *Server) listSchedules(w http.ResponseWriter, r *http.Request) error {
 	scs, err := s.Store.Schedules(r.Context(), id)
 	if err != nil {
 		return err
+	}
+	holds, err := s.Store.ScheduleHolds(r.Context())
+	if err != nil {
+		return err
+	}
+	for i := range scs {
+		if held, ok := holds[scs[i].ID]; ok {
+			scs[i].HeldBy = &held
+		}
 	}
 	return ok(w, scs)
 }

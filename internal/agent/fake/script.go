@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"time"
 )
 
 // Environment that selects a script. Each is looked up in Spec.Env first,
@@ -50,8 +52,24 @@ type Step struct {
 
 // MCPCall is a tool call on the app MCP server.
 type MCPCall struct {
-	Tool string          `json:"tool"`
+	Tool string `json:"tool"`
+	// Args may hold {{in 24h}}: the time that far from now, RFC 3339.
 	Args json.RawMessage `json:"args,omitempty"`
+}
+
+var inFuture = regexp.MustCompile(`\{\{in ([0-9a-z]+)\}\}`)
+
+// fillTimes replaces every {{in <duration>}} in args with that time.
+func fillTimes(args json.RawMessage, now time.Time) (json.RawMessage, error) {
+	var bad error
+	out := inFuture.ReplaceAllFunc(args, func(m []byte) []byte {
+		d, err := time.ParseDuration(string(inFuture.FindSubmatch(m)[1]))
+		if err != nil {
+			bad = fmt.Errorf("fake: %s: %w", m, err)
+		}
+		return []byte(now.Add(d).Format(time.RFC3339))
+	})
+	return out, bad
 }
 
 // LimitStep is a usage limit.
@@ -67,9 +85,17 @@ var DefaultScript = []Step{
 	{Log: "fake agent finished"},
 }
 
-// LoadScript picks the script for a run: <dir>/<stage>.json, else the
-// EnvScript file, else DefaultScript.
-func LoadScript(env map[string]string) ([]Step, error) {
+// scriptMarker in a run's prompt (in a ticket's idea, say) names the script
+// it plays instead of its stage's.
+var scriptMarker = regexp.MustCompile(`\[script:([a-z0-9-]+)\]`)
+
+// LoadScript picks the script for a run: the <dir>/<name>.json its prompt
+// names as [script:name], else <dir>/<stage>.json, else the EnvScript file,
+// else DefaultScript.
+func LoadScript(env map[string]string, prompt string) ([]Step, error) {
+	if m := scriptMarker.FindStringSubmatch(prompt); m != nil && lookup(env, EnvScriptDir) != "" {
+		return readScript(filepath.Join(lookup(env, EnvScriptDir), m[1]+".json"))
+	}
 	if dir, stage := lookup(env, EnvScriptDir), lookup(env, EnvStage); dir != "" && stage != "" {
 		steps, err := readScript(filepath.Join(dir, filepath.Base(stage)+".json"))
 		if !errors.Is(err, fs.ErrNotExist) {

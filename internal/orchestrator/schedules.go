@@ -21,9 +21,14 @@ func NextRun(expr string, from time.Time) (time.Time, error) {
 	return sched.Next(from).UTC(), nil
 }
 
-// fireSchedules creates a job ticket for every due schedule.
+// fireSchedules creates a job ticket for every due schedule. A schedule whose
+// earlier job used a planned wait and is not finished skips the time.
 func (o *Orchestrator) fireSchedules(ctx context.Context) error {
 	scs, err := o.st.Schedules(ctx, 0)
+	if err != nil {
+		return err
+	}
+	holds, err := o.st.ScheduleHolds(ctx)
 	if err != nil {
 		return err
 	}
@@ -47,10 +52,24 @@ func (o *Orchestrator) fireSchedules(ctx context.Context) error {
 		if sc.NextRunAt.After(now) {
 			continue
 		}
+		if held, ok := holds[sc.ID]; ok {
+			// Its earlier job goes on another day: this time is skipped.
+			next, err := NextRun(sc.Cron, now)
+			if err != nil {
+				return err
+			}
+			sc.NextRunAt = &next
+			if err := o.st.UpdateSchedule(ctx, sc); err != nil {
+				return err
+			}
+			o.log.Info("schedule skipped: its earlier job is in progress", "schedule", sc.ID, "job", held.TicketID)
+			continue
+		}
 		if _, err := o.st.CreateTicket(ctx, domain.Ticket{
 			ProjectID: sc.ProjectID, Kind: domain.KindJob, Title: sc.Name + " — " + now.Local().Format("Jan 2 15:04"),
 			Idea: sc.Prompt, JobPrompt: sc.Prompt, Status: domain.StatusReady, Stage: domain.StageJob,
 			Agent: sc.Agent, Model: sc.Model, Effort: sc.Effort, SpendCapUSD: o.DefaultTicketCap(ctx),
+			ScheduleID: sc.ID,
 		}); err != nil {
 			return err
 		}

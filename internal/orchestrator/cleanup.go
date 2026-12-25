@@ -217,15 +217,16 @@ func (o *Orchestrator) cleanProject(ctx context.Context, projectID int64) (freed
 }
 
 // finished reports whether t no longer needs its folders: a ticket in Done,
-// or a job that ended (done or failed). A job waiting for a usage limit to
-// reset still resumes its session from its agent home, and a Manager
+// or a job that ended (done or failed). A failed job with a handover note
+// keeps them, so that Retry goes on from its files. A job waiting for a usage
+// limit to reset still resumes its session from its agent home, and a Manager
 // conversation can always be continued, so both keep them.
 func finished(t domain.Ticket) bool {
 	switch t.Kind {
 	case domain.KindTicket:
 		return t.Status == domain.StatusDone
 	case domain.KindJob:
-		return t.Status == domain.StatusDone || t.Status == domain.StatusFailed
+		return t.Status == domain.StatusDone || (t.Status == domain.StatusFailed && t.PlannedWait == nil)
 	}
 	return false
 }

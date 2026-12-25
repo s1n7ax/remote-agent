@@ -539,6 +539,41 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
   await expect(page.getByRole('link', { name: /Translate the README/ })).toHaveCount(0);
 });
 
+test('a ticket in a planned wait shows its progress, and Continue now and Stop work', async ({ page, request }) => {
+  await page.goto(`/#/login?token=${token}`);
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  let project = projects.find((p) => p.repo === 'e2e/demo');
+  if (!project) project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } })).json();
+  // The marker makes the fake agent play e2e/agents/songs.json.
+  const { id } = await (await request.post(`/api/projects/${project!.id}/tickets`, { headers, data: { idea: 'Tag every song\n\n[script:songs]', agent: 'fake' } })).json();
+  await request.post(`/api/tickets/${id}/start`, { headers });
+  const runs = async () => (await (await request.get(`/api/tickets/${id}`, { headers })).json()).runs.length;
+  await expect.poll(async () => (await ticket(request, id)).inPlannedWait).toBe(true);
+
+  const progress = /^300 of 2,000 songs done, continues tomorrow \d\d:\d\d/;
+  await page.goto(`/#/p/${project!.id}/board`);
+  const card = page.locator(`[data-ticket="${id}"]`);
+  await expect(card.getByText(progress)).toBeAttached();
+  await expect(card.getByText('The daily quota of the music API is used up.')).toBeAttached();
+
+  await page.goto(`/#/p/${project!.id}/t/${id}/log`);
+  await expect(page.getByText(progress)).toBeVisible();
+  await expect(page.getByText('The daily quota of the music API is used up.', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Go on with song 301.').first()).toBeVisible();
+
+  // The next run asks to wait again.
+  expect(await runs()).toBe(1);
+  await page.getByRole('button', { name: 'Continue now', exact: true }).click();
+  await expect.poll(runs).toBe(2);
+  await expect.poll(async () => (await ticket(request, id)).inPlannedWait).toBe(true);
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect.poll(async () => (await ticket(request, id)).status).toBe('backlog');
+  await expect(page.getByRole('button', { name: 'Continue now', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Handover note' })).toBeVisible();
+  await request.delete(`/api/tickets/${id}`, { headers });
+});
+
 test('the Backlog tab holds the tickets not started, and the board the rest', async ({ page, request }) => {
   // Its own project, so the backlog starts out empty.
   const project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/other', agent: 'fake' } })).json();

@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS tickets (
 	loop_stage TEXT NOT NULL DEFAULT '',
 	loop_head TEXT NOT NULL DEFAULT '',
 	loop_runs INTEGER NOT NULL DEFAULT 0,
+	-- The last planned wait of the current stage (planned_waits.id, 0 for
+	-- none), whether the ticket is in it now, and how many continued runs in
+	-- a row made no progress.
+	planned_wait_id INTEGER NOT NULL DEFAULT 0,
+	in_planned_wait INTEGER NOT NULL DEFAULT 0,
+	no_progress_runs INTEGER NOT NULL DEFAULT 0,
+	-- The schedule that created a job; 0 once that schedule is deleted.
+	schedule_id INTEGER NOT NULL DEFAULT 0,
 	created_at TIMESTAMP NOT NULL,
 	updated_at TIMESTAMP NOT NULL
 );
@@ -114,6 +122,24 @@ CREATE TABLE IF NOT EXISTS runs (
 	paused_at TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS runs_ticket ON runs(ticket_id);
+
+-- Planned waits (ADR 0021), written when the agent asks for one, so that it
+-- survives a restart before its run has ended. continue_at is NULL when the
+-- ticket continues straight away.
+CREATE TABLE IF NOT EXISTS planned_waits (
+	id INTEGER PRIMARY KEY,
+	ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+	run_id INTEGER NOT NULL UNIQUE,
+	stage TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	done REAL NOT NULL,
+	total REAL,
+	unit TEXT NOT NULL DEFAULT '',
+	handover TEXT NOT NULL,
+	continue_at TIMESTAMP,
+	created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS planned_waits_ticket ON planned_waits(ticket_id);
 
 CREATE TABLE IF NOT EXISTS run_events (
 	id INTEGER PRIMARY KEY,

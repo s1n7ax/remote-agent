@@ -114,6 +114,9 @@ func (h *fakeHost) CreateIssue(_ context.Context, r Run, title, body string) (gi
 func (h *fakeHost) NothingToFix(_ context.Context, r Run, reason string) error {
 	return h.record(r, ToolNothingToFix, reason)
 }
+func (h *fakeHost) ContinueLater(_ context.Context, r Run, w domain.PlannedWait) (domain.PlannedWait, error) {
+	return w, h.record(r, ToolContinueLater, w)
+}
 func (h *fakeHost) StageDone(_ context.Context, r Run, summary string) error {
 	return h.record(r, ToolStageDone, summary)
 }
@@ -478,6 +481,41 @@ func TestOtherTools(t *testing.T) {
 	} {
 		if _, isErr := callTool(t, cs, args.tool, args.args); !isErr {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestContinueLater(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, e.register(t, Run{ID: 1}))
+	args := func(change map[string]any) map[string]any {
+		a := map[string]any{"reason": "quota", "done": 300, "total": 2000, "unit": "songs", "handover": "go on with 301", "continue_at": "2026-03-02T09:00:00+01:00"}
+		for k, v := range change {
+			if a[k] = v; v == nil {
+				delete(a, k)
+			}
+		}
+		return a
+	}
+	text, isErr := callTool(t, cs, ToolContinueLater, args(nil))
+	if isErr || !strings.Contains(text, "300 of 2,000 songs done") || !strings.Contains(text, "at 2026-03-02T09:00:00+01:00") {
+		t.Fatalf("result %q isErr=%v", text, isErr)
+	}
+	w := e.host.last(t).arg.(domain.PlannedWait)
+	if w.Reason != "quota" || w.Done != 300 || *w.Total != 2000 || w.Handover != "go on with 301" || !w.ContinueAt.Equal(time.Date(2026, 3, 2, 8, 0, 0, 0, time.UTC)) {
+		t.Fatalf("host got %+v", w)
+	}
+	if text, isErr := callTool(t, cs, ToolContinueLater, args(map[string]any{"continue_at": nil, "total": nil})); isErr || !strings.Contains(text, "straight away") {
+		t.Fatalf("without a time: %q isErr=%v", text, isErr)
+	}
+	for name, change := range map[string]map[string]any{
+		"no done":        {"done": nil},
+		"no handover":    {"handover": nil},
+		"empty reason":   {"reason": " "},
+		"no zone offset": {"continue_at": "2026-03-02T09:00:00"},
+	} {
+		if text, isErr := callTool(t, cs, ToolContinueLater, args(change)); !isErr {
+			t.Errorf("%s: accepted: %s", name, text)
 		}
 	}
 }

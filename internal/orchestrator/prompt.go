@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,8 @@ import (
 const systemPrompt = `You are an unattended coding agent run by Sprintmind. Nobody watches this session live, and you cannot ask the user anything directly: every question goes through the sprintmind MCP tool submit_questions, and the user answers it later on the ticket.
 
 The run ends when your turn ends. Do every step yourself in this session: never start subagents or background tasks, and never end a turn to wait for something. The app waits for CI and for the user, and starts the next run.
+
+One exception to finishing your stage in this run: when a real outside limit stops the work (a daily quota, a rate limit, data that comes later), or the task is too big for one run's time limit, save the results in files in your working directory and call the sprintmind MCP tool continue_later with your progress, a handover note and the time to continue. The app then starts the same stage again by itself, in a new conversation that gets only the note and the files. Never use it to put off work you can do now, or to wait for CI or for the user.
 
 You have no GitHub credentials and no gh CLI. Use the sprintmind MCP tools for every GitHub action. There is no way to merge a pull request, and you must never try: merging is the user's decision.
 
@@ -209,6 +212,7 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 				strings.Join(refs, ", "), p.DefaultBranch)
 		}
 	}
+	line("- time limit: %d minutes for this run", int(math.Round(o.runTimeout(p).Minutes())))
 	r, why := o.resumeReason(ctx, t)
 	if r != "" {
 		line("- resumed: %s", r)
@@ -219,6 +223,10 @@ func (o *Orchestrator) prompt(ctx context.Context, ar *activeRun) (user, system 
 		line("")
 		line("Your previous run of this stage stopped before it finished: %s.", why)
 		line("Continue the stage from where it stopped; do not redo work the checkout and .ship/%s/ already show.", goal)
+	}
+
+	if w := t.PlannedWait; w != nil && w.Stage == t.Stage {
+		writeHandover(line, *w)
 	}
 
 	if t.FromCIWatch() {
@@ -452,6 +460,9 @@ func (o *Orchestrator) resumeReason(ctx context.Context, t domain.Ticket) (reaso
 	prev := runs[1] // runs[0] is this run
 	if prev.Stage != t.Stage {
 		return "", ""
+	}
+	if w, err := o.st.PlannedWaitOf(ctx, prev.ID); err == nil && w != nil {
+		return "planned wait", ""
 	}
 	switch prev.Status {
 	case domain.RunLimited:

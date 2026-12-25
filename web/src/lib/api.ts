@@ -166,6 +166,8 @@ export const api = {
   pause: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/pause`),
   resume: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/resume`),
   stop: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/stop`),
+  /** Ends a planned wait before its time. */
+  continueNow: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/continue`),
   retry: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/retry`),
   reverify: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/reverify`),
   wontDo: (id: number, reason: string) => call<Ticket>('POST', `/api/tickets/${id}/wont-do`, { reason }),

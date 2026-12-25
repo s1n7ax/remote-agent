@@ -124,6 +124,9 @@ type Host interface {
 	// NothingToFix ends a fix run without a push: the ticket goes back to
 	// CI on the PR's current head.
 	NothingToFix(ctx context.Context, run Run, reason string) error
+	// ContinueLater records that the run's stage goes on in a new run at
+	// w.ContinueAt (nil: straight away), with w's handover note and progress.
+	ContinueLater(ctx context.Context, run Run, w domain.PlannedWait) (domain.PlannedWait, error)
 	// StageDone ends the run's stage with a summary.
 	StageDone(ctx context.Context, run Run, summary string) error
 

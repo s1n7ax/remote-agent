@@ -579,11 +579,20 @@ type BoardItem struct {
 	PR         int           `json:"pr,omitempty"`
 	StatusNote string        `json:"statusNote,omitempty"`
 	// Wait is why a ticket in Ready has not started yet.
-	Wait      *domain.WaitReason `json:"wait,omitempty"`
-	FixRounds int                `json:"fixRounds,omitempty"`
-	CreatedAt time.Time          `json:"createdAt"`
-	UpdatedAt time.Time          `json:"updatedAt"`
-	Link      string             `json:"link"`
+	Wait *domain.WaitReason `json:"wait,omitempty"`
+	// PlannedWait is set only while the ticket is in a planned wait.
+	PlannedWait *BoardPlannedWait `json:"plannedWait,omitempty"`
+	FixRounds   int               `json:"fixRounds,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+	Link        string            `json:"link"`
+}
+
+// BoardPlannedWait is a planned wait on the Manager's board.
+type BoardPlannedWait struct {
+	Reason      string     `json:"reason"`
+	Progress    string     `json:"progress"`
+	ContinuesAt *time.Time `json:"continuesAt"`
 }
 
 // ToolBoard lists every ticket and job of the Manager's project.
@@ -598,9 +607,13 @@ func (o *Orchestrator) ToolBoard(ctx context.Context, runID int64) (any, error) 
 	}
 	items := make([]BoardItem, 0, len(ts))
 	for _, t := range ts {
+		var planned *BoardPlannedWait
+		if t.InPlannedWait {
+			planned = &BoardPlannedWait{Reason: t.PlannedWait.Reason, Progress: t.PlannedWait.Progress(), ContinuesAt: t.WaitUntil}
+		}
 		items = append(items, BoardItem{
 			ID: t.ID, Kind: t.Kind, Title: t.Title, Status: t.Status, Stage: t.Stage, Issue: t.Issue, PR: t.PR,
-			StatusNote: t.StatusNote, Wait: o.WaitFor(t), FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
+			StatusNote: t.StatusNote, Wait: o.WaitFor(t), PlannedWait: planned, FixRounds: t.FixRounds, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Link: o.ticketLink(t),
 		})
 	}
 	return map[string]any{"project": ar.project.Repo, "now": o.now(), "tickets": items}, nil
@@ -981,7 +994,8 @@ func (o *Orchestrator) fingerprint(ctx context.Context, projectID int64) (string
 	h := sha256.New()
 	for _, t := range ts {
 		days := 0
-		if t.Status != domain.StatusDone {
+		// A ticket in a planned wait sits still on purpose.
+		if t.Status != domain.StatusDone && !t.InPlannedWait {
 			days = int(now.Sub(t.UpdatedAt) / (24 * time.Hour))
 		}
 		fmt.Fprintf(h, "%d|%s|%s|%s|%d|%d|%d|%d\n", t.ID, t.Status, t.Stage, t.StatusNote, t.PR, t.FixRounds, t.UpdatedAt.Unix(), days)
@@ -1079,7 +1093,7 @@ const checkInstructions = `Check this project's board for problems the user shou
 
 Look for:
 - a ticket failed for more than 24 hours (status failed, updatedAt older than 24 hours);
-- a ticket stuck: working, waiting or ready with no update for more than 24 hours;
+- a ticket stuck: working, waiting or ready with no update for more than 24 hours. A ticket in a planned wait (board shows its plannedWait) is not stuck, however long it waits: its agent chose the time it continues, and the app starts it by itself;
 - a ticket going round fix after fix: on its second fix round, or failed after its fix rounds;
 - a PR in review (status in_review) whose CI is red or that has a merge conflict (ci_status: a failing check, or mergeable state "dirty");
 - two open tickets that describe the same work (duplicates: compare their titles, ideas and requirements);
