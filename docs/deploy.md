@@ -187,6 +187,13 @@ In each repository:
 - **Settings → Actions → General → Workflow permissions:** choose **Read repository contents** (a read-only `GITHUB_TOKEN`), and leave "Allow GitHub Actions to create and approve pull requests" off.
 - **Settings → Branches:** protect the default branch. Require a pull request, and do not let the Actions bot bypass the rule.
 
+The Sprintmind repository itself also needs an Actions secret. The `update-flake-lock` job in `.github/workflows/daily.yml` opens a pull request when nixpkgs has an update, and the setting above stops the built-in `GITHUB_TOKEN` from doing that. Give the job its own token:
+
+1. [Create a fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the Sprintmind repository, with **Contents:** read and write and **Pull requests:** read and write. Do not reuse a token from the app: those have more permissions than this job needs.
+2. In the repository, open **Settings → Secrets and variables → Actions** and add the token as a repository secret named `FLAKE_LOCK_TOKEN`.
+
+The app does not track this token, so it does not warn you before the token expires. Replace the secret's value with a new token before then; with an expired token, the job fails when it tries to open or update the pull request.
+
 ## 7. Sign in
 
 The app creates a login token on first start. Print a one-tap pairing link:
