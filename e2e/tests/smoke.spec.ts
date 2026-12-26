@@ -374,45 +374,44 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(comment).toContain(`/#/p/${project.id}/t/${id}/proof`);
   expect(comment).not.toContain('![');
 
-  // Merge… and Request changes… stay on screen while the report scrolls: on a
-  // phone just above the floating nav (which stays whole), on a desktop near the
-  // window's bottom edge. Scrolled to the end, the bar settles after the report,
-  // so the last line of the page is not under it.
+  // Merge… and Request changes… sit after the report and scroll with it: on a
+  // phone and on a desktop they are off screen until the page is scrolled to its
+  // end, where the bar is the last thing on it, whole and clear of the floating nav.
   const bar = page.getByRole('region', { name: 'Merge' });
-  const scrollTo = (where: 'middle' | 'end') =>
+  const mergeButton = bar.getByRole('button', { name: 'Merge…' });
+  const requestButton = bar.getByRole('button', { name: 'Request changes…' });
+  const scrollTo = (where: 'top' | 'middle' | 'end') =>
     page.evaluate((w) => {
       const max = document.documentElement.scrollHeight - innerHeight;
       if (max < 200) throw new Error(`the proof page is too short to scroll (${max}px)`);
-      scrollTo(0, w === 'middle' ? max / 2 : max);
+      scrollTo(0, { top: 0, middle: max / 2, end: max }[w]);
     }, where);
   const box = async (l: Locator) => (await l.boundingBox())!;
   const phone = page.viewportSize()!;
   for (const size of [null, { width: 1200, height: 800 }]) {
     if (size) await page.setViewportSize(size);
-    const vh = page.viewportSize()!.height;
-    await scrollTo('middle');
-    await expect(bar.getByRole('button', { name: 'Merge…' })).toBeInViewport({ ratio: 1 });
-    await expect(bar.getByRole('button', { name: 'Request changes…' })).toBeInViewport({ ratio: 1 });
-    const b = await box(bar);
-    const nav = page.locator('nav.bottomnav');
-    if (await nav.isVisible()) {
-      const n = await box(nav);
-      expect(n.y + n.height).toBeLessThanOrEqual(vh);
-      expect(b.y + b.height).toBeLessThanOrEqual(n.y);
-    } else {
-      expect(b.y + b.height).toBeLessThanOrEqual(vh);
-      expect(b.y + b.height).toBeGreaterThan(vh - 24);
+    for (const where of ['top', 'middle'] as const) {
+      await scrollTo(where);
+      await expect(mergeButton).not.toBeInViewport();
+      await expect(requestButton).not.toBeInViewport();
     }
-    await page.screenshot({ path: `test-results/proof-bar-${size ? 'desktop' : 'phone'}.png` });
     await scrollTo('end');
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    await expect(bar.getByTitle(/^CI /)).toBeVisible();
+    await expect(mergeButton).toBeVisible();
+    await expect(requestButton).toBeVisible();
+    const b = await box(bar);
     const last = await box(page.locator('.proof .files li').last());
-    expect(last.y + last.height).toBeLessThanOrEqual((await box(bar)).y);
-    await expect(page.locator('.proof .files li').last()).toBeInViewport({ ratio: 1 });
+    expect(last.y + last.height).toBeLessThanOrEqual(b.y);
+    await expect(page.locator('.proof > :last-child')).toHaveAccessibleName('Merge');
+    const nav = page.locator('nav.bottomnav');
+    if (await nav.isVisible()) expect(b.y + b.height).toBeLessThanOrEqual((await box(nav)).y);
+    await page.screenshot({ path: `test-results/proof-bar-${size ? 'desktop' : 'phone'}.png` });
   }
   await page.setViewportSize(phone);
-  // From mid-report, Request changes… opens its sheet as before.
-  await scrollTo('middle');
-  await bar.getByRole('button', { name: 'Request changes…' }).click();
+  // From the end of the page, Request changes… opens its sheet as before.
+  await scrollTo('end');
+  await requestButton.click();
   const changes = page.getByRole('dialog', { name: 'Request changes' });
   await expect(changes).toBeVisible();
   await changes.getByRole('button', { name: 'Close' }).click();
@@ -422,13 +421,12 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await page.goto(`/#/p/${project.id}/t/${id}/pr`);
   await expect(page.getByRole('button', { name: 'Merge…' })).toBeEnabled();
 
-  // The user merges right from the Proof tab, scrolled mid-report, and stays on the ticket.
+  // The user merges right from the end of the Proof tab, and stays on the ticket.
   await page.goto(`/#/p/${project.id}/t/${id}/proof`);
   await expect(page.getByText('Greeting present')).toBeVisible();
-  await scrollTo('middle');
-  const mergeBox = page.getByRole('region', { name: 'Merge' });
-  await expect(mergeBox.getByTitle(/^CI /)).toBeVisible();
-  await mergeBox.getByRole('button', { name: 'Merge…' }).click();
+  await scrollTo('end');
+  await expect(mergeButton).toBeInViewport({ ratio: 1 });
+  await mergeButton.click();
   await expect(page.getByRole('dialog', { name: `Merge #${t.pr}?` })).toBeVisible();
   await page.getByRole('button', { name: 'Merge pull request' }).click();
   await expect.poll(async () => (await github(request)).merges?.length ?? 0).toBe(1);
@@ -436,7 +434,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(page).toHaveURL(new RegExp(`/t/${id}/proof$`));
   await expect(page.getByRole('button', { name: 'Merge…' })).toHaveCount(0);
   // Once the ticket is not In review, the Proof tab has no bar.
-  await expect(mergeBox).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
 });
 
 test('the Skills tab of Settings shows the built-in skills read-only, and the API refuses edits', async ({ page, request }) => {
