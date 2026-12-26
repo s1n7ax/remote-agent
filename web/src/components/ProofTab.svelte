@@ -10,8 +10,7 @@
   import ProofViewer, { type At } from './ProofViewer.svelte';
   import ScreenshotViewer from './ScreenshotViewer.svelte';
 
-  // children render after the report (the ticket's Merge… bar, which pins
-  // itself to the bottom of the screen while the report scrolls under it).
+  // children render after the report and its other files (the ticket's Merge… bar).
   // files: the stored records of the proof's files, which name them.
   let { proof, files, children }: { proof: Proof | null | undefined; files?: Artifact[]; children?: Snippet } = $props();
   // A report with the per-test layout shows one card per test; any other
